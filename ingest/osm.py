@@ -14,10 +14,12 @@ import pyogrio
 from shapely.geometry import LineString
 
 from core.io import raw_root
+from ingest import _stub
 from ingest.cache import cached, record
 
-# TODO(P2): move to config.yaml `ingest:` (issues #215, #216)
-_OVERPASS = "https://overpass-api.de/api/interpreter"
+_OVERPASS = (
+    "https://overpass-api.de/api/interpreter"  # used when config has no `ingest.overpass_url`
+)
 _ROAD_M = 200  # docs/specs/P2.md step 8: highway=* within 200 m
 _LICENCE = "Open Database License (ODbL) 1.0; © OpenStreetMap contributors"
 _SITE_TAGS = ("man_made", "leisure", "harbour")
@@ -25,11 +27,31 @@ _SITE_TAGS = ("man_made", "leisure", "harbour")
 Bbox = tuple[float, float, float, float]  # lon_min, lat_min, lon_max, lat_max (WGS84)
 
 
-def _overpass(query: str) -> dict:
+def _endpoints() -> list[str]:
+    """config `ingest.overpass_url`: one Overpass interpreter URL, or a list tried in order."""
+    url = _stub.config().get("ingest", {}).get("overpass_url")
+    if not url:
+        return [_OVERPASS]
+    return [url] if isinstance(url, str) else list(url)
+
+
+def _post(url: str, query: str) -> dict:
     data = urllib.parse.urlencode({"data": query}).encode()
-    req = urllib.request.Request(_OVERPASS, data=data, headers={"User-Agent": "narcopolo-ingest"})
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "narcopolo-ingest"})
     with urllib.request.urlopen(req, timeout=600) as r:
         return json.load(r)
+
+
+def _overpass(query: str) -> dict:
+    """The first endpoint that answers; the answer carries `_endpoint` so the manifest says which one."""
+    error: Exception | None = None
+    for url in _endpoints():
+        try:
+            return {**_post(url, query), "_endpoint": url}
+        except Exception as e:  # noqa: BLE001  # reset, timeout or 429/504: try the next server
+            error = e
+    assert error is not None
+    raise error
 
 
 def _box(bbox: Bbox) -> str:
@@ -38,10 +60,12 @@ def _box(bbox: Bbox) -> str:
 
 
 def _get(source: str, query: str, rel: str, write: Callable[[Path, dict], None]) -> Path:
-    req = {"source": source, "endpoint": _OVERPASS, "query": query}
-    if (hit := cached(req)) is not None:
-        return hit
+    # the same query answered by any configured endpoint is a cache hit
+    for url in _endpoints():
+        if (hit := cached({"source": source, "endpoint": url, "query": query})) is not None:
+            return hit
     answer = _overpass(query)
+    req = {"source": source, "endpoint": answer.get("_endpoint", _endpoints()[0]), "query": query}
     path = raw_root() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     write(path, answer)

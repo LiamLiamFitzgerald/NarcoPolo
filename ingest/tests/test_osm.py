@@ -123,3 +123,54 @@ def test_rerun_downloads_nothing_and_records_odbl(simraw, raw, monkeypatch):
     assert "OpenStreetMap" in osm._LICENCE
     monkeypatch.setattr(osm, "_overpass", lambda q: pytest.fail("cached request hit the network"))
     assert (osm.fetch_piers(BBOX), osm.fetch_coastline(BBOX)) == (piers, coast)
+
+
+A, B2 = "https://a.example/api/interpreter", "https://b.example/api/interpreter"
+
+
+@pytest.mark.parametrize(
+    "setting, expected",
+    [(A, [A]), ([A, B2], [A, B2]), (None, [osm._OVERPASS])],
+)
+def test_endpoints_come_from_config(monkeypatch, setting, expected):
+    monkeypatch.setattr(osm._stub, "config", lambda: {"ingest": {"overpass_url": setting}})
+    assert osm._endpoints() == expected
+
+
+def test_next_endpoint_is_tried_when_one_fails(monkeypatch):
+    monkeypatch.setattr(osm, "_endpoints", lambda: [A, B2])
+    tried = []
+
+    def post(url, query):
+        tried.append(url)
+        if url == A:
+            raise ConnectionResetError("reset by peer")
+        return {"elements": []}
+
+    monkeypatch.setattr(osm, "_post", post)
+    answer = osm._overpass("q")
+    assert tried == [A, B2] and answer["_endpoint"] == B2
+
+
+def test_every_endpoint_failing_raises_the_last_error(monkeypatch):
+    monkeypatch.setattr(osm, "_endpoints", lambda: [A, B2])
+
+    def post(url, query):
+        raise TimeoutError(url)
+
+    monkeypatch.setattr(osm, "_post", post)
+    with pytest.raises(TimeoutError, match="b.example"):
+        osm._overpass("q")
+
+
+def test_manifest_names_the_endpoint_used_and_any_endpoint_counts_as_cached(
+    simraw, raw, monkeypatch
+):
+    *_, answer = _fake_overpass(simraw)
+    monkeypatch.setattr(osm, "_endpoints", lambda: [A, B2])
+    monkeypatch.setattr(osm, "_overpass", lambda q: {**answer(q), "_endpoint": B2})
+    path = osm.fetch_coastline(BBOX)
+    files = json.loads((raw / "manifest.json").read_text())["files"]
+    assert files[path.name]["request"]["endpoint"] == B2
+    monkeypatch.setattr(osm, "_overpass", lambda q: pytest.fail("cached request hit the network"))
+    assert osm.fetch_coastline(BBOX) == path  # cached although B2 is not the first endpoint
