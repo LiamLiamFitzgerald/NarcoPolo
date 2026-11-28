@@ -1,6 +1,11 @@
-"""Global Fishing Watch 4Wings: SAR detections and AIS presence (gfw-api-python-client, token from GFW_TOKEN).
+"""Global Fishing Watch 4Wings: SAR detections and AIS presence, token from GFW_TOKEN.
 
-The client's 4Wings report is gridded (about 0.01 degree at HIGH): SAR comes as a detection count per cell
+Calls the 4Wings report REST endpoint directly (#213): the official gfw-api-python-client pins pandas < 3 and the
+project runs on pandas 3. Endpoint, query parameters and response layout are those the client 1.4.0 sends
+(read from its source): POST <base>/4wings/report?format=JSON&spatial-resolution=..&temporal-resolution=..
+&datasets[0]=..&filters[i]=..&date-range=start,end with body {"geojson": polygon} and a Bearer token; the answer
+is {"entries": [{<dataset version>: [rows]}]}. GFW refuses Python's default User-Agent (403), so one is sent.
+The 4Wings report is gridded (about 0.01 degree at HIGH): SAR comes as a detection count per cell
 and hour, with no per-detection rows. That is the issue 1 fallback, so gfw_sar.parquet holds one row per
 counted detection at its cell and hour, with scene_id null and length_m NaN.
 Filter strings, vessel types, speed bins and chunk size come from config `gfw`; none is guessed (#212).
@@ -9,8 +14,10 @@ Our windows are inclusive; 4Wings' date-range end is exclusive (a one-day range 
 checked on real data 28 Nov), so the day after `end` is sent.
 """
 
-import asyncio
+import json
 import os
+import urllib.parse
+import urllib.request
 from collections.abc import Iterator, Mapping
 from datetime import date, timedelta
 from pathlib import Path
@@ -30,10 +37,9 @@ LICENCE = (
 )
 SAR_DATASET = "public-global-sar-presence:latest"
 PRESENCE_DATASET = "public-global-presence:latest"
-_METHOD = {
-    SAR_DATASET: "create_sar_presence_report",
-    PRESENCE_DATASET: "create_ais_presence_report",
-}
+# TODO(P2): config `ingest.gfw_report_url` (P1 owns config.yaml): the client 1.4.0's base URL + 4wings/report
+_REPORT_URL = "https://gateway.api.globalfishingwatch.org/v3/4wings/report"
+_TIMEOUT_S = 600  # as ingest/osm; presence over the region is one of the largest 4Wings answers
 _VALUE = {SAR_DATASET: "detections", PRESENCE_DATASET: "hours"}
 
 _SAR = pa.schema(
@@ -125,11 +131,21 @@ def _settings() -> Mapping[str, Any]:
     return s
 
 
-def _client() -> Any:
-    token = os.environ["GFW_TOKEN"]  # KeyError names the variable, never a value
-    import gfwapiclient  # pyright: ignore[reportMissingImports]  # lazy: not a project dependency yet (#213)
+def _token() -> str:
+    return os.environ["GFW_TOKEN"]  # KeyError names the variable, never a value
 
-    return gfwapiclient.Client(access_token=token)
+
+def _post(params: dict[str, str], body: dict) -> dict:
+    """One 4Wings report call; the seam offline tests replace."""
+    url = f"{_REPORT_URL}?{urllib.parse.urlencode(params)}"
+    headers = {
+        "Authorization": f"Bearer {_token()}",
+        "Content-Type": "application/json",
+        "User-Agent": "narcopolo-ingest",
+    }
+    req = urllib.request.Request(url, json.dumps(body).encode(), headers, method="POST")
+    with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as r:
+        return json.load(r)
 
 
 def _window(bbox: _stub.Bbox, start: date, end: date) -> dict:
@@ -164,31 +180,30 @@ def _query(req: dict) -> pd.DataFrame:
         return pd.read_parquet(hit)
     lon0, lat0, lon1, lat1 = req["bbox"]
     ring = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]]
-    report = getattr(_client().fourwings, _METHOD[req["dataset"]])
-    result = _run(
-        report(
-            spatial_resolution=req["spatial_resolution"],
-            temporal_resolution=req["temporal_resolution"],
-            filters=req["filters"],
-            start_date=req["start"],
-            end_date=(date.fromisoformat(req["end"]) + timedelta(days=1)).isoformat(),  # exclusive
-            geojson={"type": "Polygon", "coordinates": [ring]},
-        )
-    )
+    end = date.fromisoformat(req["end"]) + timedelta(days=1)  # 4Wings' end is exclusive
+    params = {
+        "format": "JSON",
+        "spatial-resolution": req["spatial_resolution"],
+        "temporal-resolution": req["temporal_resolution"],
+        "datasets[0]": req["dataset"],
+        "date-range": f"{req['start']},{end.isoformat()}",
+    } | {f"filters[{i}]": f for i, f in enumerate(req["filters"] or [])}
+    answer = _post(params, {"geojson": {"type": "Polygon", "coordinates": [ring]}})
+    if not isinstance(answer, dict) or "entries" not in answer:
+        raise ValueError(f"4Wings answer has no 'entries': {str(answer)[:200]}")
+    rows = [
+        row
+        for entry in answer["entries"] or []
+        for value in entry.values()  # keyed by the dataset version, e.g. public-global-presence:v5.0
+        for row in value or []
+    ]
     keep = ["date", "lat", "lon", _VALUE[req["dataset"]]]
-    df = result.df(include=set(keep)).reindex(
-        columns=keep
-    )  # drops identity fields; empty keeps columns
+    df = pd.DataFrame(rows).reindex(columns=keep)  # drops identity fields; empty keeps columns
     path = raw_root() / "gfw" / f"{request_key(req)}.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path, index=False)
     record(req, path, LICENCE)
     return df
-
-
-def _run(coro: Any) -> Any:
-    """Run one client call; the seam offline tests replace, as asyncio.run opens a local socket pair."""
-    return asyncio.run(coro)
 
 
 def _write(req: dict, rel: str, df: pd.DataFrame, schema: pa.Schema) -> Path:
