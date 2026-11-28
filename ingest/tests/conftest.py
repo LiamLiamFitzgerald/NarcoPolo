@@ -6,7 +6,6 @@ from pathlib import Path
 
 import netCDF4
 import numpy as np
-import pandas as pd
 import pytest
 
 import sim.simulate
@@ -89,38 +88,26 @@ SETTINGS = {
 IDENTITY = {"mmsi": "fake-id", "ship_name": "FAKE NAME", "imo": "fake-imo", "call_sign": "FAKE"}
 
 
-class _Result:
-    def __init__(self, rows: list[dict]):
-        self.rows = rows
-
-    def df(self, include=None):
-        frame = pd.DataFrame(self.rows)
-        return frame[[c for c in frame.columns if include is None or c in include]]
-
-
-class FakeClient:
-    def __init__(self, calls: list):
-        self.calls = calls
-        self.fourwings = self
-
-    def create_sar_presence_report(self, **kw):
-        self.calls.append(("sar", kw))
-        if kw["filters"] == ["m=0"]:
-            return _Result([])  # an empty answer is a valid answer
-        return _Result(
-            [{"date": "2026-11-01T05", "lat": 51.5, "lon": -9.0, "detections": 2, **IDENTITY}]
-        )
-
-    def create_ais_presence_report(self, **kw):
-        self.calls.append(("presence", kw))
-        return _Result([{"date": "2026-11-01", "lat": 51.6, "lon": -8.5, "hours": 1.5, **IDENTITY}])
+def _answer(params: dict) -> dict:
+    """A 4Wings report answer as the API shapes it: entries keyed by the dataset's resolved version."""
+    if params["datasets[0]"].startswith("public-global-sar-presence"):
+        if params.get("filters[0]") == "m=0":
+            return {"entries": [{"public-global-sar-presence:v4.0": []}]}  # empty is a valid answer
+        rows = [{"date": "2026-11-01T05", "lat": 51.5, "lon": -9.0, "detections": 2, **IDENTITY}]
+        return {"entries": [{"public-global-sar-presence:v4.0": rows}]}
+    rows = [{"date": "2026-11-01", "lat": 51.6, "lon": -8.5, "hours": 1.5, **IDENTITY}]
+    return {"entries": [{"public-global-presence:v5.0": rows}]}
 
 
 @pytest.fixture
 def fake_gfw(monkeypatch):
-    """The list of (dataset, kwargs) calls the fake client received."""
+    """The (params, body) of every 4Wings call; answers come from _answer."""
     calls: list = []
-    monkeypatch.setattr(gfw, "_client", lambda: FakeClient(calls))
+
+    def post(params, body):
+        calls.append((params, body))
+        return _answer(params)
+
+    monkeypatch.setattr(gfw, "_post", post)
     monkeypatch.setattr(gfw, "_settings", lambda: SETTINGS)
-    monkeypatch.setattr(gfw, "_run", lambda result: result)  # fake calls are plain, not coroutines
     return calls

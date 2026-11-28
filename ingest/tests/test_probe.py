@@ -5,7 +5,7 @@ import socket
 import pandas as pd
 import pytest
 
-from ingest import probe, s1
+from ingest import gfw, probe, s1
 
 
 @pytest.fixture(autouse=True)
@@ -22,8 +22,10 @@ def test_go_when_both_answer(raw, fake_gfw, monkeypatch):
     monkeypatch.setattr(s1, "list_passes", lambda bbox, a, b: pd.DataFrame({"pass_id": ["p"]}))
     s1_ok, gfw_ok, notes = probe.probe()
     assert (s1_ok, gfw_ok) == (True, True) and "1 passes" in notes and "1 presence cells" in notes
-    ((kind, kw),) = fake_gfw
-    assert kind == "presence" and kw["start_date"] < kw["end_date"] and kw["filters"] is None
+    ((params, _),) = fake_gfw
+    start, end = params["date-range"].split(",")
+    assert params["datasets[0]"] == gfw.PRESENCE_DATASET and start < end
+    assert not any(k.startswith("filters") for k in params)  # the probe asks for every vessel
     assert list(raw.glob("gfw/*.parquet"))  # the query is on disk, through the cache
 
 

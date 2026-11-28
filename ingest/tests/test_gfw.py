@@ -68,17 +68,17 @@ def test_sar_one_row_per_detection(simraw, raw, fake_gfw):
 
 def test_sar_requests(raw, fake_gfw):
     gfw.fetch_sar(BBOX, START, END)
-    assert [kw["filters"] for _, kw in fake_gfw] == [["m=1"], ["m=1"], ["m=0"], ["m=0"]]
-    first = fake_gfw[0][1]
-    second = fake_gfw[1][1]
+    assert [p["filters[0]"] for p, _ in fake_gfw] == ["m=1", "m=1", "m=0", "m=0"]
+    (first, body), (second, _) = fake_gfw[0], fake_gfw[1]
     # inclusive chunks [1, 1] and [2, 3]; 4Wings' end is exclusive, so the next day is sent
-    assert (first["start_date"], first["end_date"]) == ("2026-11-01", "2026-11-02")
-    assert (second["start_date"], second["end_date"]) == ("2026-11-02", "2026-11-04")
-    assert first["spatial_resolution"] == "HIGH" and first["temporal_resolution"] == "HOURLY"
-    ring = first["geojson"]["coordinates"][0]
-    assert first["geojson"]["type"] == "Polygon" and ring[0] == ring[-1]
+    assert first["date-range"] == "2026-11-01,2026-11-02"
+    assert second["date-range"] == "2026-11-02,2026-11-04"
+    assert first["spatial-resolution"] == "HIGH" and first["temporal-resolution"] == "HOURLY"
+    assert first["datasets[0]"] == gfw.SAR_DATASET and first["format"] == "JSON"
+    ring = body["geojson"]["coordinates"][0]
+    assert body["geojson"]["type"] == "Polygon" and ring[0] == ring[-1]
     assert {x for x, _ in ring} == {-10.6, -7.9} and {y for _, y in ring} == {51.1, 51.95}
-    assert "group_by" not in first  # grouping by vessel would return identities
+    assert "group-by" not in first  # grouping by vessel would return identities
 
 
 def test_presence_daily_with_type_and_speed_bin(simraw, raw, fake_gfw):
@@ -90,9 +90,10 @@ def test_presence_daily_with_type_and_speed_bin(simraw, raw, fake_gfw):
     combos = set(zip(df["vessel_type"], df["speed_bin"], strict=True))
     assert combos == {(v, s) for v in ("cargo", "tanker") for s in ("0-2", "2+")}
     assert (df["hours"] == 1.5).all() and (df["date"] == date(2026, 11, 1)).all()
-    filters = {kw["filters"][0] for _, kw in fake_gfw}
+    filters = {p["filters[0]"] for p, _ in fake_gfw}
     assert "vt=cargo & s<2" in filters and len(filters) == 4
-    assert {kw["temporal_resolution"] for _, kw in fake_gfw} == {"DAILY"}
+    assert {p["temporal-resolution"] for p, _ in fake_gfw} == {"DAILY"}
+    assert {p["datasets[0]"] for p, _ in fake_gfw} == {gfw.PRESENCE_DATASET}
 
 
 @pytest.mark.parametrize("fetch", [gfw.fetch_sar, gfw.fetch_presence])
@@ -134,4 +135,11 @@ def test_missing_config_points_to_issue(monkeypatch):
 def test_token_only_from_env(monkeypatch):
     monkeypatch.delenv("GFW_TOKEN", raising=False)
     with pytest.raises(KeyError, match="GFW_TOKEN"):
-        gfw._client()
+        gfw._token()
+
+
+def test_an_answer_without_entries_is_an_error(raw, monkeypatch):
+    monkeypatch.setattr(gfw, "_post", lambda params, body: {"error": "bad filter"})
+    req = gfw._request(gfw.PRESENCE_DATASET, BBOX, START, START, "DAILY", None)
+    with pytest.raises(ValueError, match="entries"):
+        gfw._query(req)
