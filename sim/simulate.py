@@ -8,6 +8,7 @@ validate reads. Not done here (follow-up): raw/-shaped files and radar scene chi
 """
 
 import hashlib
+from collections.abc import Mapping
 from datetime import date, timedelta
 
 import geopandas as gpd
@@ -20,7 +21,7 @@ from core import io
 from core.config import Config
 from core.grid import COARSE, FINE, _origin, cell_id, parent
 from sim._scores import cusum, gi_star
-from sim.raw import write_raw
+from sim.raw import _refuse_real_raw, write_raw
 from sim.regimes import REGIMES, plant
 from sim.scenes import write_scenes
 from sim.static import write_static
@@ -291,7 +292,7 @@ def _fisheries(
     cfg: Config,
     f: pd.DataFrame,
     mu: np.ndarray,
-    dates: dict[int, date],
+    dates: Mapping[int, date],
     fine: pd.DataFrame,
     travel: pd.DataFrame,
     piers: pd.DataFrame,
@@ -301,12 +302,14 @@ def _fisheries(
     y_fish > 1. The range uses the daily Poisson 90% bounds summed over the week. in_closed_area: the cell lies in a
     simulated closed area (the sim's areas are whole cells). Harbours: the 3 road-access piers nearest by sea."""
     keep = f["event_type"].to_numpy() == "dark_medium"
+    days_ = f["day"].to_numpy()[
+        keep
+    ]  # day numbers; dates maps them (negative before the radar start)
+    mondays = np.array([dates[d] - timedelta(days=dates[d].weekday()) for d in days_], dtype=object)
     m = pd.DataFrame(
         {
             "cell_id": f["cell_id"].to_numpy()[keep],
-            "week": [
-                dates[d] - timedelta(days=dates[d].weekday()) for d in f["day"].to_numpy()[keep]
-            ],
+            "week": mondays,
             "count": f["count"].to_numpy()[keep],
             "mu": mu[keep],
             "lo": poisson.ppf(0.05, mu[keep]),
@@ -369,6 +372,7 @@ def _ship_key(seed: int, i: int) -> str:
 def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
     if regime not in REGIMES:
         raise ValueError(f"unknown regime {regime!r}; expected one of {REGIMES}")
+    _refuse_real_raw()
     s = config["sim"]
     days = int(s["days"])
     start = date.fromisoformat(s["start_date"])
@@ -806,10 +810,12 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         * (0.75 * pdet_fish)[:, None]
     )
     et_ = f["event_type"].to_numpy()
-    d_ = np.where(et_ == "slowdown", 0, f["day"].to_numpy())  # slowdown days may be < 0
+    radar_day = np.where(
+        et_ == "slowdown", 0, f["day"].to_numpy()
+    )  # slowdown rows reach back before day 0
     rate = np.select(
         [et_ == "dark_small", et_ == "dark_medium"],
-        [small_rate[d_, ci_], fish_rate[d_, ci_]],
+        [small_rate[radar_day, ci_], fish_rate[radar_day, ci_]],
         ship_rate[ci_],
     )
     mu = f["exposure"].to_numpy() * rate
