@@ -29,6 +29,8 @@ class Remote:
 
     def download(self, target):
         self.account.downloads.append(self.request_id)
+        if self.outcome == "http-queue-full":  # seen live: the refusal comes as requests' HTTPError
+            raise OSError(f"400 Client Error: Bad Request\n{QUEUE_FULL}")
         if self.outcome != "ok":
             raise RuntimeError(self.outcome)  # the client's ProcessingFailedError is a RuntimeError
         return target
@@ -115,7 +117,7 @@ def test_same_request_on_another_dataset_is_not_reused(sleeps):
 
 
 def test_full_queue_waits_and_resubmits(sleeps):
-    acc = Account(submits=[QUEUE_FULL, QUEUE_FULL, "ok"])
+    acc = Account(submits=[QUEUE_FULL, "http-queue-full", "ok"])
     era5._Reusing(acc).retrieve(era5._DATASET, REQ, "t.nc")
     assert len(acc.submitted) == 3 and acc.downloads[-1] == "new2"
     assert sleeps == [era5._QUEUE_RETRY_S] * 2

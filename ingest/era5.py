@@ -69,7 +69,7 @@ class _Reusing:
             try:
                 remote.download(target)
                 return
-            except RuntimeError as e:  # the client's ProcessingFailedError
+            except Exception as e:  # ProcessingFailedError, or requests' HTTPError on /results
                 if _QUEUE_FULL not in str(e) or time.monotonic() >= deadline:
                     raise
             time.sleep(_QUEUE_RETRY_S)
