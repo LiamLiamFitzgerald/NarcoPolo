@@ -80,11 +80,23 @@ ingest:
   s1_workers: 2   # TODO(P2): the openEO account's concurrent batch-job limit (#292)
 
 # #212 (Liam, 28 Nov): a human fills every value from the GFW 4Wings docs; the real-data run waits for it
-gfw:                         # TODO(P2): https://globalfishingwatch.org/our-apis/documentation#4wings-api
-  chunk_days: null           # max days per 4Wings report request
-  sar_matched: {"true": null, "false": null}   # label -> 4Wings filter for public-global-sar-presence:latest
-  vessel_types: {cargo: null, carrier: null}   # #239: slowdowns use cargo (tankers assumed inside it) + carrier
-  speed_bins: {}             # label -> filter on speed; P4 needs the "<2" bin, P3 a fast bin for lanes
+gfw:                         # #212: values from GFW's own API (GET /v3/datasets/<id> filter enums) and real 4Wings queries over region_bbox, 28 Nov
+  chunk_days: 30             # TODO(P2): 30 days works on real queries; the API's maximum is not documented
+  filter_join: " AND "       # joins a vessel_type and a speed_range condition in one 4Wings filter string (checked: cargo AND each bin sums to the cargo total)
+  sar_matched:               # label -> 4Wings filter for public-global-sar-presence:latest (enum true, false; 29 + 15 = 44 of 44 on 1-7 Nov)
+    "true": "matched in ('true')"
+    "false": "matched in ('false')"
+  vessel_types:              # #239: slowdowns use cargo (tankers assumed inside it) + carrier; both are in the presence vessel_type enum
+    cargo: "vessel_type in ('cargo')"
+    carrier: "vessel_type in ('carrier')"
+  speed_bins:                # every speed_range bin the presence dataset offers (knots): P4 needs "<2", P3 the fast bins for lanes
+    "<2": "speed_range in ('<2')"
+    "2-4": "speed_range in ('2-4')"
+    "4-6": "speed_range in ('4-6')"
+    "6-10": "speed_range in ('6-10')"
+    "10-15": "speed_range in ('10-15')"
+    "15-25": "speed_range in ('15-25')"
+    ">25": "speed_range in ('>25')"
 
 validate:
   injection_match_m: 30      # docs/specs/P1.md, validate block: an injected spot is recovered if a candidate is within 30 m
