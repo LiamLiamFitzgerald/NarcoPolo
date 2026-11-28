@@ -6,6 +6,7 @@ u10, v10, swh on (time, latitude, longitude), time in hours since 1900-01-01 UTC
 """
 
 import tempfile
+import time
 import zipfile
 from datetime import date, timedelta
 from pathlib import Path
@@ -36,10 +37,70 @@ _LICENCE = (
 Bbox = tuple[float, float, float, float]  # lon_min, lat_min, lon_max, lat_max (WGS84)
 
 
-def _client() -> Any:
-    import cdsapi  # pyright: ignore[reportMissingImports]  # not in pyproject yet (issue #215)
+# CDS allows only a few queued requests per account and dataset, and today's queue held a job for hours.
+_JOBS_SCANNED = 100  # newest jobs on the account checked for an identical request
+_QUEUE_FULL = "Maximum number queued requests"  # CDS's rejection when the account's queue is full
+_QUEUE_RETRY_S = 600  # wait between submits while the queue is full
+_QUEUE_WAIT_S = 12 * 3600  # then give up; the cache keeps every month already fetched
 
-    return cdsapi.Client(quiet=True, progress=False)
+
+def _client() -> Any:
+    from cdsapi.api import get_url_key_verify  # pyright: ignore[reportMissingImports]
+    from ecmwf.datastores import Client  # pyright: ignore[reportMissingImports]
+
+    url, key, verify = get_url_key_verify(
+        None, None, None
+    )  # ~/.cdsapirc or CDSAPI_URL / CDSAPI_KEY
+    return _Reusing(Client(url=url, key=key, verify=verify, progress=False))
+
+
+class _Reusing:
+    """retrieve() that first looks for a job with the identical request already on the account (queued,
+    running or done) and downloads that one. A killed run, or another session using the same key, then
+    costs no new queue slot and no second wait. A submit refused because the queue is full is retried."""
+
+    def __init__(self, dss: Any):
+        self.dss = dss
+
+    def retrieve(self, dataset: str, request: dict, target: str) -> None:
+        deadline = time.monotonic() + _QUEUE_WAIT_S
+        while True:
+            remote = self._existing(dataset, request) or self.dss.submit(dataset, request)
+            try:
+                remote.download(target)
+                return
+            except RuntimeError as e:  # the client's ProcessingFailedError
+                if _QUEUE_FULL not in str(e) or time.monotonic() >= deadline:
+                    raise
+            time.sleep(_QUEUE_RETRY_S)
+
+    def _existing(self, dataset: str, request: dict) -> Any:
+        jobs = self.dss.get_jobs(
+            limit=_JOBS_SCANNED, sortby="-created", status=["accepted", "running", "successful"]
+        )
+        for rid in jobs.request_ids:
+            remote = self.dss.get_remote(rid)
+            if remote.collection_id == dataset and _same(remote.request, request):
+                return remote
+        return None
+
+
+def _same(theirs: dict, ours: dict) -> bool:
+    """CDS echoes a request with every value as a list of strings, in its own order."""
+
+    def norm(v: Any) -> list[str]:
+        values = v if isinstance(v, list | tuple) else [v]
+        return sorted(str(float(x)) if isinstance(x, int | float) else str(x) for x in values)
+
+    def norm_area(v: Any) -> list[float]:
+        return [float(x) for x in (v if isinstance(v, list | tuple) else [v])]
+
+    if set(theirs) != set(ours):
+        return False
+    return all(
+        (norm_area(theirs[k]) == norm_area(v)) if k == "area" else norm(theirs[k]) == norm(v)
+        for k, v in ours.items()
+    )
 
 
 def _cds_requests(bbox: Bbox, start: date, end: date) -> list[dict]:
