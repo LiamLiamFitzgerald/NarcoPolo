@@ -13,10 +13,20 @@ def test_offset_formula_and_band():
     assert ghost_offset_m({"heading_deg": 10.0}) == (4000.0, 8000.0)
 
 
-def test_heading_from_meta_or_clear_error():
+def test_heading_from_meta_or_none_with_one_warning(
+    caplog,
+):  # #401: unknown direction skips, never aborts
     assert azimuth_heading({"heading_deg": 350}) == 350.0
-    with pytest.raises(ValueError, match="TODO"):
-        azimuth_heading({"orbit_direction": "ASCENDING"})
+    with caplog.at_level("WARNING", logger="detect.ghost"):
+        assert azimuth_heading({"pass_id": "p9", "orbit_direction": None}) is None
+    assert len(caplog.records) == 1 and "p9" in caplog.text
+
+
+@pytest.mark.parametrize("h", [None, float("nan")])
+def test_one_slice_pass_falls_back_to_orbit_direction(h):  # #291: P2 leaves heading_deg null
+    assert azimuth_heading({"heading_deg": h, "orbit_direction": "ASCENDING"}) == 350.0
+    assert azimuth_heading({"heading_deg": h, "orbit_direction": "descending"}) == 190.3
+    assert azimuth_heading({"heading_deg": h, "orbit_direction": "DESCENDING"}) == 190.3
 
 
 def _ghost_hits(offset_from_meta: bool):
@@ -28,6 +38,7 @@ def _ghost_hits(offset_from_meta: bool):
         c = clusters(flag(img, mu, alpha(4.4)), img, mu, meta=s.meta)
         offset = ghost_offset_m(s.meta) if offset_from_meta else ghost_offset_m({})
         heading = azimuth_heading(s.meta)
+        assert heading is not None
         for r, col in s.ghosts[["row", "col"]].to_numpy():
             near = c[np.hypot(c["row"] - r, c["col"] - col) <= 2]
             n += 1
