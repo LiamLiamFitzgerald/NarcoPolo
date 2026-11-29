@@ -778,6 +778,7 @@ function route() {
   if (name === "this-week" && ext) drawScale();
   if (name === "scene3d") openScene3d();
   if (name === "europe") openEurope();
+  if (route.last !== name) { scrollTo(0, 0); route.last = name; } // a new screen starts at the top
   const prod = PRODUCT_OF[name] ?? document.body.dataset.product ?? "sec";
   document.body.dataset.product = prod;
   document.querySelectorAll(".prod").forEach(b => b.setAttribute("aria-pressed", b.dataset.product === prod));
