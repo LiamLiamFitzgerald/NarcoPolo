@@ -20,8 +20,9 @@ if not module:
     sys.exit(0)
 
 allowed = owners["modules"][module]["paths"] + owners["shared"]
-changed = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"],
-                         capture_output=True, text=True, check=True).stdout.split()
+changed = subprocess.run(
+    ["git", "diff", "--name-only", f"{base}...HEAD"], capture_output=True, text=True, check=True
+).stdout.split()
 
 
 def ok(path: str) -> bool:
