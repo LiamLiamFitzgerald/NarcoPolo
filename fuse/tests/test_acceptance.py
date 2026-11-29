@@ -119,20 +119,24 @@ def _rerun(r, events=None, observed=None, cells=None):
 
 
 def test_planted_slowdown_with_no_visit_is_not_flagged(runs):
-    """A slowdown planted where no small boat is ever seen within 4 km: it gets no link (S = 0), so it can never be
-    tested or flagged. Checked before suppression too, since a neighbour may show it as "nearby"."""
+    """#60: a slowdown planted where no small-boat visit was planted is not flagged. It goes in the cell with the
+    fewest unexplained small-boat sightings within 4 km (ordinary fishing in a normal cluster is explained, #321;
+    with fishing boats offshore too, no cell is entirely free of sightings). Checked before suppression too."""
     from core.grid import neighbours
-    from fuse.link import _link_slowdowns, sites
+    from fuse.link import _days, _explained, _link_slowdowns, sites
 
     r = runs[SEEN[0]]
     f = r["frames"]
     obs, ev = f["aggregate/observed"], f["match/events"]
     small = obs[(obs["event_type"] == "dark_small") & (obs["level"] == FINE)]
-    C = small.groupby("cell_id")["count"].sum()
+    explained = _explained(obs, f["forecast/expected"], f["reference/cells"])
+    key = pd.MultiIndex.from_arrays([small["cell_id"], _days(small["date"])])
+    unexplained = small["count"].where(~key.isin(explained) if explained is not None else True, 0.0)
+    C = unexplained.groupby(small["cell_id"].to_numpy()).sum()
     nbrs = neighbours(sorted(C.index), PARAMS["link_radius_m"])
-    quiet = [c for c in C.index if C[[c, *nbrs[c]]].sum() == 0 and c not in set(ev["cell_id"])]
-    assert quiet, "no cell on the simulator without small boats within 4 km"
-    cell = quiet[len(quiet) // 2]
+    slow_cells = set(ev.loc[ev["event_type"] == "slowdown", "cell_id"])
+    free = [c for c in C.index if c not in slow_cells]
+    cell = min(free, key=lambda c: (C[[c, *nbrs[c]]].sum(), c))
     t = pd.Timestamp(r["T"], tz="UTC") - pd.Timedelta(days=20) + pd.Timedelta(hours=12)
     row = (
         ev[ev["event_type"] == "slowdown"]
@@ -140,8 +144,8 @@ def test_planted_slowdown_with_no_visit_is_not_flagged(runs):
         .assign(event_id="planted-lonely", cell_id=cell, time_utc=t)
     )
     ev2 = pd.concat([ev, row], ignore_index=True)
-    pre = sites(_link_slowdowns(f["fuse/cells"], obs, ev2, r["T"])).set_index("site_id")
-    assert pre.at[cell, "n_slowdowns"] == 1 and pre.at[cell, "S"] == 0
+    pre = sites(_link_slowdowns(f["fuse/cells"], obs, ev2, r["T"], explained)).set_index("site_id")
+    assert pre.at[cell, "n_slowdowns"] == 1
     s = _rerun(r, events=ev2)
     assert cell not in s.index or not s.at[cell, "bh_flag"]
 

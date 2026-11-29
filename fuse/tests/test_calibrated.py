@@ -5,7 +5,7 @@ The stack is fitted with validate/train.py's own code on the train regimes (conf
 training weeks only (core.Split, no look-ahead), and written to models/site_model.json in a scratch data root, where
 fuse.learn applies it. Held-out = the regimes in learn.regimes.held_out, never fitted on. They are scored the way
 fuse ships them: fuse's (sites, piers, links) at each Sunday t of the scored weeks (the trainer's split), with
-observed rows and events cut at t. The outcome is the trainer's label: a planted drop in the site's cell in the week
+observed rows and events cut at t. The outcome: a planted drop within link_radius_m of the site's cell in the week
 ending t. Expectations are the season's live forecast (P5's, not fitted here) for both scores alike.
 Tests import validate, which tach allows in tests only (tach.toml excludes **/tests)."""
 
@@ -17,6 +17,8 @@ import pytest
 
 from core import io
 from core.config import load
+from core.grid import centroid
+from fuse._common import PARAMS
 from fuse.features import AGENTS
 from fuse.link import _all
 from validate import train
@@ -49,6 +51,27 @@ def _write_model(cfg, sha) -> None:
     path.write_text(json.dumps(train._plain(model)))
 
 
+def _near_drop(site_ids, t, truth) -> np.ndarray:
+    """1 where an active planted drop fell that week within link_radius_m of the site's cell, else 0. A site stands
+    for its 4 km neighbourhood: suppression folds nearer sites into it as "nearby", so a drop in a folded-in cell
+    belongs to the site that is shown (the trainer's exact-cell label lost the only positive once fishing boats
+    also count as dark_small, #321)."""
+    drops = truth[truth["kind"] == "drop"]
+    if "active" in drops.columns:
+        drops = drops[drops["active"].astype(bool)]
+    d = pd.to_datetime(drops["time_utc"], utc=True).dt.tz_convert(None)
+    sunday = (d + pd.to_timedelta(6 - d.dt.day_of_week, unit="D")).dt.normalize()
+    cells = drops.loc[(sunday == t).to_numpy(), "cell_id"]
+    if not len(cells):
+        return np.zeros(len(site_ids))
+    dxy = np.array([centroid(c) for c in cells])
+    sxy = np.array([centroid(c) for c in site_ids])
+    dist = np.hypot(sxy[:, None, 0] - dxy[None, :, 0], sxy[:, None, 1] - dxy[None, :, 1]).min(
+        axis=1
+    )
+    return (dist <= PARAMS["link_radius_m"]).astype(float)
+
+
 def _scored_weeks(cfg, regime: str) -> pd.DataFrame:
     """One held-out season: per Sunday t of its scored weeks, fuse's sites at t with p_site, rank of S, label."""
     train._simulate(cfg, SEED, regime)
@@ -69,9 +92,7 @@ def _scored_weeks(cfg, regime: str) -> pd.DataFrame:
                     "p_site": s["p_site"].to_numpy(float),
                     "rank_S": s["S"].rank(pct=True).to_numpy(float),
                     "rung": s["model_rung"].to_numpy(int),
-                    "label": train._labels(
-                        pd.DataFrame({"cell_id": s["site_id"], "date": t}), truth
-                    ).to_numpy(float),
+                    "label": _near_drop(s["site_id"], t, truth),
                 }
             )
         )
