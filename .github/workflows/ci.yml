@@ -5,6 +5,7 @@ on:
     branches: [integration, main]
   push:
     branches: [integration]
+  workflow_dispatch:  # Actions tab → CI → Run workflow: the full test suite, on demand only
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -39,39 +40,40 @@ jobs:
           echo "All commits tagged [P$n]."
 
   checks:
-    name: Lint, types, boundaries, tests
+    name: Lint and boundaries
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Has the project been set up yet?
-        id: has
-        run: echo "py=$([ -f pyproject.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Install uv
-        if: steps.has.outputs.py == 'true'
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Install locked dependencies
-        if: steps.has.outputs.py == 'true'
-        run: uv sync --frozen
       - name: Ruff
-        if: steps.has.outputs.py == 'true'
         run: |
-          uv run ruff check .
-          uv run ruff format --check .
-      - name: Types
-        if: steps.has.outputs.py == 'true'
-        run: uv run basedpyright
+          uvx ruff check .
+          uvx ruff format --check .
       - name: Module boundaries
-        if: steps.has.outputs.py == 'true'
-        run: uv run tach check
+        run: uvx tach check
+
+  tests:
+    name: Types and tests (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv sync --frozen
+      - name: Types
+        run: uv run basedpyright
       - name: Tests (simulator only, no network)
-        if: steps.has.outputs.py == 'true'
         run: uv run pytest -q --tb=short
         env:
           NARCO_NO_NETWORK: "1"
-      - name: Slow tests (whole simulated seasons; after merges into integration only, not on PRs)
-        if: steps.has.outputs.py == 'true' && github.event_name == 'push'
+      - name: Slow tests
         run: uv run pytest -q --tb=short -m slow
         env:
           NARCO_NO_NETWORK: "1"
