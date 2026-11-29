@@ -1,4 +1,6 @@
-# NarcoPolo
+<p align="center"><img src="docs/images/banner.webp" alt="NarcoPolo: a white sailboat logo over a blue sea at sunset" width="100%"></p>
+
+# <img src="docs/images/logo.png" alt="NarcoPolo logo" width="40" align="top"> NarcoPolo
 
 **Find the drop, not the boat.**
 
