@@ -284,3 +284,17 @@ body[data-product="fish"] .ops-rank.o, body[data-product="fish"] .pl-n { backgro
 .ops-hint { display: none; }
 @media (max-width: 760px) { .ops-time { left: 8px; right: 8px; transform: none; bottom: 8px; padding: 6px 8px; } .ops-wk span { display: none; } .ops-legend { display: none; } }
 .ops-key .tl-p { width: 10px; height: 10px; background: #e8590c; border: 1.5px solid #9a3412; } .ops-key .tl-f { width: 10px; height: 10px; background: #8b5cf6; opacity: .7; } .ops-key .tl-fd { width: 10px; height: 10px; border: 1.5px dashed #4c1d95; }
+/* place types (Coastal Security) */
+.ops-kinds { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--md-outline-variant); }
+.ops-kinds .chip { font-size: 12px; min-height: 28px; padding: 0 10px; gap: 5px; } .ops-kinds .chip em { font-style: normal; color: var(--md-on-surface-variant); }
+.ops-kinds .chip[aria-pressed="false"] { opacity: .45; }
+.k-sym { display: inline-block; width: 1.1em; text-align: center; color: #e8590c; font-weight: 700; } .k-sym.k-routine { color: #8b7fd1; }
+.ops-rank.k-dropoff { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); border-radius: 0; }
+.ops-rank.k-inshore { clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; padding-top: 6px; font-size: 10px; }
+.ops-rank.k-meeting { border-radius: 4px; } .ops-rank.k-routine { background: #8b7fd1; }
+.ops-kind { color: var(--md-on-surface) !important; font-size: 12px; } .ops-kind b { color: #b45309; }
+.ops-type { display: grid; grid-template-columns: 28px 1fr; gap: 8px; align-items: start; padding: 10px; margin: 8px 0; border-radius: 12px; background: #fff4e6; }
+[data-mode="dark"] .ops-type { background: #3a2416; } .ops-type .k-sym { font-size: 22px; line-height: 1; } .ops-type b { display: block; font-size: 14px; } .ops-type small { font-size: 12px; color: var(--md-on-surface-variant); }
+.ops-key .k-sym { width: auto; margin-right: 2px; }
+.dot.r { background: #b45309; width: 10px; height: 10px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px #b45309; } .dot.g { opacity: .6; width: 7px; height: 7px; }
+.ops-legend { max-width: 360px; }
