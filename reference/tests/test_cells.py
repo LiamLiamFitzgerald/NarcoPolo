@@ -169,3 +169,11 @@ def test_dist_coast_is_the_distance_from_cell_centre_to_the_shore(truth):
     # the shore row's centre sits 200 m off a shore at 60% of the cell; the simulator's own dist_coast_m
     # measures to the top edge of the grid instead, 800 m further (reported to P1)
     assert d[shore.index].min() == pytest.approx(0.6 * FINE - FINE / 2)  # 200 m
+
+
+def test_bin_low_reads_the_real_gfw_labels() -> None:
+    from reference.cells import _bin_low
+
+    labels = ["<2", "2-4", "4-6", "10-15", ">25", "0-2", "8+"]
+    assert [_bin_low(x) for x in labels] == [0.0, 2.0, 4.0, 10.0, 25.0, 0.0, 8.0]
+    assert min(["2-4", ">25", "<2"], key=_bin_low) == "<2"
