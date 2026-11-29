@@ -723,7 +723,12 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "matched": False,
         }
     )
-    events = pd.concat([dark, slow, medium], ignore_index=True)
+    # #321: P4's real match writes every unmatched medium detection as dark_small too ("dark_small covers small and
+    # medium", #382), so fishing boats reach the drop-off lens on real data. Copy that here so tests see it.
+    medium_small = medium.assign(
+        event_id=[f"ev_ms_{i:05d}" for i in range(len(medium))], event_type="dark_small"
+    )
+    events = pd.concat([dark, slow, medium, medium_small], ignore_index=True)
     det_label = np.concatenate([det["label"].to_numpy(bool), np.ones(len(fish_detections), bool)])
     detections = pd.concat([detections, fish_detections], ignore_index=True)
     det_cells = cid(
@@ -801,7 +806,8 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
     small_rate = (
         lam * (0.75 * pdet_day)[:, None] + s["false_alarm_per_km2_pass"] * (FINE / 1000) ** 2 * 0.15
     )
-    # dark_medium: the normal fleet without AIS x P(detected) x mean p_boat; illegal fishing is the unexpected part
+    # dark_medium: the normal fleet without AIS x P(detected) x mean p_boat; illegal fishing is the unexpected part.
+    # dark_small's expected count adds the same fishing rate, since fishing detections are dark_small too (#321)
     fish_len = np.linspace(*s["fishing_boat_length_m"], 50)
     pdet_fish = np.array([_p_det(config, fish_len, w).mean() for w in weather["wind_ms"]])
     fish_rate = (
@@ -815,7 +821,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
     )  # slowdown rows reach back before day 0
     rate = np.select(
         [et_ == "dark_small", et_ == "dark_medium"],
-        [small_rate[radar_day, ci_], fish_rate[radar_day, ci_]],
+        [small_rate[radar_day, ci_] + fish_rate[radar_day, ci_], fish_rate[radar_day, ci_]],  # #321
         ship_rate[ci_],
     )
     mu = f["exposure"].to_numpy() * rate
