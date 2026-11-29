@@ -18,7 +18,9 @@ def _data_root() -> Path:
 
 
 def _snapshot_path() -> Path:
-    return _data_root() / "export" / "snapshot.json"
+    # No local `make all` output: fall back to the real snapshot shipped beside the dashboard, so it boots anywhere.
+    local = _data_root() / "export" / "snapshot.json"
+    return local if local.exists() else HERE / "snapshot.json"
 
 
 # "We checked" patrol outcomes (#317). Places only: a site id, a week and one of three fixed answers; no free
