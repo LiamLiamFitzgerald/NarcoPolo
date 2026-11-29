@@ -1,4 +1,4 @@
-.PHONY: fetch sim all validate validate-quick demo test test-slow data-push data-pull
+.PHONY: fetch sim all validate validate-quick demo test test-slow data-push data-pull real-smoke
 
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
@@ -23,6 +23,9 @@ data-push:  ## zip raw/ (no secrets) and upload it to the GitHub release data-la
 
 data-pull:  ## download release data-latest, check it, unpack into raw/
 	uv run python -m scripts.data_share pull
+
+real-smoke:  ## make all on simulator data rewritten into P2's real file layout (scratch folders); --stand-in patches known crashes
+	uv run python -m scripts.real_smoke
 
 test:
 	uv run ruff check .
