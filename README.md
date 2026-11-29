@@ -6,9 +6,9 @@ NarcoPolo tells Ireland's one or two patrol ships **where to go this week** to c
 
 Our entry to the **12th CASSINI Hackathon** (*EU Space for Peace and Resilience*, 27–29 November 2026, Dublin site, run by NCI), **Challenge 3: Countering transnational crime and terrorism with space data**.
 
-![This week: where should the ship and aircraft go?](docs/images/this-week.png)
+![Coastal Security overview: places worth checking around Ireland, on real data](docs/images/ops.png)
 
-> All screenshots in this README come from our **simulator**, a synthetic stretch of the south-west Irish coast with known truth, so no real vessel ever appears. The numbers in them are simulator results, not claims about real Irish waters.
+> Screenshots show the **real snapshot** shipped with the dashboard (Ireland, data to 25 November 2026). No vessel or person is identified anywhere: places are named by distance from the nearest harbour. Validation results further down come from our **simulator**, where the truth is known.
 
 ---
 
@@ -51,53 +51,82 @@ Every week it outputs a short briefing:
 
 - the **top 3 sites worth checking**, each with a one-line reason and a "Why, in detail" breakdown;
 - the **piers worth watching** from the shore;
-- a **ship patrol route** from Haulbowline (Naval Service base) that fits the ship's hours; the planner explores sites it is unsure about, so the system does not only confirm itself;
+- a **ship patrol route** from a base port (for the Naval Service, Haulbowline in Cork Harbour; a stand-in until crews set it) that fits the ship's hours; the planner explores sites it is unsure about, so the system does not only confirm itself;
 - an **aircraft sweep** line for the Air Corps;
 - a map of **blind spots**: where the satellite did not look, shown as "unobserved", never as "empty".
 
 Crews record what they found ("found something", "found nothing", "not visited"), and the patrol planner learns from those answers.
 
-The same plan also supports **fisheries protection**: one switch changes the lens from drop-offs to dark fishing above normal.
+The same data also powers a second service, **Fisheries Watch**, free for fishing crews: dark fishing above normal, a crew patrol plan, and reports that flow back to Coastal Security.
 
 ## The dashboard, screen by screen
 
-The dashboard is one offline page (`dashboard/index.html`) in a small desktop window (`dashboard/app.py`). It makes **no network requests**, and a test enforces that. Every number on it is read from a frozen weekly `snapshot.json`. The browser only draws.
+The dashboard is one offline page (`dashboard/index.html`) in a small desktop window (`dashboard/app.py`). It makes **no network requests**, and a test enforces that. Every number on it is read from a frozen weekly `snapshot.json`; the browser only draws.
 
-### 1. This week
+It holds **two services in one app**, switched at the top left:
 
-*"Where should the ship and aircraft go this week?"* Headline figures (sites worth checking, ship and aircraft hours against their budgets, share of sea observed), a week-by-week map with four views (normal activity, observed vs expected, unusual score, blind spots) and the top 3 sites, each with plain-language reasons and "We checked this site" buttons for the crew's answer. The lens switch at the top flips between **Drop-off watch**, **Fisheries watch** and **Both**; the banner always says whether the data is simulated or real.
+- **Coastal Security** (for government): drop-off sites, the ship and aircraft plan, the 3D map and the weekly briefing.
+- **Fisheries Watch** (free for fishing crews): dark fishing activity above normal, a crew patrol plan and reports. Crews' reports are shared with Coastal Security, and the patrol planner learns from them.
 
-![This week screen](docs/images/this-week.png)
+The screenshots below show the **real snapshot that ships with the dashboard**: all of Ireland's waters, data up to 25 November 2026, from Copernicus Sentinel-1 and Global Fishing Watch. Places are named by distance and bearing from the nearest harbour, never by vessel.
 
-### 2. Drop-off watch
+### Coastal Security
 
-*"Which sites and piers fit a drop-off?"* The ranked sites, each with its score, permutation p-value and significance after correcting for testing many sites, and a "Why, and what to check" breakdown. Beside it, the piers worth watching, ranked by how strongly nearby sites point to them by sea.
+#### Overview
 
-![Drop-off watch screen](docs/images/dropoff.png)
+The headline figures (places worth checking, crews' reports, small craft with no AIS over 30 days, the next radar pass, ship hours used), a map you can zoom with clustered radar vessels and places, and the places grouped by nearest harbour. Each place shows what it looks like (possible drop-off at sea, possible inshore landing, ship-to-ship meeting or routine traffic) and how many small craft were seen against normal. The weeks slider replays past weeks and shows a 4-week forecast.
 
-### 3. Fisheries watch
+![Coastal Security overview](docs/images/ops.png)
 
-*"Where is dark fishing above normal?"* Cells where unmatched (no-AIS) boats are well above their forecast, flagged when they sit inside a closed or protected area, with the harbours a catch would likely land at and the travel time by small boat. On the simulator these cards are marked "simulated stand-in" until the real inshore and closed-area layers arrive.
+#### Places
 
-![Fisheries watch screen](docs/images/fisheries.png)
+The ranked sites worth checking, each with a one-line reason in plain words (for example "59 radar vessels with no AIS appeared within 6 km and 3 days of a cargo/carrier slowdown here, against 5.8 expected") and a "Why, and what to check" breakdown.
 
-### 4. Patrol plan
+![Places screen](docs/images/dropoff.png)
 
-*"What route, in what order, and why?"* The ship's timeline (here 23.9 h of a 24 h budget, 12 stops) and every stop with its arrival time, time on station and "Why here". A mission-mix slider trades drop-off stops against fisheries stops once fisheries data is in.
+#### Patrol plan
+
+The suggested ship route within the ship's hours (here 15.6 h of a 24 h budget, 7 stops), with every stop's arrival time and reason. Crews can edit it: add, remove or reorder stops, change the departure, base, speed and budget, find the best order, time it with the next radar pass, then print a patrol sheet or copy it as text. An aircraft sweep is planned the same way.
 
 ![Patrol plan screen](docs/images/plan.png)
 
-### 5. 3D view
+#### 3D map
 
-*"What happened at sea in the last three weeks?"* A 3D replay of the last 21 days that walks through the pipeline in five steps (ingest, expected, unusual, link, patrol): ship slowdowns, radar boats with no AIS, unusual cells, drop sites and the route. Hovering over an event shows its vessel *type* and activity, never an identity.
+Europe for context and Ireland in detail: columns show normal ship activity, beacons mark the places, and the patrol route is drawn on the sea. Jump buttons fly to Europe, Ireland, West Cork or the top place, and twelve European sea areas load as you zoom.
 
-![3D view screen](docs/images/scene3d.png)
+![3D map screen](docs/images/scene3d.png)
 
-### 6. What we couldn't see
+#### Weekly briefing
 
-*"How much should we trust this week?"* A plain list of what the system cannot see, daily radar coverage (calm vs rough passes), and the validation panel: the chance of seeing a boat by length and sea state, whether the probabilities are honest, forecast skill and the false-alarm rate on pure noise. A "Quick validation" label marks a reduced run.
+The printable one-page briefing: sites worth checking, ship and aircraft hours against their budgets, the share of sea observed, a week-by-week map with four views (normal activity, observed vs expected, unusual score, blind spots) and the top 3 sites. Each comes with its reasons, the piers to watch with travel time by small boat, and "We checked this site" buttons for the crew's answer.
 
-![What we couldn't see screen](docs/images/limits.png)
+![Weekly briefing screen](docs/images/this-week.png)
+
+### Fisheries Watch
+
+#### Overview
+
+Areas where radar vessels with no AIS (dark fishing) are well above their own normal, grouped by nearest harbour, with the same map, weeks slider and next radar pass.
+
+![Fisheries Watch overview](docs/images/fish.png)
+
+#### Areas
+
+Each area with how far above normal it is, with a range ("about 10.1× the normal number of dark fishing boats this week, range 5.0–16.7×"), and the harbours a catch would likely land at, with travel time by small boat.
+
+![Areas screen](docs/images/fisheries.png)
+
+#### Patrol plan and reports
+
+A crew patrol plan built the same way as Coastal Security's, from the crew's own harbour. After a patrol, crews file a report for each stop ("found something", "found nothing", "not visited"). Reports are shared with Coastal Security and move the following weeks' plans.
+
+![Fisheries patrol plan screen](docs/images/fplan.png)
+
+### About the data
+
+What the system cannot see, written plainly: pick-ups between radar passes, small boats in rough seas, most vessels under 15 m. Also the data sources and their licences, daily radar coverage, and, when a validation report exists, the validation panel (the chance of seeing a boat by length and sea state, calibration, forecast skill and false alarms on pure noise).
+
+![About the data screen](docs/images/limits.png)
 
 ## How it works
 
@@ -158,10 +187,10 @@ Every formula, symbol and threshold is documented in [`docs/shared.md`](docs/sha
 | **Copernicus Sentinel-1** (via the Copernicus Data Space Ecosystem: catalogue + openEO) | C-band radar (VV, VH) for small-boat detection |
 | **Copernicus ERA5** (Climate Data Store) | Hourly wind and wave height, to know when small boats are visible (calm passes only) |
 | **Global Fishing Watch** (4Wings API) | AIS presence by vessel type and speed (ship slowdowns), and SAR detections matched to AIS |
-| OpenStreetMap | Piers, coastline |
+| OpenStreetMap, geoBoundaries, Natural Earth | Piers, harbours, coastline |
 | BIM / Marine Institute inshore maps, INFOMAR | Normal inshore fishing grounds, bathymetry |
 
-Real-data status (28 Nov): the live probe reached Global Fishing Watch (239 presence cells for 23 Nov, 44 SAR detections for 1–7 Nov) and fetched a real Sentinel-1 scene (2026-11-22, 06:47 UTC, descending). The full pipeline runs end to end on the simulator, and the real-data paths are written and tested against mocked services. See [`STATUS.md`](STATUS.md) for each module's exact state.
+**Real data:** the dashboard ships with a real snapshot (`dashboard/snapshot.json`) covering all of Ireland's waters, with data up to 25 November 2026: vessel presence and Sentinel-1 radar detections from Global Fishing Watch, 125 places scored and 15 shortlisted. Validation runs on the simulator, where the truth is known, so the shipped real snapshot carries no validation report. Each module's exact state is in [`STATUS.md`](STATUS.md).
 
 ## How we check ourselves
 
@@ -222,15 +251,16 @@ Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). Setup: `scripts/setup.sh
 | `make fetch` | see Makefile | Real downloads (the only command that uses the network; needs API keys in environment variables) |
 | `make test` | — | ruff, basedpyright, tach (module boundaries) and pytest |
 
-Then open the dashboard:
+**Quickest start (real data, no pipeline run needed):**
 
 ```bash
+uv sync --frozen
 uv run python -m dashboard.app
 ```
 
-It opens a desktop window, or falls back to serving the page on `127.0.0.1` only and opening your browser.
+It opens a desktop window, or falls back to serving the page on `127.0.0.1` only and opening your browser. With no local pipeline output it shows the real snapshot shipped in `dashboard/snapshot.json`. Once `make all` or `make demo` has written `data/export/snapshot.json`, that one takes priority.
 
-Quickest demo on the simulator: `make sim && make validate-quick && make demo && uv run python -m dashboard.app`.
+**On the simulator, with validation:** `make sim && make validate-quick && make demo && uv run python -m dashboard.app`. If `raw/` already holds real downloads, the simulator refuses to overwrite them. Point it at its own folders first: `export NARCO_RAW=~/narco-sim/raw NARCO_DATA=~/narco-sim/data`.
 
 ## Repository layout
 
@@ -248,7 +278,7 @@ Key documents: [`docs/shared.md`](docs/shared.md) (design principles, data dicti
 
 ## Who it is for, and next steps
 
-- **Customer:** the agencies that task the ship: the Joint Task Force on drug interdiction (Naval Service, Revenue Customs, Garda) and, through the fisheries lens, fisheries protection.
+- **Customer:** the agencies that task the ship: the Joint Task Force on drug interdiction (Naval Service, Revenue Customs, Garda) and, through Fisheries Watch, fishing crews and fisheries protection.
 - **Model:** open core, paid deployment and support, one licence per agency. It runs on one laptop, offline, from open data, so it is sovereign and cheap to run.
 - **Risk we say out loud:** Global Fishing Watch data is used under non-commercial terms. A paid deployment needs a licence from them or another AIS source.
 - **Next steps:** run the full pipeline on real Sentinel-1 scenes for the south coast; tune nothing on known cases; wire crews' answers into the bandit for a real season; authenticated Galileo signals (OSNMA) for trustworthy patrol position and time.
@@ -264,5 +294,5 @@ Each data source keeps its own licence; the data manifest (`raw/manifest.json`) 
 - Contains modified **Copernicus Sentinel** data (2026), processed via the Copernicus Data Space Ecosystem.
 - **ERA5:** Hersbach et al., Copernicus Climate Change Service (C3S) Climate Data Store.
 - **Powered by Global Fishing Watch.** Used under its non-commercial terms.
-- © **OpenStreetMap** contributors (ODbL).
+- © **OpenStreetMap** contributors (ODbL); coastline also from **geoBoundaries** and **Natural Earth** (public domain).
 - three.js (MIT), vendored for the offline 3D view.
