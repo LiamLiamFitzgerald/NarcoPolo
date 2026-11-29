@@ -186,13 +186,14 @@ def simulator_recovery() -> dict[str, Any]:
     m = obs[(obs["level"] == 2000) & (obs["exposure"] > 0)].merge(
         exp, on=["cell_id", "date", "event_type"]
     )
-    # #346: planted illegal fishing is surplus by design, so its cells and days are left out of the normal rate
+    # #346: planted illegal fishing is surplus by design, so its cells and days are left out of the normal rate;
+    # #321: its boats are dark_small too (P4's rule), so both types leave those cell-days out
     ill = truth[truth["kind"] == "illegal_fishing"]
     if len(ill):
         when = ill["time_utc"].dt.tz_convert(None).dt.normalize()
         m = m[
             ~(
-                (m["event_type"] == "dark_medium")
+                m["event_type"].isin(["dark_medium", "dark_small"])
                 & m["cell_id"].isin(set(ill["cell_id"]))
                 & m["date"].between(when.min(), when.max())
             )
