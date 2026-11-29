@@ -27,7 +27,9 @@ def _build(raw: Path, snap: dict) -> dict:
     sar = pd.read_parquet(raw / "gfw_sar.parquet", columns=["timestamp", "lon", "lat", "matched"])
     sar["ts"] = pd.to_datetime(sar.timestamp, utc=True).dt.tz_localize(None)
     sar["day"] = sar.ts.dt.normalize()
-    sar["wk"] = sar.day - pd.to_timedelta(sar.day.dt.day_of_week, unit="D")  # Monday of the ISO week
+    sar["wk"] = sar.day - pd.to_timedelta(
+        sar.day.dt.day_of_week, unit="D"
+    )  # Monday of the ISO week
     dark = sar[~sar.matched.astype(bool)].copy()
     dark["i"] = np.floor(dark.lon / DLON).astype(int)
     dark["j"] = np.floor(dark.lat / DLAT).astype(int)
@@ -79,7 +81,11 @@ def _build(raw: Path, snap: dict) -> dict:
         ly = W - 52 + h  # the same week last year, smoothed over +-1 week
         season = area[max(0, ly - 1) : ly + 2].mean() / year_mean if ly - 1 >= 0 else 1.0
         e = lvl * season * exp_days
-        keep = np.where(e >= 0.3)[0]  # cells likely to see at least one in about three weeks; the ratio marks those above normal
+        keep = np.where(
+            e >= 0.3
+        )[
+            0
+        ]  # cells likely to see at least one in about three weeks; the ratio marks those above normal
         keep = keep[np.argsort(-e[keep])][:150]
         start = weeks[-1] + pd.Timedelta(days=7 * h)
         out.append(
