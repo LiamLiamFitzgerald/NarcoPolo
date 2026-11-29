@@ -4,11 +4,14 @@ Spec warning: the offset formula and the metadata field names are unverified. Ch
 real scene with a known bright ship that its ghost appears where predicted before trusting this.
 """
 
+import logging
 from typing import Any
 
 import numpy as np
 
 from detect._common import CFG
+
+log = logging.getLogger(__name__)
 
 # TODO(P2): metadata key names are not fixed by the data dictionary; these are the ones P4 reads.
 _PRF, _RANGE, _SPEED = (
@@ -26,22 +29,25 @@ def ghost_offset_m(meta: dict[str, Any]) -> float | tuple[float, float]:
     return (float(lo), float(hi))
 
 
-def azimuth_heading(meta: dict[str, Any]) -> float:
+def azimuth_heading(meta: dict[str, Any]) -> float | None:
     """Flight direction in degrees clockwise from grid north: heading_deg, else from orbit direction (issue 6).
 
     A null or NaN heading_deg (P2 leaves it null on a one-slice pass, #291) falls back to the orbit direction.
+    None (with one warning) if neither is known: the caller skips the ghost test for that pass only (#401).
     """
     h = meta.get("heading_deg")
     if h is not None and np.isfinite(float(h)):
         return float(h)
     key = {"ascending": "heading_ascending_deg", "descending": "heading_descending_deg"}.get(
-        str(meta.get("orbit_direction")).lower()
+        str(meta.get("orbit_direction")).strip().lower()
     )
-    if key is None or CFG[key] is None:
-        raise ValueError(
-            f"pass {meta.get('pass_id')}: no heading_deg and no heading for orbit direction "
-            f"{meta.get('orbit_direction')!r}"
+    if key is None or CFG.get(key) is None:
+        log.warning(
+            "pass %s: no heading_deg and no heading for orbit direction %r, ghost test skipped",
+            meta.get("pass_id"),
+            meta.get("orbit_direction"),
         )
+        return None
     return float(CFG[key])
 
 

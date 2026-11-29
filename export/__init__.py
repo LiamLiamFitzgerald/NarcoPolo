@@ -20,6 +20,7 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_wgs84
+from core.schemas import SCHEMAS
 from core.time import iso_week
 
 # What export reads (the spec's inputs that have a schema). reports/validation.json and
@@ -136,13 +137,18 @@ def basemap(coastline: BaseGeometry) -> dict:
     }
 
 
-def _basemap(study_area: BaseGeometry, land: BaseGeometry | None) -> dict:
+def _basemap(
+    study_area: BaseGeometry, land: BaseGeometry | None, areas: pd.DataFrame | None = None
+) -> dict:
     """The study-area outline, and the land (#133) when reference/land exists: on real data that is the
-    real coast of Ireland from the OSM coastline; the simulator writes a straight one."""
+    real coast of Ireland from the OSM coastline; the simulator writes a straight one. Closed and
+    protected areas (#322) are added when reference/closed_areas exists."""
     fc = basemap(study_area)
     fc["features"][0]["properties"] = {"kind": "study_area"}
     if land is not None:
         fc["features"].append({**basemap(land)["features"][0], "properties": {"kind": "land"}})
+    if areas is not None:
+        fc["features"] += _closed_area_features(areas)
     return fc
 
 
@@ -193,19 +199,120 @@ def _backdrop(png: bytes, meta: dict) -> dict:
         "image": "data:image/png;base64," + base64.b64encode(png).decode(),
         "bounds": [float(v) for v in meta["bounds"]],
         "attribution": str(meta.get("attribution", "Contains modified Copernicus Sentinel data")),
+        # how the passes were combined, for the legend: P3's file is a median (#263), raw/s1 the latest pass (#387)
+        "method": str(meta.get("method", "median")),
         "from": meta.get("from"),
         "to": meta.get("to"),
     }
 
 
-def _read_backdrop() -> dict | None:
-    """reference/radar_backdrop.png and .json if P3 has written them (contract #263), else None.
-    shortcut: reads the files directly; switch to the core.io reader once P1 adds it in #263."""
+def _read_backdrop(t: date | None = None) -> dict | None:
+    """reference/radar_backdrop.png and .json if P3 has written them (contract #263); else the composite of
+    the Sentinel-1 scenes in raw/s1 up to T (#387); else None.
+    shortcut: reads P3's files directly; switch to the core.io reader once P1 adds it in #263."""
     ref = io.stage_path("reference/cells").parent
     png, meta = ref / "radar_backdrop.png", ref / "radar_backdrop.json"
-    if not (png.exists() and meta.exists()):
+    if png.exists() and meta.exists():
+        return _backdrop(png.read_bytes(), json.loads(meta.read_text()))
+    made = _raw_backdrop(io.raw_root(), t) if t is not None else None
+    return _backdrop(*made) if made else None
+
+
+# Display settings for the raw/s1 composite (#387): how it looks, not a statistic. TODO(P7) #387: confirm.
+_BACKDROP_WIDTH_PX = 1600  # widest image; halved until the PNG fits _BACKDROP_MAX
+_STRETCH_PCT = (
+    2,
+    98,
+)  # grey runs from these percentiles of the shown VV values (dB), clipped beyond
+
+
+def _scenes(root: Path, t: date) -> list[tuple[pd.Timestamp, Path]]:
+    """raw/s1/<id>.tif with their start times, up to T (never a scene after the snapshot date), oldest first."""
+    out = []
+    for meta in sorted((root / "s1").glob("*.json")):
+        when = pd.Timestamp(json.loads(meta.read_text())["start_time"])
+        if when.date() <= t and meta.with_suffix(".tif").exists():
+            out.append((when, meta.with_suffix(".tif")))
+    return sorted(out, key=lambda x: x[0])
+
+
+def _attribution(root: Path, scenes: list[tuple[pd.Timestamp, Path]]) -> str:
+    """From raw/manifest.json: simulated scenes say so; real ones carry the Copernicus credit."""
+    files = (
+        json.loads((root / "manifest.json").read_text()).get("files", {})
+        if (root / "manifest.json").exists()
+        else {}
+    )
+    sim = [
+        files.get(f"s1/{p.name}", {}).get("request", {}).get("simulated") is True for _, p in scenes
+    ]
+    if all(sim):
+        return "Simulated radar image from the simulator: not real satellite data"
+    return f"Contains modified Copernicus Sentinel data {scenes[-1][0].year}"
+
+
+def _raw_backdrop(root: Path, t: date) -> tuple[bytes, dict] | None:
+    """The VV band of every scene up to T, reprojected to WGS 84 over the scenes' joint footprint; the latest
+    scene wins per pixel. Pixels no scene covered are transparent, never black (Design principle 4).
+    Grey PNG with an alpha band, at most _BACKDROP_WIDTH_PX wide and under _BACKDROP_MAX bytes."""
+    import rasterio
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_bounds
+    from rasterio.warp import Resampling, reproject, transform_bounds
+
+    scenes = _scenes(root, t)
+    if not scenes:
         return None
-    return _backdrop(png.read_bytes(), json.loads(meta.read_text()))
+    srcs = [rasterio.open(p) for _, p in scenes]
+    try:
+        crs = srcs[0].crs
+        if any(s.crs != crs for s in srcs):
+            raise ValueError("raw/s1 scenes are not all on one grid CRS")
+        b = [s.bounds for s in srcs]
+        utm = (
+            min(x.left for x in b),
+            min(x.bottom for x in b),
+            max(x.right for x in b),
+            max(x.top for x in b),
+        )
+        lon0, lat0, lon1, lat1 = transform_bounds(crs, "EPSG:4326", *utm)
+        width = min(_BACKDROP_WIDTH_PX, round((utm[2] - utm[0]) / srcs[0].res[0]))
+        while True:
+            height = max(1, round(width * (utm[3] - utm[1]) / (utm[2] - utm[0])))
+            dst = from_bounds(lon0, lat0, lon1, lat1, width, height)
+            vv = np.full((height, width), np.nan, np.float32)
+            for s in srcs:  # oldest first, so a later scene overwrites
+                tmp = np.full_like(vv, np.nan)
+                reproject(
+                    s.read(1).astype(np.float32), tmp, src_transform=s.transform, src_crs=crs,
+                    src_nodata=s.nodata, dst_transform=dst, dst_crs="EPSG:4326", dst_nodata=np.nan,
+                    resampling=Resampling.average,
+                )  # fmt: skip
+                vv = np.where(np.isfinite(tmp), tmp, vv)
+            seen = np.isfinite(vv)
+            lo, hi = np.percentile(vv[seen], _STRETCH_PCT)
+            grey = np.clip((np.nan_to_num(vv, nan=lo) - lo) / max(hi - lo, 1e-9) * 255, 0, 255)
+            with MemoryFile() as mem:
+                with mem.open(
+                    driver="PNG", width=width, height=height, count=2, dtype="uint8",
+                    transform=dst, crs="EPSG:4326",
+                ) as out:  # fmt: skip
+                    out.write(np.stack([grey.astype(np.uint8), seen.astype(np.uint8) * 255]))
+                png = mem.read()
+            if len(png) <= _BACKDROP_MAX or width <= 64:
+                break
+            width //= 2
+    finally:
+        for s in srcs:
+            s.close()
+    meta = {
+        "bounds": [lon0, lat0, lon1, lat1],
+        "attribution": _attribution(root, scenes),
+        "method": "latest",
+        "from": scenes[0][0].date().isoformat(),
+        "to": scenes[-1][0].date().isoformat(),
+    }
+    return png, meta
 
 
 def _legends(weeks: dict[str, list[dict]]) -> dict:
@@ -251,21 +358,26 @@ def _links(df: pd.DataFrame) -> dict[str, list[dict]]:
     return out
 
 
-# The briefing card's three evidence checks (#314). PLACEHOLDER (#320): P6 has not written these yet, so
-# the column names below are our guess at the contract and every check reads None ("not available yet")
-# until fuse/sites carries them. The browser never derives a check.
+# The briefing card's three evidence checks (#314) from P6's fuse/sites columns (#320): card key, column.
+# A missing column or an NA (check_outside_fishing where no inshore map exists) is None, "not available".
+# The browser never derives a check.
 _CHECKS = (
-    (
-        "rare_slowdown",
-        "check_rare_slowdown",
-    ),  # TODO(P7) #320: a ship slowed where ships rarely slow
-    ("boats_after", "check_boats_after"),  # TODO(P7) #320: small boats seen afterwards nearby
-    ("outside_fishing", "check_outside_fishing"),  # TODO(P7) #320: outside normal fishing activity
+    ("rare_slowdown", "check_rare_slowdown"),  # a ship slowed where ships rarely slow
+    ("boats_after", "check_followup_seen"),  # small boats seen nearby afterwards
+    ("outside_fishing", "check_outside_fishing"),  # outside normal fishing activity; nullable
 )
 
 
 def _flag_or_none(v: Any) -> bool | None:
-    return None if v is None or (isinstance(v, float) and pd.isna(v)) else bool(v)
+    return None if v is None or pd.isna(v) else bool(v)
+
+
+def _minutes(hours: Any, n: int) -> list[float | None]:
+    """Sea travel minutes from P6's per-pier hours (top_piers_hours, top_harbours_hours), the first 3;
+    [None] * n where the column is missing."""
+    if not isinstance(hours, list | tuple | np.ndarray):
+        return [None] * min(3, n)
+    return [_num(float(h) * 60) for h in hours][:3]
 
 
 def _timeline(
@@ -348,12 +460,16 @@ def _hours(stops: list[dict]) -> float | None:
 
 
 def _figures(sites: list[dict], week_rows: list[dict], plan: dict, cfg: Any) -> dict:
-    """Headline numbers for the dashboard's figures strip, so the browser computes none of them."""
+    """Headline numbers for the dashboard's figures strip, so the browser computes none of them. The site
+    counts are drop-off sites; fisheries candidates (#321) are counted on their own."""
     p = cfg.get("patrol", {})
+    fisheries = [s for s in sites if s["lens"] == "fisheries"]
+    sites = [s for s in sites if s["lens"] != "fisheries"]
     return {
         "sites": len(sites),
         "flagged": sum(s["bh_flag"] for s in sites),
         "candidates": min(int(p.get("top_sites", 15)), len(sites)),
+        "fisheries": len(fisheries),
         "ship_h": _hours(plan.get("ship", [])),
         "ship_budget_h": float(p.get("ship_budget_h", 24)),  # spec defaults
         "aircraft_h": _hours(plan.get("aircraft", [])),
@@ -392,10 +508,8 @@ def _sites(
             "lens": str(r["lens"]) if "lens" in r and isinstance(r["lens"], str) else "dropoff",
             "reasons": [str(x) for x in r["reasons"]],
             "top_piers": [str(x) for x in r["top_piers"]][:3],
-            # PLACEHOLDER (#320): sea travel minutes to each top pier, from P6; None until it exists
-            "top_pier_minutes": [_num(x) for x in r["top_pier_minutes"]][:3]
-            if isinstance(r.get("top_pier_minutes"), list | tuple | np.ndarray)
-            else [None] * min(3, len(r["top_piers"])),
+            # sea travel minutes to each top pier, from P6's top_piers_hours (#320); None until it exists
+            "top_pier_minutes": _minutes(r.get("top_piers_hours"), len(r["top_piers"])),
             "checks": {k: _flag_or_none(r.get(col)) for k, col in _CHECKS},
             "timeline": timeline.get(str(r["site_id"]), []),
         }
@@ -417,12 +531,90 @@ def _piers(df: pd.DataFrame, scores: pd.DataFrame) -> list[dict]:
     ]
 
 
-def _mission_mix(cfg: Any) -> dict:
-    """The mission-mix slider (#316). PLACEHOLDER: only the 0 % fisheries plan exists, because fisheries
-    candidates (#321) and the `patrol.mission_mixes` presets (TODO(P7), P1 to add to config.yaml) do not.
-    `wanted` lists the presets the slider will offer; `ready` the mixes with a plan in `plan` today."""
-    wanted = cfg.get("patrol", {}).get("mission_mixes")
-    return {"wanted": [int(m) for m in wanted] if wanted else [0], "ready": [0]}
+def _fisheries_candidates(fish: pd.DataFrame, t: date, top: int) -> pd.DataFrame:
+    """The latest week <= T of fuse/fisheries, flagged cell-weeks first, then by y_fish, the top `top` (#321).
+    patrol._fisheries_inputs makes the same choice for the mission-mix plans."""
+    weeks = pd.to_datetime(fish["week"]).dt.date
+    if not (weeks <= t).any():
+        return fish.iloc[0:0]
+    week = fish[weeks == weeks[weeks <= t].max()]
+    return week.sort_values(["flag", "y_fish"], ascending=[False, False], kind="stable").head(top)
+
+
+def _fisheries_sites(fish: pd.DataFrame, ref: pd.DataFrame) -> list[dict]:
+    """Fisheries candidates as sites (#321): position = the 2 km cell's centre; drop-site-only fields are
+    None or [], never 0 (they were never computed for these cells)."""
+    centre = ref.set_index("cell_id").geometry.centroid
+    out = []
+    for r in fish.to_dict("records"):
+        c = centre[r["cell_id"]]
+        out.append(
+            {
+                "id": str(r["cell_id"]),
+                **_lonlat(c.x, c.y),
+                "lens": "fisheries",
+                "week": pd.Timestamp(r["week"]).date().isoformat(),
+                "flag": bool(r["flag"]),
+                "y_fish": _num(r["y_fish"]),
+                "y_fish_lo": _num(r["y_fish_lo"]),
+                "y_fish_hi": _num(r["y_fish_hi"]),
+                "in_closed_area": _flag_or_none(r["in_closed_area"]),
+                "reasons": [str(x) for x in r["reasons"]],
+                "top_piers": [str(x) for x in r["top_harbours"]][:3],
+                "top_pier_minutes": _minutes(r["top_harbours_hours"], len(r["top_harbours"])),
+                "S": None, "p_perm": None, "bh_flag": None, "recurrence": None, "agreement": None,
+                "agreement_merged": None, "followup_unobserved": None, "p_site": None,
+                "links": [], "timeline": [], "checks": {k: None for k, _ in _CHECKS},
+            }
+        )  # fmt: skip
+    return out
+
+
+def _read_optional(name: str) -> pd.DataFrame | None:
+    """A stage file other modules add later (#360): None until core.schemas declares it and it exists."""
+    if name not in SCHEMAS or not io.stage_path(name).exists():
+        return None
+    if name.startswith(
+        "reference/"
+    ):  # a layer of layers.gpkg: written once its stamp sidecar exists
+        try:
+            return io.read_stage(name)
+        except ValueError:  # no stamp, so P3 has not written the layer
+            return None
+    return io.read_stage(name)  # a stale or broken file fails loudly, never reads as "no data"
+
+
+def _closed_area_features(areas: pd.DataFrame) -> list[dict]:
+    """reference/closed_areas (#322) as basemap features in WGS 84, kind "closed_area"."""
+    return [
+        {
+            **basemap(r["geometry"])["features"][0],
+            "properties": {"kind": "closed_area", "name": str(r["name"]), "type": str(r["type"])},
+        }
+        for r in areas.to_dict("records")
+    ]
+
+
+def _mission_mix(cfg: Any, mixes: dict | None, t: date, lens: dict[str, str]) -> dict:
+    """The mission-mix slider (#316, #338). `wanted`: the presets in patrol.mission_mixes; `ready`: the mixes
+    with a ship and an aircraft plan. 0 % fisheries is `plan` itself; the others come from patrol's
+    patrol/plan_mixes.json (a P7-only file, not a stage file) when it was made for this T. Without fisheries
+    data patrol writes no other mix, so `ready` stays [0]."""
+    wanted = [int(m) for m in cfg.get("patrol", {}).get("mission_mixes", [0])]
+    plans = {}
+    if mixes and mixes.get("T") == t.isoformat():
+        plans = {
+            str(m): _plan(p, lens)
+            for m, p in mixes.get("plans", {}).items()
+            if int(m) in wanted and int(m) != 0 and {"ship", "aircraft"} <= set(p)
+        }
+    ready = sorted({0, *(int(m) for m in plans)})
+    return {"wanted": sorted({0, *wanted}), "ready": ready, "plans": plans}
+
+
+def _read_mixes() -> dict | None:
+    path = _data_root() / "patrol" / "plan_mixes.json"
+    return json.loads(path.read_text()) if path.exists() else None
 
 
 def _plan(plan: dict, lens: dict[str, str] | None = None) -> dict:
@@ -439,7 +631,13 @@ def _plan(plan: dict, lens: dict[str, str] | None = None) -> dict:
                 "at_h": _num((pd.Timestamp(s["arrival_utc"]) - t0[asset]).total_seconds() / 3600),
                 "dwell_h": s["dwell_h"],
                 **_lonlat(s["x_m"], s["y_m"]),
-                **({"lens": lens[s["id"]]} if s["id"] in lens else {}),
+                # a stop patrol labelled (a fisheries candidate, #338) keeps its lens; site ids can repeat
+                # across lenses, so a drop-off site's lens is looked up only for unlabelled stops
+                **(
+                    {"lens": s.get("lens") or lens[s["id"]]}
+                    if s.get("lens") or s["id"] in lens
+                    else {}
+                ),
                 **{
                     k: s[k]
                     for k in ("exploration", "not_significant", "stand_in", "reason")
@@ -449,6 +647,269 @@ def _plan(plan: dict, lens: dict[str, str] | None = None) -> dict:
             for s in stops
         ]
         for asset, stops in plan.items()
+    }
+
+
+# --- 3D scene (#409) ----------------------------------------------------------------------------------
+# Display settings, not statistics: how many days the replay covers (Liam, 29 Nov, #409) and how far the land
+# outline is simplified (the 250 m of the spec's sea raster, so the scene's coast is no finer than the routes').
+_SCENE_DAYS = 21
+_SCENE_SIMPLIFY_M = 250
+# The only activity labels the scene may carry: hypotheses worded per the language rule, never findings.
+ACTIVITIES = (
+    "Pattern consistent with a drop-off",
+    "Pattern consistent with illegal fishing",
+    "Routine (harbour / anchorage / lane)",
+    "Unexplained",
+)
+# match/events event type -> the radar size class behind it (p4.size_*_max_px) or the AIS slowdown
+_EVENT_TYPE = {"dark_small": "small", "dark_medium": "medium", "slowdown": "slowdown"}
+
+
+class _Grid:
+    """The 2 km cells as a grid: origin at the lower-left corner of the lowest cells, positions in km."""
+
+    def __init__(self, fine: pd.DataFrame):
+        b = fine.geometry.bounds
+        self.x0, self.y0 = float(b.minx.min()), float(b.miny.min())
+        self.ix = ((b.minx - self.x0) / 2000).round().astype(int).to_numpy()
+        self.iy = ((b.miny - self.y0) / 2000).round().astype(int).to_numpy()
+        self.nx, self.ny = int(self.ix.max()) + 1, int(self.iy.max()) + 1
+        self.cell = {(i, j): c for i, j, c in zip(self.ix, self.iy, fine["cell_id"], strict=True)}
+
+    def km(self, x: Any, y: Any) -> list[float]:
+        return [round((float(x) - self.x0) / 1000, 2), round((float(y) - self.y0) / 1000, 2)]
+
+    def ij(self, x: Any, y: Any) -> tuple[int, int]:
+        return int((float(x) - self.x0) // 2000), int((float(y) - self.y0) // 2000)
+
+
+def _known_cells(
+    fine: pd.DataFrame, grid: _Grid, piers: pd.DataFrame
+) -> dict[tuple[int, int], str]:
+    """Grid cell -> what makes it routine: a port zone, an anchorage, a shipping lane (reference/cells) or a pier."""
+    known: dict[tuple[int, int], str] = {}
+    for col, word in (
+        ("lane", "shipping lane"),
+        ("anchorage", "anchorage"),
+        ("port_zone", "harbour"),
+    ):
+        for i, j in zip(grid.ix[fine[col].to_numpy()], grid.iy[fine[col].to_numpy()], strict=True):
+            known[(int(i), int(j))] = word
+    for g in piers.geometry:
+        known.setdefault(grid.ij(g.x, g.y), "pier")
+    return known
+
+
+def _land_km(land: BaseGeometry | None, grid: _Grid) -> list[list[list[float]]]:
+    """Land outlines (exterior rings) clipped to the grid, in km from the grid origin."""
+    if land is None:
+        return []
+    from shapely.geometry import box
+
+    clip = land.intersection(
+        box(grid.x0, grid.y0, grid.x0 + grid.nx * 2000, grid.y0 + grid.ny * 2000)
+    )
+    clip = clip.simplify(_SCENE_SIMPLIFY_M)
+    polys = getattr(clip, "geoms", [clip])
+    return [
+        [grid.km(x, y) for x, y in p.exterior.coords]
+        for p in polys
+        if p.geom_type == "Polygon" and not p.is_empty
+    ]
+
+
+def _event_activity(
+    e: dict,
+    known: dict[tuple[int, int], str],
+    grid: _Grid,
+    sites: pd.DataFrame,
+    links: pd.DataFrame,
+    fish: dict[tuple[str, date], dict],
+    t: date,
+    p6: dict,
+) -> tuple[str, str, str | None]:
+    """(activity, why, site id) for one match/events row, from the pipeline's own fields only:
+    a small boat within p6.link_radius_m of a site, 0 to p6.link_days days after a slowdown that P6 gave a
+    link score L > 0 (fuse/links) -> drop-off pattern; the slowdown behind such a link -> drop-off pattern;
+    a fishing-size vessel with no AIS in a fuse/fisheries cell-week that is flagged or in a closed area ->
+    fishing pattern; inside a known area (harbour, anchorage, lane, pier cell) -> routine, even when linked
+    (ships stop there routinely; the link is named in `why`); else unexplained."""
+    kind, day = _EVENT_TYPE[e["event_type"]], e["time_utc"].date()
+    radius, lag_max = float(p6["link_radius_m"]), int(p6["link_days"])
+    best = None
+    if kind in ("small", "slowdown") and len(sites):
+        dist = np.hypot(sites["x_m"].to_numpy() - e["x_m"], sites["y_m"].to_numpy() - e["y_m"])
+        for k in np.flatnonzero(dist <= radius):
+            sid = sites["site_id"].iat[k]
+            ls = links[links["site_id"] == sid]
+            lag = np.array([(day - (t - timedelta(days=int(a)))).days for a in ls["age_days"]])
+            ok = (lag == 0) if kind == "slowdown" else (lag >= 0) & (lag <= lag_max)
+            if ok.any():
+                j = int(np.argmax(np.where(ok, ls["L"].to_numpy(), -1)))
+                if best is None or ls["L"].iat[j] > best[2]:
+                    best = (sid, dist[k], float(ls["L"].iat[j]), int(lag[j]))
+        if best and grid.ij(e["x_m"], e["y_m"]) not in known:
+            sid, d, link, lag = best
+            if kind == "slowdown":
+                why = (f"Ship slowed {d / 1000:.1f} km from site {sid}; small boats were seen nearby within "
+                       f"{lag_max} days (link score L = {link:.2f})")  # fmt: skip
+            else:
+                why = (f"Small boat with no AIS {d / 1000:.1f} km from site {sid}, {lag} day(s) after a ship "
+                       f"slowed there (link score L = {link:.2f})")  # fmt: skip
+            return ACTIVITIES[0], why, str(sid)
+    ij = grid.ij(e["x_m"], e["y_m"])
+    if kind == "medium" and not e["matched"]:
+        monday = day - timedelta(days=day.weekday())
+        f = fish.get((grid.cell.get(ij, ""), monday))
+        if f is not None:
+            parts = ["Fishing-size vessel with no AIS"]
+            if f["in_closed_area"] is True:
+                parts.append("inside a closed or protected area")
+            parts.append(
+                f"dark fishing in this cell this week is {f['y_fish']:.1f}× normal "
+                f"({f['count']:.1f} vs {f['mu']:.2f} expected{', flagged' if f['flag'] else ''})"
+            )
+            return ACTIVITIES[1], "; ".join(parts), None
+    if ij in known:
+        note = (
+            f"; also within {radius / 1000:.0f} km of site {best[0]} after a linked slowdown"
+            if best
+            else ""
+        )
+        return ACTIVITIES[2], f"Inside a known {known[ij]}{note}", (best[0] if best else None)
+    if kind == "slowdown":
+        mins = e.get("duration_min")
+        span = "" if mins is None or pd.isna(mins) else f" for {float(mins):.0f} min"
+        return (
+            ACTIVITIES[3],
+            f"Ship slowed{span} away from known areas, with no small-boat link",
+            None,
+        )
+    return (
+        ACTIVITIES[3],
+        "No AIS; away from known areas, not linked to a slowdown or a flagged fishing cell",
+        None,
+    )
+
+
+def _scene3d(
+    f: dict[str, pd.DataFrame],
+    events: pd.DataFrame | None,
+    fish: pd.DataFrame | None,
+    plan: dict,
+    land: BaseGeometry | None,
+    t: date,
+    cfg: Any,
+) -> dict:
+    """Everything the dashboard's 3D view draws (#409), in km from the grid origin. Every label comes from
+    stage-file fields; the browser only places and colours them. Unknown values are None, never 0."""
+    ref = f["reference/cells"]
+    fine = ref[ref["level"] == 2000].reset_index(drop=True)
+    grid = _Grid(fine)
+    start = t - timedelta(days=_SCENE_DAYS - 1)
+    t0 = pd.Timestamp(start, tz="UTC")
+    in_window = lambda d: (d >= start) & (d <= t)
+
+    ex = f["forecast/expected"]
+    if "fold" in ex.columns:
+        ex = ex[ex["fold"].fillna(0) == 0]
+    ex = ex[in_window(pd.to_datetime(ex["date"]).dt.date)]
+    mu = ex.groupby(["cell_id", "event_type"])["mu"].mean()
+    fc = f["fuse/cells"]
+    fc = fc[in_window(pd.to_datetime(fc["date"]).dt.date)]
+    u = fc.groupby("cell_id")["U"].max()
+    cells = [
+        [int(i), int(j), _num(sf), _num(mu.get((c, "slowdown"))), _num(mu.get((c, "dark_small"))), _num(u.get(c))]
+        for i, j, c, sf in zip(grid.ix, grid.iy, fine["cell_id"], fine["sea_frac"], strict=True)
+    ]  # fmt: skip
+
+    known = _known_cells(fine, grid, f["reference/piers"])
+    centre = fine.set_index("cell_id").geometry.centroid
+    known_areas = [
+        {"kind": k, **dict(zip(("x", "y"), grid.km(centre[c].x, centre[c].y), strict=True))}
+        for c, k in ((c, known.get(ij)) for ij, c in grid.cell.items())
+        if k in ("harbour", "anchorage")
+    ] + [
+        {"kind": "pier", "id": str(r["pier_id"]), **dict(zip(("x", "y"), grid.km(r["geometry"].x, r["geometry"].y), strict=True))}
+        for r in f["reference/piers"].to_dict("records")
+    ]  # fmt: skip
+    lanes = [grid.km(centre[c].x, centre[c].y) for c in fine.loc[fine["lane"], "cell_id"]]
+
+    flagged = fc[fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U)]
+    outliers = []
+    for c, g in flagged.groupby("cell_id"):
+        top = g.loc[g["U"].idxmax()]
+        p = centre[c]
+        outliers.append({
+            "cell_id": str(c), **dict(zip(("x", "y"), grid.km(p.x, p.y), strict=True)),
+            "U": _num(top["U"]), "bh_flag": bool(g["bh_flag"].any()), "event_type": str(top["event_type"]),
+            "days": int(g["date"].nunique()), "known": known.get(grid.ij(p.x, p.y)),
+        })  # fmt: skip
+    outliers.sort(key=lambda o: -(o["U"] or 0))
+
+    sdf = f["fuse/sites"]
+    top_n = int(cfg.get("patrol", {}).get("top_sites", 15))
+    site_rows = [
+        {"id": str(r["site_id"]), "lens": "dropoff", "x_m": r["x_m"], "y_m": r["y_m"], "S": _num(r["S"]),
+         "bh_flag": bool(r["bh_flag"]), "reasons": [str(x) for x in r["reasons"]]}
+        for r in sdf.sort_values("S", ascending=False).head(top_n).to_dict("records")
+    ]  # fmt: skip
+    fish_cells: dict[tuple[str, date], dict] = {}
+    if fish is not None:
+        for r in _fisheries_candidates(fish, t, top_n).to_dict("records"):
+            p = centre.get(r["cell_id"])
+            if p is not None:
+                site_rows.append({"id": str(r["cell_id"]), "lens": "fisheries", "x_m": p.x, "y_m": p.y, "S": None,
+                                  "bh_flag": bool(r["flag"]), "reasons": [str(x) for x in r["reasons"]]})  # fmt: skip
+        for r in fish.to_dict("records"):
+            if r["flag"] or r["in_closed_area"] is True:
+                key = (str(r["cell_id"]), pd.Timestamp(r["week"]).date())
+                fish_cells[key] = {
+                    "flag": bool(r["flag"]), "in_closed_area": _flag_or_none(r["in_closed_area"]),
+                    "y_fish": float(r["y_fish"]), "count": float(r["count"]), "mu": float(r["mu"]),
+                }  # fmt: skip
+    sites = [
+        {k: v for k, v in s.items() if k not in ("x_m", "y_m")}
+        | dict(zip(("x", "y"), grid.km(s["x_m"], s["y_m"]), strict=True))
+        | {"rank": n + 1, "known": known.get(grid.ij(s["x_m"], s["y_m"]))}
+        for n, s in enumerate(site_rows)
+    ]
+
+    links = f["fuse/links"]
+    links = links[links["L"] > 0]
+    out_events, arcs = [], []
+    if events is not None:
+        ev = events[
+            (events["time_utc"] >= t0) & (events["time_utc"] < t0 + pd.Timedelta(days=_SCENE_DAYS))
+        ]
+        for e in ev.sort_values("time_utc").to_dict("records"):
+            activity, why, sid = _event_activity(
+                e, known, grid, sdf, links, fish_cells, t, cfg["p6"]
+            )
+            xy = grid.km(e["x_m"], e["y_m"])
+            tt = round((e["time_utc"] - t0).total_seconds() / 86400, 3)
+            out_events.append({
+                "t": tt, "time": e["time_utc"].strftime("%Y-%m-%dT%H:%M:%SZ"), "x": xy[0], "y": xy[1],
+                "type": _EVENT_TYPE[e["event_type"]], "ais": bool(e["matched"]), "activity": activity, "why": why,
+            })  # fmt: skip
+            if sid is not None and e["event_type"] != "slowdown":
+                s = sdf.loc[sdf["site_id"] == sid].iloc[0]
+                arcs.append({"site": sid, "from": grid.km(s["x_m"], s["y_m"]), "to": xy, "t": tt})
+
+    return {
+        "grid": {"nx": grid.nx, "ny": grid.ny, "cell_km": 2, "origin_m": [grid.x0, grid.y0]},
+        "window": {"from": start.isoformat(), "to": t.isoformat(), "days": _SCENE_DAYS},
+        "cells": cells,
+        "land": _land_km(land, grid),
+        "sites": sites,
+        "known": known_areas,
+        "lanes": lanes,
+        "outliers": outliers,
+        "events": out_events,
+        "links": arcs,
+        "routes": {a: [grid.km(s["x_m"], s["y_m"]) for s in st] for a, st in plan.items()},
+        # no stage file gives future radar passes, so `passes` is left out rather than guessed
     }
 
 
@@ -482,7 +943,20 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
         _links(f["fuse/links"]),
         _timeline(f["fuse/links"], f["coverage/exposure"], t, first, int(cfg["p6"]["link_days"])),
     )
-    plan = _plan(io.read_json_stage("patrol/plan"), {s["id"]: s["lens"] for s in sites})
+    lens = {s["id"]: s["lens"] for s in sites}
+    top = int(cfg.get("patrol", {}).get("top_sites", 15))  # the spec's default
+    fish = _read_optional("fuse/fisheries")  # #321: switches on when P6's file exists
+    if fish is not None:
+        label = data_label([label, _provenance("fuse/fisheries")])
+        sites += _fisheries_sites(_fisheries_candidates(fish, t, top), ref)
+    areas = _read_optional("reference/closed_areas")  # #322
+    raw_plan = io.read_json_stage("patrol/plan")
+    plan = _plan(raw_plan, lens)
+    land = _read_land()
+    # #409 (Liam, 29 Nov): the 3D view's events come from match/events, the one extra input it reads
+    events = _read_optional("match/events")
+    if events is not None:
+        label = data_label([label, _provenance("match/events")])
     cell_weeks = {
         w: heatmap_values(f["forecast/expected"], f["fuse/cells"], f["coverage/exposure"], w)
         for w in weeks
@@ -493,17 +967,17 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
             "generated_utc": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
             "region": dict(cfg["region_bbox"]),
             "T": t.isoformat(),
-            "top_sites": int(cfg.get("patrol", {}).get("top_sites", 15)),  # the spec's default
+            "top_sites": top,
             "figures": _figures(sites, cell_weeks[weeks[-1]], plan, cfg),
-            "mission_mix": _mission_mix(cfg),
+            "mission_mix": _mission_mix(cfg, _read_mixes(), t, lens),
             "week": weeks[-1],
             "weeks": weeks,
             "config_hash": cfg_hash,
         },
         "basemap": {
-            **_basemap(unary_union(list(fine.geometry)), _read_land()),
+            **_basemap(unary_union(list(fine.geometry)), land, areas),
             # a GeoJSON foreign member, so the snapshot keeps exactly its seven top-level keys
-            **({"backdrop": bd} if (bd := _read_backdrop()) else {}),
+            **({"backdrop": bd} if (bd := _read_backdrop(t)) else {}),
         },
         "cells": {
             "geometry": geometry,
@@ -523,6 +997,8 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
                 list(fine["cell_id"]),
                 [first + timedelta(days=k) for k in range((t - first).days + 1)],
             ),
+            # #409: the 3D view; inside `cells` because check_json allows exactly the seven spec keys
+            "scene3d": _scene3d(f, events, fish, raw_plan, land, t, cfg),
         },
         "sites": sites,
         "piers": _piers(f["reference/piers"], f["fuse/piers"]),

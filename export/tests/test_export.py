@@ -1,8 +1,10 @@
 import json
+import re
 import struct
 import zlib
 from datetime import UTC, date, datetime
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,12 +13,19 @@ from shapely.geometry import Polygon
 from core import io
 from core.config import load
 from core.crs import to_utm
-from core.schemas import check_json
+from core.schemas import SCHEMAS, check_json
 from export import (
+    ACTIVITIES,
     _backdrop,
     _basemap,
+    _closed_area_features,
     _daily,
+    _event_activity,
+    _fisheries_candidates,
+    _fisheries_sites,
+    _Grid,
     _legends,
+    _mission_mix,
     _provenance,
     _scan,
     _timeline,
@@ -254,13 +263,17 @@ def test_snapshot_positions_lie_in_the_region_and_plan_stops_have_positions(worl
     )
 
 
+def _dropoff(snap):
+    return [s for s in snap["sites"] if s["lens"] == "dropoff"]
+
+
 def test_snapshot_sites_match_the_stage_file(world):
     _, snap = world
     sites = io.read_stage("fuse/sites")
     score = dict(zip(sites["site_id"], sites["S"], strict=True))
-    assert [s["id"] for s in snap["sites"]] == sorted(score, key=lambda i: -score[i])
+    assert [s["id"] for s in _dropoff(snap)] == sorted(score, key=lambda i: -score[i])
     assert all(len(s["top_piers"]) <= 3 and isinstance(s["reasons"], list) for s in snap["sites"])
-    assert np.isfinite([s["S"] for s in snap["sites"]]).all()
+    assert np.isfinite([s["S"] for s in _dropoff(snap)]).all()
     assert datetime.fromisoformat(snap["meta"]["generated_utc"])
     # D1 (#176): the merged agreement the dashboard shows comes from fuse/sites (None where it has none)
     merged = sites.set_index("site_id").get("agreement_merged")
@@ -308,6 +321,9 @@ def test_backdrop_is_an_embedded_png_with_its_bounds_and_attribution():
     bd = _backdrop(_png(), BACKDROP_META)
     assert bd["image"].startswith("data:image/png;base64,")
     assert bd["bounds"] == BACKDROP_META["bounds"] and "Copernicus" in bd["attribution"]
+    assert (
+        bd["method"] == "median"
+    )  # P3's file (#263) is a median unless its metadata says otherwise
     assert (bd["from"], bd["to"]) == ("2026-08-30", "2026-11-27")
     with pytest.raises(ValueError, match="PNG"):
         _backdrop(b"GIF89a....", BACKDROP_META)
@@ -353,7 +369,8 @@ def test_basemap_draws_land_when_the_land_layer_exists_and_only_the_outline_othe
 def test_snapshot_basemap_has_the_simulated_land(world):
     _, snap = world
     kinds = [f["properties"]["kind"] for f in snap["basemap"]["features"]]
-    assert kinds == ["study_area", "land"]  # the simulator writes reference/land (#133)
+    assert kinds[:2] == ["study_area", "land"]  # the simulator writes reference/land (#133)
+    assert set(kinds[2:]) <= {"closed_area"}  # and reference/closed_areas once #360 is in (#322)
     # the land lies along the simulated grid (which starts at x0, a little west of region_bbox)
     boxes = list(snap["cells"]["geometry"].values())
     west, east = min(b[0] for b in boxes), max(b[2] for b in boxes)
@@ -379,9 +396,10 @@ def test_snapshot_carries_chart_data_inside_the_existing_keys(world):
     _, snap = world
     check_json("export/snapshot", snap)  # still exactly the seven top-level keys
     fig = snap["meta"]["figures"]
-    assert fig["sites"] == len(snap["sites"]) and fig["flagged"] == sum(
-        s["bh_flag"] for s in snap["sites"]
+    assert fig["sites"] == len(_dropoff(snap)) and fig["flagged"] == sum(
+        s["bh_flag"] for s in _dropoff(snap)
     )
+    assert fig["fisheries"] == len(snap["sites"]) - len(_dropoff(snap))
     assert fig["ship_h"] == 4.0 and fig["ship_budget_h"] == 24.0  # the fixture plan: 06:00 to 10:00
     assert 0 <= fig["observed_share"] <= 1
     assert [s["at_h"] for s in snap["plan"]["ship"]] == [0.0, 2.0, 4.0]
@@ -413,7 +431,24 @@ def test_cells_carry_a_plain_ratio_and_sites_a_lens(world):
     for c in with_ratio[:50]:  # obs_vs_exp is log2 of the same ratio (both rounded to 4 places)
         assert 2 ** c["obs_vs_exp"] == pytest.approx(c["ratio"], rel=2e-3, abs=2e-4)
     assert all(c["ratio"] is None for c in rows if c["obs_vs_exp"] is None)  # unobserved stays None
-    assert {s["lens"] for s in snap["sites"]} == {"dropoff"}  # fisheries sites arrive with #321
+    lenses = {s["lens"] for s in snap["sites"]}
+    has_fish = "fuse/fisheries" in SCHEMAS and io.stage_path("fuse/fisheries").exists()
+    assert lenses == ({"dropoff", "fisheries"} if has_fish else {"dropoff"})  # fisheries with #321
+
+
+def test_simulator_fisheries_cards_recover_the_planted_closure(world):
+    # #346: the simulator plants illegal fishing in a closure; with #360 merged the lens must show it
+    _, snap = world
+    if "fuse/fisheries" not in SCHEMAS or not io.stage_path("fuse/fisheries").exists():
+        pytest.skip("fuse/fisheries (#360) not merged yet")
+    fish = [s for s in snap["sites"] if s["lens"] == "fisheries"]
+    top = load(io.CONFIG_PATH)[0]["patrol"]["top_sites"]
+    assert 0 < len(fish) <= top and len({s["week"] for s in fish}) == 1
+    assert fish[0]["flag"] and fish[0]["in_closed_area"] is True  # the planted closure ranks first
+    assert all(s["y_fish_lo"] <= s["y_fish_hi"] and s["S"] is None for s in fish)
+    kinds = {f["properties"].get("type") for f in snap["basemap"]["features"]
+             if f["properties"]["kind"] == "closed_area"}  # fmt: skip
+    assert kinds == {"closure", "protected_area"}
 
 
 def test_timeline_lists_each_slowdown_with_the_passes_after_it():
@@ -438,10 +473,20 @@ def test_timeline_lists_each_slowdown_with_the_passes_after_it():
 
 
 def test_site_cards_carry_placeholder_checks_and_pier_times_until_p6_writes_them(world):
+    # before #360 the simulator's fuse/sites has no #320 columns: every check and time is None, never False
+    # or 0; once it carries them, the card shows them (hours x 60 = minutes)
     _, snap = world
-    for s in snap["sites"]:
-        assert s["checks"] == {"rare_slowdown": None, "boats_after": None, "outside_fishing": None}
-        assert s["top_pier_minutes"] == [None] * len(s["top_piers"])  # PLACEHOLDER (#320)
+    stage = io.read_stage("fuse/sites").set_index("site_id")
+    cols = {"rare_slowdown": "check_rare_slowdown", "boats_after": "check_followup_seen",
+            "outside_fishing": "check_outside_fishing"}  # fmt: skip
+    for s in (x for x in snap["sites"] if x["lens"] == "dropoff"):
+        row = stage.loc[s["id"]]
+        for k, col in cols.items():
+            v = row.get(col)
+            assert s["checks"][k] == (None if v is None or pd.isna(v) else bool(v))
+        hours = row.get("top_piers_hours")
+        want = [None] * len(s["top_piers"]) if hours is None else [round(h * 60, 4) for h in hours]
+        assert s["top_pier_minutes"] == want[:3]
         assert all(p["seen"] is None for e in s["timeline"] for p in e["passes"])
         assert all(e["date"] >= "2026-11-02" for e in s["timeline"])  # within the shown weeks
 
@@ -450,7 +495,12 @@ def test_plan_stops_carry_their_lens_and_only_the_zero_mix_is_ready(world):
     _, snap = world
     ship = snap["plan"]["ship"]
     assert "lens" not in ship[0] and ship[1]["lens"] == "dropoff" and ship[1]["reason"] == "explore"
-    assert snap["meta"]["mission_mix"] == {"wanted": [0], "ready": [0]}  # PLACEHOLDER (#316, #321)
+    mm = snap["meta"][
+        "mission_mix"
+    ]  # the fixture writes no plan_mixes.json: only the 0 % plan is ready
+    assert mm["ready"] == [0] and mm["plans"] == {} and 0 in mm["wanted"]
+    want = load(io.CONFIG_PATH)[0]["patrol"].get("mission_mixes", [0])
+    assert mm["wanted"] == sorted({0, *want})
 
 
 def test_headline_figures_match_a_hand_count_on_the_simulator(world):
@@ -463,3 +513,342 @@ def test_headline_figures_match_a_hand_count_on_the_simulator(world):
     assert fig["aircraft_h"] is None  # the fixture plan has no aircraft stops: unknown, not 0 h
     week = snap["cells"]["weeks"][snap["meta"]["week"]]
     assert fig["observed_share"] == pytest.approx(sum(c["observed"] for c in week) / len(week))
+
+
+# Fisheries lens (#321, #322) on hand-built frames
+def _fish(rows):
+    base = {"count": 1.0, "mu": 0.5, "p_mid": 0.01, "y_fish_lo": 1.0, "y_fish_hi": 3.0, "reasons": ["r"],
+            "top_harbours": ["p1", "p2"], "top_harbours_hours": [0.5, 1.25], "lens": "fisheries"}  # fmt: skip
+    return pd.DataFrame([{**base, **r} for r in rows]).assign(
+        week=lambda d: pd.to_datetime(d["week"]),
+        in_closed_area=lambda d: d["in_closed_area"].astype("boolean"),
+    )
+
+
+def test_fisheries_candidates_use_the_latest_week_up_to_T_flagged_first():
+    fish = _fish([
+        {"cell_id": "a", "week": "2026-11-16", "y_fish": 9.0, "flag": True, "in_closed_area": True},
+        {"cell_id": "b", "week": "2026-11-23", "y_fish": 5.0, "flag": False, "in_closed_area": None},
+        {"cell_id": "c", "week": "2026-11-23", "y_fish": 2.0, "flag": True, "in_closed_area": False},
+        {"cell_id": "d", "week": "2026-11-23", "y_fish": 3.0, "flag": True, "in_closed_area": True},
+        {"cell_id": "e", "week": "2026-11-30", "y_fish": 99.0, "flag": True, "in_closed_area": True},
+    ])  # fmt: skip
+    got = _fisheries_candidates(fish, date(2026, 11, 28), top=2)
+    assert list(got["cell_id"]) == [
+        "d",
+        "c",
+    ]  # W48 only (e is after T, a older); flagged, then y_fish
+    assert _fisheries_candidates(fish, date(2026, 11, 1), top=2).empty  # nothing up to T
+
+
+def test_fisheries_sites_carry_their_fields_and_no_made_up_drop_off_numbers():
+    x, y = (float(v) for v in to_utm(-9.0, 51.5))
+    ref = pd.DataFrame(
+        {
+            "cell_id": ["b"],
+            "geometry": [Polygon([(x, y), (x + 2000, y), (x + 2000, y + 2000), (x, y + 2000)])],
+        }
+    )
+    ref = gpd.GeoDataFrame(ref, crs=32629)
+    fish = _fish(
+        [
+            {
+                "cell_id": "b",
+                "week": "2026-11-23",
+                "y_fish": 5.0,
+                "flag": False,
+                "in_closed_area": None,
+            }
+        ]
+    )
+    (s,) = _fisheries_sites(fish, ref)
+    assert s["id"] == "b" and s["lens"] == "fisheries" and s["week"] == "2026-11-23"
+    assert (s["y_fish"], s["y_fish_lo"], s["y_fish_hi"]) == (5.0, 1.0, 3.0)
+    assert s["in_closed_area"] is None  # NA: no closed-areas layer covers the cell, never "outside"
+    assert s["top_piers"] == ["p1", "p2"] and s["top_pier_minutes"] == [30.0, 75.0]
+    assert abs(s["lon"] + 8.9857) < 1e-3  # the cell centre, 1 km east of its corner
+    for k in ("S", "p_perm", "bh_flag", "recurrence", "agreement", "followup_unobserved", "p_site"):
+        assert s[k] is None, k
+    assert s["links"] == [] and s["timeline"] == [] and set(s["checks"].values()) == {None}
+
+
+def test_closed_areas_become_wgs84_basemap_features_with_name_and_type():
+    x, y = (float(v) for v in to_utm(-9.0, 51.5))
+    areas = pd.DataFrame({"name": ["Area A"], "type": ["closure"],
+                          "geometry": [Polygon([(x, y), (x + 4000, y), (x + 4000, y + 4000)])]})  # fmt: skip
+    (f,) = _closed_area_features(areas)
+    assert f["properties"] == {"kind": "closed_area", "name": "Area A", "type": "closure"}
+    lon, lat = f["geometry"]["coordinates"][0][0]
+    assert abs(lon + 9.0) < 1e-3 and abs(lat - 51.5) < 1e-3
+    sea = Polygon([(x, y), (x + 10, y), (x + 10, y + 10)])
+    kinds = [g["properties"]["kind"] for g in _basemap(sea, None, areas)["features"]]
+    assert kinds == ["study_area", "closed_area"]
+
+
+def test_mission_mix_offers_only_mixes_patrol_planned_for_this_T():
+    stop = {
+        "id": "base",
+        "arrival_utc": "2026-11-29T00:00:00Z",
+        "dwell_h": 0,
+        "x_m": 500000.0,
+        "y_m": 5700000.0,
+    }
+    fish_stop = {**stop, "id": "c9", "lens": "fisheries", "dwell_h": 1}
+    p = {"ship": [stop, fish_stop, stop], "aircraft": [stop, stop]}
+    cfg = {"patrol": {"mission_mixes": [0, 25, 50]}}
+    mixes = {"T": "2026-11-28", "plans": {"25": p, "50": {"ship": [stop]}, "75": p}}
+    mm = _mission_mix(cfg, mixes, date(2026, 11, 28), {"c9": "dropoff"})
+    assert mm["wanted"] == [0, 25, 50] and mm["ready"] == [
+        0,
+        25,
+    ]  # 50 lacks aircraft, 75 not wanted
+    assert (
+        mm["plans"]["25"]["ship"][1]["lens"] == "fisheries"
+    )  # the stop's own lens wins over the id
+    assert _mission_mix(cfg, mixes, date(2026, 11, 29), {})["ready"] == [
+        0
+    ]  # made for another T: stale
+    assert _mission_mix({}, None, date(2026, 11, 28), {}) == {
+        "wanted": [0],
+        "ready": [0],
+        "plans": {},
+    }
+
+
+@pytest.mark.slow  # a whole simulated season through detectors and fuse, ~15 s
+def test_simulator_drop_site_card_recovers_p6_checks_and_pier_hours(tmp_path, monkeypatch):
+    # #320 / #337: with P6's columns declared (#360), seed 1 sees a planted pick-up on a calm pass; its card
+    # carries all three checks; every card's pier minutes are reference/travel_hours x 60, in top_piers order
+    if "check_rare_slowdown" not in SCHEMAS["fuse/sites"].columns:
+        pytest.skip("fuse/sites #320 columns (#360) not merged yet")
+    import detectors
+    import fuse
+    from patrol import aircraft_plan, ship_plan
+
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("NARCO_REPORTS", str(tmp_path / "reports"))
+    simulate(load(io.CONFIG_PATH)[0], 1)
+    detectors.run_cells()
+    fuse.run()
+    ship_plan()
+    aircraft_plan()
+    snap = build_snapshot()
+    truth = pd.read_parquet(io.truth_path())
+    planted = str(truth.loc[truth["kind"] == "drop", "cell_id"].iloc[0])
+    (card,) = [s for s in snap["sites"] if s["id"] == planted and s["lens"] == "dropoff"]
+    assert card["checks"] == {"rare_slowdown": True, "boats_after": True, "outside_fishing": True}
+    # fuse lists piers only for some sites (none for the planted one on this seed): check every card that has them
+    t = io.read_stage("reference/travel_hours").set_index(["cell_id", "pier_id"])["hours"]
+    with_piers = [s for s in snap["sites"] if s["lens"] == "dropoff" and s["top_piers"]]
+    assert with_piers
+    for s in with_piers:
+        want = [float(t[(s["id"], p)]) * 60 for p in s["top_piers"]]
+        assert s["top_pier_minutes"] == pytest.approx(want, abs=1e-3)
+
+
+# Radar backdrop from raw/s1 (#387), on hand-built scenes
+def _scene(root, sid, when, x0, value, simulated=True):
+    import rasterio
+    from rasterio.transform import from_origin
+
+    (root / "s1").mkdir(parents=True, exist_ok=True)
+    with rasterio.open(  # 20 x 20 px at 10 m, VV then VH, dB x 100 like raw/s1
+        root / "s1" / f"{sid}.tif", "w", driver="GTiff", height=20, width=20, count=2, dtype="int16",
+        crs="EPSG:32629", transform=from_origin(x0, 5_700_200.0, 10.0, 10.0),
+    ) as dst:  # fmt: skip
+        dst.write(np.full((2, 20, 20), value, np.int16))
+    (root / "s1" / f"{sid}.json").write_text(json.dumps({"scene_id": sid, "start_time": when}))
+    m = root / "manifest.json"
+    man = json.loads(m.read_text()) if m.exists() else {"files": {}}
+    man["files"][f"s1/{sid}.tif"] = {"request": {"simulated": simulated}}
+    m.write_text(json.dumps(man))
+
+
+def _decode(png):
+    from rasterio.io import MemoryFile
+
+    with MemoryFile(png) as mem, mem.open() as src:
+        return src.read()
+
+
+def test_raw_backdrop_latest_scene_wins_and_uncovered_is_transparent(tmp_path):
+    from export import _raw_backdrop
+
+    # a: x 500000-500200 (old, dark); b: x 500100-500300 (new, bright); c is after T and never shown
+    _scene(tmp_path, "a", "2026-11-20T06:00:00Z", 500_000.0, -2500)
+    _scene(tmp_path, "b", "2026-11-26T06:00:00Z", 500_100.0, -1500)
+    _scene(tmp_path, "c", "2026-11-29T06:00:00Z", 500_000.0, -1000)
+    made = _raw_backdrop(tmp_path, date(2026, 11, 28))
+    assert made is not None
+    png, meta = made
+    grey, alpha = _decode(png)
+    assert png.startswith(b"\x89PNG") and len(png) < 1_000_000
+    assert (meta["from"], meta["to"]) == ("2026-11-20", "2026-11-26")  # c is after T
+    assert grey.shape[1] == 30  # 300 m at the scenes' 10 m
+    assert alpha.min() == 255 and alpha.max() == 255  # this footprint is fully covered
+    left, right = grey[10, 2], grey[10, -3]
+    assert left == 0 and right == 255  # the dark old scene, then the bright newer one on top
+    assert grey[10, 15] == 255  # the overlap shows the latest scene
+    lon0, lat0, lon1, lat1 = meta["bounds"]
+    assert lon0 < lon1 and lat0 < lat1 and abs(lon0 + 9.0) < 0.01 and 51.4 < lat0 < 51.5
+    assert meta["attribution"].startswith(
+        "Simulated"
+    )  # the manifest says so; never a Copernicus credit
+
+
+def test_raw_backdrop_leaves_gaps_transparent_and_credits_real_scenes(tmp_path):
+    from export import _raw_backdrop
+
+    _scene(tmp_path, "a", "2026-11-20T06:00:00Z", 500_000.0, -2500, simulated=False)
+    _scene(tmp_path, "b", "2026-11-21T06:00:00Z", 500_400.0, -1500, simulated=False)  # a 200 m gap
+    made = _raw_backdrop(tmp_path, date(2026, 11, 28))
+    assert made is not None
+    png, meta = made
+    _, alpha = _decode(png)
+    assert alpha[10, 30] == 0 and alpha[10, 5] == 255  # not looked at: transparent, not black
+    assert meta["attribution"] == "Contains modified Copernicus Sentinel data 2026"
+    assert _raw_backdrop(tmp_path, date(2026, 11, 1)) is None  # no scene up to T: no backdrop
+
+
+def test_simulator_scenes_make_a_labelled_backdrop_up_to_T(world):
+    # #387: the simulator writes raw/s1 like P2 does; the composite covers its scenes up to T and says it is simulated
+    from export import _raw_backdrop, _scenes
+
+    t = io.read_snapshot()["T"]
+    scenes = _scenes(io.raw_root(), t)
+    assert scenes and all(when.date() <= t for when, _ in scenes)
+    made = _raw_backdrop(io.raw_root(), t)
+    assert made is not None
+    png, meta = made
+    bd = _backdrop(png, meta)  # the same checks as P3's file: a PNG under 1 MB with 4 bounds
+    assert (
+        bd["attribution"].startswith("Simulated") and bd["to"] == scenes[-1][0].date().isoformat()
+    )
+    assert bd["method"] == "latest"  # the legend says "the latest pass at each point", not a median
+    region = load(io.CONFIG_PATH)[0]["region_bbox"]
+    lon0, lat0, lon1, lat1 = bd["bounds"]
+    assert region["lon_min"] - 0.5 < lon0 < lon1 < region["lon_max"] + 0.5
+    assert region["lat_min"] - 0.5 < lat0 < lat1 < region["lat_max"] + 0.5
+
+
+# --- #409: the 3D scene ---------------------------------------------------------------------------------
+_BANNED_SCENE = re.compile(r"smuggl|narcotic|\bdrugs?\b|detected|\billegal\b", re.IGNORECASE)
+_SCENE_KEYS = {
+    "grid",
+    "window",
+    "cells",
+    "land",
+    "sites",
+    "known",
+    "lanes",
+    "outliers",
+    "events",
+    "links",
+    "routes",
+}
+
+
+def _scene_text(scene: dict) -> str:
+    """The scene as text, with the one allowed hypothesis wording taken out, for the banned-word check."""
+    return json.dumps(scene).replace(ACTIVITIES[1], "")
+
+
+def test_scene3d_has_its_keys_allowed_labels_and_no_identities(world):
+    _, snap = world
+    sc = snap["cells"][
+        "scene3d"
+    ]  # inside `cells`: check_json allows exactly the seven top-level keys
+    assert (
+        set(sc) == _SCENE_KEYS and "passes" not in sc
+    )  # no stage file gives future passes: omitted
+    assert sc["window"] == {"from": "2026-11-07", "to": "2026-11-27", "days": 21}
+    g = sc["grid"]
+    assert all(0 <= c[0] < g["nx"] and 0 <= c[1] < g["ny"] and len(c) == 6 for c in sc["cells"])
+    assert sc["land"] and all(len(p) >= 4 for p in sc["land"])  # the simulator writes land
+    assert sc["events"] and all(0 <= e["t"] < 21 for e in sc["events"])
+    assert {e["activity"] for e in sc["events"]} <= set(ACTIVITIES)
+    assert {e["type"] for e in sc["events"]} <= {"small", "medium", "large", "slowdown"}
+    assert all(e["why"] for e in sc["events"])
+    assert not _BANNED_SCENE.search(_scene_text(sc))
+    scan_identities(sc)
+    assert "ship_key" not in json.dumps(sc) and "event_id" not in json.dumps(sc)
+    assert set(sc["routes"]) == {"ship", "aircraft"} and len(sc["routes"]["ship"]) == 3
+    assert {s["lens"] for s in sc["sites"]} <= {"dropoff", "fisheries"}
+
+
+def test_scene3d_cells_keep_unknown_values_empty_not_zero(world):
+    _, snap = world
+    cells = snap["cells"]["scene3d"]["cells"]
+    assert any(c[5] is None for c in cells) or all(c[5] is not None for c in cells)
+    assert all(c[3] is None or c[3] >= 0 for c in cells)
+    ids = io.read_stage("fuse/cells")
+    seen = set(ids.loc[pd.to_datetime(ids["date"]).dt.date >= date(2026, 11, 7), "cell_id"])
+    assert sum(c[5] is not None for c in cells) == len(
+        seen
+    )  # U only where fuse/cells scored the cell
+
+
+def test_scene3d_fishing_labels_recover_the_planted_closure(world):
+    # the simulator plants illegal fishing in a closure (#346): its dark medium boats must carry the
+    # fisheries hypothesis, and that label only ever comes with a flagged or closed-area cell
+    _, snap = world
+    if "fuse/fisheries" not in SCHEMAS or not io.stage_path("fuse/fisheries").exists():
+        pytest.skip("fuse/fisheries not written")
+    ev = snap["cells"]["scene3d"]["events"]
+    fish = [e for e in ev if e["activity"] == ACTIVITIES[1]]
+    assert fish and all(e["type"] == "medium" and not e["ais"] for e in fish)
+    assert all("closed" in e["why"] or "flagged" in e["why"] for e in fish)
+
+
+def _activity_world():
+    cells = gpd.GeoDataFrame(
+        {"cell_id": [f"2000_{i}_0" for i in range(4)], "level": 2000,
+         "lane": False, "anchorage": [False, False, True, False], "port_zone": False},
+        geometry=[Polygon([(i * 2000, 0), (i * 2000 + 2000, 0), (i * 2000 + 2000, 2000), (i * 2000, 2000)])
+                  for i in range(4)],
+    )  # fmt: skip
+    grid = _Grid(cells)
+    sites = pd.DataFrame({"site_id": ["s1"], "x_m": [1000.0], "y_m": [1000.0]})
+    links = pd.DataFrame(
+        {"site_id": ["s1"], "L": [0.6], "age_days": [5]}
+    )  # slowdown on T - 5 = 11-22
+    return cells, grid, sites, links
+
+
+def test_event_activity_recovers_each_label_from_hand_made_evidence():
+    _, grid, sites, links = _activity_world()
+    t, p6 = date(2026, 11, 27), {"link_radius_m": 4000, "link_days": 7}
+    known = {(2, 0): "anchorage"}
+    fish = {
+        ("2000_3_0", date(2026, 11, 23)): {
+            "flag": True,
+            "in_closed_area": True,
+            "y_fish": 3.0,
+            "count": 2.0,
+            "mu": 0.5,
+        }
+    }
+    ev = lambda kind, x, day, matched=False: {
+        "event_type": kind, "x_m": x, "y_m": 1000.0, "matched": matched, "duration_min": 40.0,
+        "time_utc": pd.Timestamp(f"{day} 10:00", tz=UTC),
+    }  # fmt: skip
+    act = lambda e: _event_activity(e, known, grid, sites, links, fish, t, p6)
+    # a small boat 2 km from the site, 2 days after the linked slowdown: drop-off pattern, with the numbers
+    a, why, sid = act(ev("dark_small", 3000.0, "2026-11-24"))
+    assert (
+        (a, sid) == (ACTIVITIES[0], "s1")
+        and "2.0 km" in why
+        and "2 day(s)" in why
+        and "0.60" in why
+    )
+    # the same boat 8 days after the slowdown is outside link_days: not linked, not known -> unexplained
+    assert act(ev("dark_small", 3000.0, "2026-11-30"))[0] == ACTIVITIES[3]
+    # the slowdown itself, on the linked day
+    assert act(ev("slowdown", 1500.0, "2026-11-22", True))[0] == ACTIVITIES[0]
+    # in the anchorage the link is named but the label is routine: ships stop there every day
+    a, why, _ = act(ev("dark_small", 4500.0, "2026-11-24"))
+    assert a == ACTIVITIES[2] and "anchorage" in why and "s1" in why
+    # a fishing-size boat with no AIS in the flagged closed cell-week; with AIS it is not
+    a, why, _ = act(ev("dark_medium", 7000.0, "2026-11-25"))
+    assert a == ACTIVITIES[1] and "closed" in why and "3.0×" in why
+    assert act(ev("dark_medium", 7000.0, "2026-11-25", True))[0] == ACTIVITIES[3]
