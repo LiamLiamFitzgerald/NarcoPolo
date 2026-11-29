@@ -33,6 +33,7 @@ function start(host, snap, api, cfg = {}) {
   const geom = snap.cells.geometry, legends = snap.cells.legends ?? {};
   const land = (snap.basemap?.features ?? []).filter(f => f.properties?.kind === "land").flatMap(f => (f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates]).map(p => p[0]));
   const passes = snap.cells?.scene3d?.passes ?? [];
+  const TL = snap.cells?.timeline ?? null; let tSel = -1, tPlay = null; // -1: now (no week selected)
   let lens = "all", heat = "normal", show = { radar: true, sites: true, route: true, harbours: true, reports: true }, selected = null, hoverKey = null, query = "";
 
   // ---------- layout ----------
@@ -81,6 +82,7 @@ function start(host, snap, api, cfg = {}) {
       <div class="ops-legend"></div>
       <div class="ops-scale"><i></i><span></span></div>
       <div class="ops-hint">Scroll to zoom · drag to pan · shift-drag to zoom to an area</div>
+      <div class="ops-time" hidden></div>
       <div class="ops-tip" hidden></div>
       <div class="ops-box" hidden></div>
     </div>
@@ -130,7 +132,7 @@ function start(host, snap, api, cfg = {}) {
     const M = [view.s, 0, 0, -view.s, W / 2 - view.cx * view.s, H / 2 + view.cy * view.s];
     g.setTransform(dpr * M[0], 0, 0, dpr * M[3], dpr * M[4], dpr * M[5]);
     g.globalAlpha = view.s > 400 ? 0.45 : 1; // shading fades when zoomed in close, so the 5 km grid doesn't dominate
-    if (HEAT[heat].key) for (const [id, b] of Object.entries(geom)) {
+    if (HEAT[heat].key && tSel < 0) for (const [id, b] of Object.entries(geom)) {
       const col = heatColor(cellsById.get(id)); if (!col) continue;
       const o = 0.6 / view.s; g.fillStyle = col; g.fillRect(PX(b[0]) - o, PY(b[1]) - o, PX(b[2]) - PX(b[0]) + 2 * o, PY(b[3]) - PY(b[1]) + 2 * o); // tiny overlap: no hairline gaps
     }
@@ -139,6 +141,18 @@ function start(host, snap, api, cfg = {}) {
     g.lineWidth = 0.8 / view.s; g.strokeStyle = tok("--ops-coast") || "#a9a395"; g.stroke(landPath);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     hits = [];
+    // the selected week: unusual areas (past) or likely areas (forecast)
+    if (TL && tSel >= 0) {
+      const wk = TL.weeks[tSel], fc = wk.kind === "forecast", mx = Math.max(1e-9, ...wk.cells.map(c => c[2]));
+      for (const c of wk.cells) {
+        const [x0, y0] = toS(c[0] - TL.grid[0] / 2, c[1] + TL.grid[1] / 2), [x1, y1] = toS(c[0] + TL.grid[0] / 2, c[1] - TL.grid[1] / 2);
+        if (x1 < 0 || y1 < 0 || x0 > W || y0 > H) continue;
+        const a = fc ? 0.15 + 0.6 * c[2] / mx : 0.75;
+        g.fillStyle = fc ? `rgba(109, 40, 217, ${a})` : "rgba(232, 89, 12, .75)"; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+        if (!fc || c[5] >= 1.5) { g.lineWidth = 2; g.setLineDash(fc ? [4, 3] : []); g.strokeStyle = fc ? "#4c1d95" : "#9a3412"; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.setLineDash([]); }
+        hits.push({ kind: "tc", x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: Math.max(8, (x1 - x0) / 2), c, wk });
+      }
+    }
     // harbours
     if (show.harbours) for (const p of piers) {
       const [x, y] = toS(p.lon, p.lat); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
@@ -146,7 +160,7 @@ function start(host, snap, api, cfg = {}) {
       if (view.s > 160) { g.font = "500 11px system-ui, sans-serif"; g.fillStyle = "#3d4a5f"; g.fillText(p.name, x + 6, y + 4); }
     }
     // radar vessels, clustered on a screen grid
-    if (show.radar) {
+    if (show.radar && tSel < 0) { // a selected week shows its own areas only
       const cell = 72, buckets = new Map();
       for (const p of radar) {
         const [x, y] = toS(p[0], p[1]); if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
@@ -216,6 +230,12 @@ function start(host, snap, api, cfg = {}) {
   }
   function legend() {
     const H0 = HEAT[heat], br = legends[H0.key]?.breaks;
+    if (TL && tSel >= 0) {
+      const fc = TL.weeks[tSel].kind === "forecast";
+      $(".ops-legend").innerHTML = fc ? `<div class="ops-lh">Forecast · week ${esc(TL.weeks[tSel].id.slice(6))}</div><div class="ops-key"><span><i class="tl-f"></i>Likely radar vessels with no AIS (darker: more)</span><span><i class="tl-fd"></i>Above the area's normal</span></div>`
+        : `<div class="ops-lh">Week ${esc(TL.weeks[tSel].id.slice(6))}</div><div class="ops-key"><span><i class="tl-p"></i>Unusual: far more radar vessels with no AIS than normal</span><span><i class="dot o"></i>Place worth checking</span></div>`;
+      return;
+    }
     $(".ops-legend").innerHTML = (H0.key && br ? `<div class="ops-lh">${H0.label}</div><div class="ops-ramp">${H0.ramp.slice(0, br.length).filter(Boolean).map(c => `<i style="background:${c}"></i>`).join("")}</div><div class="ops-ramp-l"><span>low</span><span>high</span></div>` : "")
       + `<div class="ops-key">${FISH ? '<span><i class="dot t"></i>Area above normal</span>' : '<span><i class="dot o"></i>Place worth checking</span><span><i class="dia"></i>Fisheries report</span>'}<span><i class="dot r"></i>Radar, no AIS</span><span><i class="dot g"></i>Radar, AIS</span><span><i class="sq"></i>Harbour</span><span><i class="ln"></i>Patrol route</span></div>`;
   }
@@ -285,6 +305,25 @@ function start(host, snap, api, cfg = {}) {
       else api.open?.(s);
     };
   }
+  function timeline() {
+    const el = $(".ops-time"); if (!TL) return; el.hidden = false;
+    // bar heights: past = unusual areas that week, forecast = expected radar vessels with no AIS; each on its own scale
+    const v = TL.weeks.map(w => (w.kind === "forecast" ? w.expected_dark : w.cells.length));
+    const mxP = Math.max(1, ...TL.weeks.filter(w => w.kind === "past").map(w => w.cells.length)), mxF = Math.max(1, ...TL.weeks.filter(w => w.kind === "forecast").map(w => w.expected_dark));
+    const mxOf = i => (TL.weeks[i].kind === "forecast" ? mxF : mxP);
+    const nPast = TL.weeks.filter(w => w.kind === "past").length;
+    el.innerHTML = `<button type="button" class="ops-play" aria-label="${tPlay ? "Pause" : "Play the weeks"}">${tPlay ? "❚❚" : "▶"}</button>
+      <div class="ops-weeks">${TL.weeks.map((w, i) => `${i === nPast ? '<span class="ops-now">now</span>' : ""}<button type="button" class="ops-wk ${w.kind}${i === tSel ? " on" : ""}" data-i="${i}" title="${w.kind === "forecast" ? "Forecast" : "Unusual areas"} · week ${esc(w.id.slice(6))}"><i style="height:${4 + 22 * v[i] / mxOf(i)}px"></i><span>${esc(w.id.slice(6))}</span></button>`).join("")}</div>
+      <div class="ops-time-l">${tSel < 0 ? "<b>This week</b> · pick a week, or play" : TL.weeks[tSel].kind === "forecast" ? `<b>Forecast · week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} likely areas, dashed: above normal` : `<b>Week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} unusual area(s)`}${tSel >= 0 ? ' <button type="button" class="link-btn ops-tnow">Back to now</button>' : ""}</div>`;
+    legend();
+    el.querySelectorAll(".ops-wk").forEach(b => b.onclick = () => { stopPlay(); tSel = +b.dataset.i === tSel ? -1 : +b.dataset.i; timeline(); ask(); });
+    el.querySelector(".ops-tnow")?.addEventListener("click", () => { stopPlay(); tSel = -1; timeline(); ask(); });
+    el.querySelector(".ops-play").onclick = () => {
+      if (tPlay) { stopPlay(); timeline(); return; }
+      tPlay = setInterval(() => { tSel = tSel + 1 >= TL.weeks.length ? 0 : tSel + 1; timeline(); ask(); }, 1100); timeline();
+    };
+  }
+  const stopPlay = () => { if (tPlay) { clearInterval(tPlay); tPlay = null; } };
   function kpiPlan() {
     const p = api.planRoute?.(); if (!p) return;
     $(".kpi-plan").textContent = `${p.total.toFixed(1)} h`;
@@ -321,7 +360,7 @@ function start(host, snap, api, cfg = {}) {
   };
   canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("pointerleave", () => { tip.hidden = true; if (hoverKey) { hoverKey = null; ask(); } });
-  const ORDER = { site: 0, scl: 1, rep: 2, rcl: 3, pt: 4 }, hitAt = ([x, y]) => hits.filter(h => Math.hypot(h.x - x, h.y - y) <= h.r).sort((a, b) => ORDER[a.kind] - ORDER[b.kind])[0];
+  const ORDER = { site: 0, scl: 1, rep: 2, tc: 3, rcl: 4, pt: 5 }, hitAt = ([x, y]) => hits.filter(h => Math.hypot(h.x - x, h.y - y) <= h.r).sort((a, b) => ORDER[a.kind] - ORDER[b.kind])[0];
   function click(p) {
     const h0 = hitAt(p);
     if (!h0) { return; }
@@ -337,6 +376,9 @@ function start(host, snap, api, cfg = {}) {
     if (h0.kind === "site") html = `<b>#${h0.s._rank} ${esc(h0.s._name)}</b><br>${esc((h0.s.reasons?.[0] ?? "").slice(0, 110))}<br><em>Click for details</em>`;
     else if (h0.kind === "scl") html = `<b>${h0.m.length} places close together</b><br>${h0.m.slice(0, 4).map(s => `#${s._rank} ${esc(s._name)}`).join("<br>")}<br><em>Click to zoom in</em>`;
     else if (h0.kind === "rcl") html = `<b>${h0.b.n} radar vessels</b>, ${h0.b.dark} with no AIS<br>last 30 days<br><em>Click to zoom in</em>`;
+    else if (h0.kind === "tc") html = h0.wk.kind === "forecast"
+      ? `<b>Forecast, week ${esc(h0.wk.id.slice(6))}</b><br>About ${h0.c[2].toFixed(1)} radar vessels with no AIS expected (likely ${h0.c[3]}–${h0.c[4]})<br>${h0.c[5] >= 1.5 ? `${h0.c[5]}× this area's normal` : "around this area's normal"}`
+      : `<b>Unusual, week ${esc(h0.wk.id.slice(6))}</b><br>${h0.c[2]} radar vessels with no AIS against ${h0.c[3]} normal`;
     else if (h0.kind === "rep") html = `<b>Fisheries report: ${esc(window.NPREP.RESULT[h0.rep.result])}</b><br>${esc(h0.rep.name)} · ${h0.rep.at.slice(0, 10)}${h0.rep.note ? `<br>${esc(h0.rep.note.slice(0, 120))}` : ""}`;
     else html = `<b>Radar vessel ${h0.p[3] ? "with AIS" : "with no AIS"}</b><br>${h0.p[2] < 1 ? "today" : `${Math.round(h0.p[2])} day(s) ago`}`;
     tip.innerHTML = html; tip.hidden = false;
@@ -361,7 +403,7 @@ function start(host, snap, api, cfg = {}) {
     ask();
   }
   new ResizeObserver(resize).observe(mapEl);
-  legend(); list(); kpiPlan(); resize();
+  legend(); list(); kpiPlan(); timeline(); resize();
   return { refresh: () => { list(); kpiPlan(); ask(); } };
 }
 window.NPOPS = { start };

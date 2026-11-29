@@ -269,3 +269,18 @@ body[data-product="fish"] .ops-rank.o, body[data-product="fish"] .pl-n { backgro
   .pl-bar label { flex: 1 1 40%; } .pl-bar input[type=number] { width: 100%; }
 }
 @media (max-width: 760px) { #theme { display: none; } .appbar { flex-wrap: nowrap; } }
+/* weeks: past unusual areas and the forecast, on the overview map */
+.ops-time { position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; z-index: 2; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 2px 10px; align-items: end; padding: 8px 12px; border-radius: 14px; background: var(--md-surface); box-shadow: 0 2px 10px rgba(0,0,0,.15); max-width: calc(100% - 24px); }
+.ops-time[hidden] { display: none; }
+.ops-play { grid-row: span 2; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--md-primary); color: var(--md-on-primary, #fff); font-size: 13px; cursor: pointer; align-self: center; }
+.ops-weeks { display: flex; align-items: flex-end; gap: 3px; }
+.ops-wk { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; padding: 2px 3px; border-radius: 6px; cursor: pointer; color: var(--md-on-surface-variant); font: 600 10px system-ui, sans-serif; }
+.ops-wk i { display: block; width: 14px; border-radius: 3px; background: #f4a26b; } .ops-wk.forecast i { background: repeating-linear-gradient(135deg, #8b5cf6 0 3px, #c4b5fd 3px 6px); }
+.ops-wk:hover { background: var(--md-surface-container); } .ops-wk.on { background: var(--md-secondary-container); color: var(--md-on-surface); }
+.ops-wk.on i { outline: 2px solid var(--md-on-surface); }
+.ops-now { align-self: stretch; display: flex; align-items: flex-end; padding: 0 2px 2px; border-left: 2px dashed var(--md-outline); font: 700 9px system-ui; text-transform: uppercase; color: var(--md-on-surface-variant); }
+.ops-time-l { font-size: 12px; color: var(--md-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ops-time-l b { color: var(--md-on-surface); }
+.ops-legend { bottom: 100px; }
+.ops-hint { display: none; }
+@media (max-width: 760px) { .ops-time { left: 8px; right: 8px; transform: none; bottom: 8px; padding: 6px 8px; } .ops-wk span { display: none; } .ops-legend { display: none; } }
+.ops-key .tl-p { width: 10px; height: 10px; background: #e8590c; border: 1.5px solid #9a3412; } .ops-key .tl-f { width: 10px; height: 10px; background: #8b5cf6; opacity: .7; } .ops-key .tl-fd { width: 10px; height: 10px; border: 1.5px dashed #4c1d95; }
