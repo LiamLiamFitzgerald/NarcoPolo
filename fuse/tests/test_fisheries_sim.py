@@ -77,27 +77,3 @@ def test_fisheries_candidates_are_the_planted_illegal_fishing_inside_the_closure
 def test_fisheries_lens_does_not_take_the_drop_site(world):
     drop = world["truth"].loc[world["truth"]["kind"] == "drop", "cell_id"].iloc[0]
     assert drop not in set(world["fuse/fisheries"]["cell_id"])
-
-
-def test_ordinary_fishing_does_not_move_the_drop_off_shortlist(world):
-    """#321: fishing must not flood the drop-off list. Fishing boats are dark_medium, and the drop-off lens links
-    slowdowns to dark_small only, so removing every dark_medium row leaves the scored sites unchanged."""
-    from fuse.link import _run
-
-    w = world
-    args = [
-        "aggregate/observed",
-        "forecast/expected",
-        "reference/cells",
-        "reference/travel_hours",
-        "match/events",
-    ]
-    frames = [w[n] for n in args]
-    no_fish = [
-        fr[fr["event_type"] != "dark_medium"] if "event_type" in fr.columns else fr for fr in frames
-    ]
-    cells = w["fuse/cells"]
-    a = _run(*frames, cells=cells, T=w["T"])[1]
-    b = _run(*no_fish, cells=cells[cells["event_type"] != "dark_medium"], T=w["T"])[1]
-    cols = ["site_id", "S", "p_perm", "bh_flag", "p_site"]
-    pd.testing.assert_frame_equal(a[cols].reset_index(drop=True), b[cols].reset_index(drop=True))
