@@ -141,15 +141,33 @@ def test_any_other_failure_is_raised_at_once(sleeps):
     assert sleeps == []
 
 
-@pytest.mark.parametrize("theirs_grid", [None, [0.25, 0.25], ["0.25", "0.25"]])
-@pytest.mark.parametrize("ours_grid", [None, [0.25, 0.25]])
-def test_no_grid_and_the_native_grid_are_the_same_request(sleeps, theirs_grid, ours_grid):
-    with_grid = lambda r, g: r if g is None else {**r, "grid": g}
-    old = Remote(None, "old", era5._DATASET, _cds_form(with_grid(REQ, theirs_grid)), "ok")
-    acc = Account(jobs=[old])
+def test_no_grid_is_not_the_quarter_degree_grid(sleeps):
+    """Without `grid`, CDS gives wave height on 0.5° and wind on 0.25° (seen 29 Nov): a different request."""
+    old = Remote(None, "old", era5._DATASET, _cds_form(REQ), "ok")
+    acc = Account(jobs=[old], submits=["ok"])
     old.account = acc
-    era5._Reusing(acc).retrieve(era5._DATASET, with_grid(REQ, ours_grid), "t.nc")
-    assert acc.submitted == [] and acc.downloads == ["old"]
+    era5._Reusing(acc).retrieve(era5._DATASET, {**REQ, "grid": [0.25, 0.25]}, "t.nc")
+    assert acc.downloads == ["new0"]
+
+
+def test_submit_all_queues_every_month_without_a_job(sleeps):
+    done = Remote(None, "aug", era5._DATASET, _cds_form({**REQ, "month": ["08"]}), "ok")
+    acc = Account(jobs=[done], submits=["ok", "ok"])
+    done.account = acc
+    months = [{**REQ, "month": [m]} for m in ("08", "09", "10")]
+    era5._Reusing(acc).submit_all(era5._DATASET, months)
+    assert [r["month"] for _, r in acc.submitted] == [["09"], ["10"]]  # August already has a job
+
+
+def test_submit_all_stops_quietly_at_a_full_queue(sleeps):
+    class Full(Account):
+        def submit(self, dataset, request):
+            self.submitted.append((dataset, request))
+            raise RuntimeError(QUEUE_FULL)
+
+    acc = Full()
+    era5._Reusing(acc).submit_all(era5._DATASET, [{**REQ, "month": [m]} for m in ("09", "10")])
+    assert len(acc.submitted) == 1  # stopped at the first refusal, no exception
 
 
 def test_a_coarser_grid_is_a_different_request(sleeps):
