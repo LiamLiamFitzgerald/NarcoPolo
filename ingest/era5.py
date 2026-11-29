@@ -95,12 +95,21 @@ def _same(theirs: dict, ours: dict) -> bool:
     def norm_area(v: Any) -> list[float]:
         return [float(x) for x in (v if isinstance(v, list | tuple) else [v])]
 
+    theirs, ours = _native_grid(theirs), _native_grid(ours)
     if set(theirs) != set(ours):
         return False
     return all(
         (norm_area(theirs[k]) == norm_area(v)) if k == "area" else norm(theirs[k]) == norm(v)
         for k, v in ours.items()
     )
+
+
+def _native_grid(request: dict) -> dict:
+    """No `grid` and grid 0.25 x 0.25 ask CDS for the same data (ERA5's native grid): compare them as equal."""
+    grid = request.get("grid")
+    if grid is None or [float(g) for g in grid] == [0.25, 0.25]:
+        return {k: v for k, v in request.items() if k != "grid"}
+    return request
 
 
 def _cds_requests(bbox: Bbox, start: date, end: date) -> list[dict]:

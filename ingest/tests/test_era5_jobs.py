@@ -139,3 +139,22 @@ def test_any_other_failure_is_raised_at_once(sleeps):
     with pytest.raises(RuntimeError, match="licences"):
         era5._Reusing(acc).retrieve(era5._DATASET, REQ, "t.nc")
     assert sleeps == []
+
+
+@pytest.mark.parametrize("theirs_grid", [None, [0.25, 0.25], ["0.25", "0.25"]])
+@pytest.mark.parametrize("ours_grid", [None, [0.25, 0.25]])
+def test_no_grid_and_the_native_grid_are_the_same_request(sleeps, theirs_grid, ours_grid):
+    with_grid = lambda r, g: r if g is None else {**r, "grid": g}
+    old = Remote(None, "old", era5._DATASET, _cds_form(with_grid(REQ, theirs_grid)), "ok")
+    acc = Account(jobs=[old])
+    old.account = acc
+    era5._Reusing(acc).retrieve(era5._DATASET, with_grid(REQ, ours_grid), "t.nc")
+    assert acc.submitted == [] and acc.downloads == ["old"]
+
+
+def test_a_coarser_grid_is_a_different_request(sleeps):
+    old = Remote(None, "old", era5._DATASET, _cds_form({**REQ, "grid": [1.0, 1.0]}), "ok")
+    acc = Account(jobs=[old], submits=["ok"])
+    old.account = acc
+    era5._Reusing(acc).retrieve(era5._DATASET, REQ, "t.nc")
+    assert acc.downloads == ["new0"]
