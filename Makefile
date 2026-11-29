@@ -1,4 +1,4 @@
-.PHONY: fetch sim all validate test test-slow
+.PHONY: fetch sim all validate validate-quick demo test test-slow data-push data-pull
 
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
@@ -9,8 +9,20 @@ sim:  ## synthetic region with known truth, every stage file
 all:  ## reference -> coverage -> detect -> match -> aggregate -> forecast -> detectors -> fuse -> patrol -> export
 	uv run python -m scripts.run_all
 
-validate:  ## reports/validation.json
+validate:  ## reports/validation.json (~35 min on the simulator)
 	uv run python -m validate
+
+validate-quick:  ## the same report with the reduced counts in config validate.quick; marked "mode": "quick"
+	uv run python -m validate --quick
+
+demo:  ## make all on top of an existing reports/validation.json (never runs validate)
+	uv run python -m scripts.demo
+
+data-push:  ## zip raw/ (no secrets) and upload it to the GitHub release data-latest
+	uv run python -m scripts.data_share push
+
+data-pull:  ## download release data-latest, check it, unpack into raw/
+	uv run python -m scripts.data_share pull
 
 test:
 	uv run ruff check .
