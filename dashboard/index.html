@@ -49,10 +49,11 @@
   --chart-1: #257de0; --chart-2: #f47230; --chart-grid: #eef0f2; --chart-axis: #d5d8dd;
   --md-inverse-surface: #1d2127; --md-inverse-on-surface: #f0f1f3;
   /* 3D view (#409): the pastel scene of the coastal view, drawn by scene3d.js */
+  --s3-sea: #d3e2f6; --s3-land-flat: #eee6d6; --s3-land-eu: #e6e0d3;
   --s3-bg: #f3f5f1; --s3-land-lo: #c3d1b2; --s3-land-hi: #6f8a5f; --s3-coast: #4f86b8; --s3-seabed: #c9d8e3; --s3-water: #8fb9dd;
   --s3-col-lo: #d5e0f7; --s3-col-hi: #4f7fe0; --s3-hot: #e8590c; --s3-site: #ff7a1a; --s3-known: #8b7fd1; --s3-known-edge: #6d5fc1;
   --s3-lane: #94a3b8; --s3-outlier: #dc2626; --s3-slow: #475569; --s3-scan: #4f80e0; --s3-sat: #1f4fd1; --s3-ship: #6d28d9; --s3-air: #db2777;
-  --s3-pier: #ffffff; --s3-act-dropoff: #d9480f; --s3-act-fishing: #0f8a8a; --s3-act-routine: #8b7fd1; --s3-act-unexplained: #b7791f;
+  --s3-pier: #ffffff; --s3-act-dropoff: #d9480f; --s3-act-fishing: #0f8a8a; --s3-act-routine: #8b7fd1; --s3-act-unexplained: #b7791f; --s3-k-inshore: #c2255c;
   --s3-panel: rgba(255, 255, 255, 0.9); --s3-lbl-bg: #fff3e8; --s3-lbl-line: #f39a5b; --s3-lbl-ink: #7a2e06;
   --s3-known-bg: #f1efff; --s3-known-ink: #3f3478; --s3-out-bg: #fff1f1; --s3-out-ink: #991b1b;
 
@@ -82,10 +83,11 @@
   --map-bg: #161a1e; --cell-gap: #161a1e; --land: #24272b; --coast: #6b7077;
   --chart-1: #338ced; --chart-2: #e76624; --chart-grid: #262a2f; --chart-axis: #3a3f45;
   --md-inverse-surface: #e6e8eb; --md-inverse-on-surface: #1d2127;
+  --s3-sea: #14243a; --s3-land-flat: #2b3140; --s3-land-eu: #232834;
   --s3-bg: #0f1316; --s3-land-lo: #2c3a2a; --s3-land-hi: #7f9c6e; --s3-coast: #6aa3d6; --s3-seabed: #24323d; --s3-water: #3b5f80;
   --s3-col-lo: #1d2a44; --s3-col-hi: #5b8cf0; --s3-hot: #f07a2e; --s3-site: #ff8a3a; --s3-known: #9d92e0; --s3-known-edge: #b3a9f0;
   --s3-lane: #5b6676; --s3-outlier: #f05252; --s3-slow: #a3b1c2; --s3-scan: #6d9cf0; --s3-sat: #8fb0ff; --s3-ship: #a78bfa; --s3-air: #f472b6;
-  --s3-pier: #e6e8eb; --s3-act-dropoff: #ff6a2a; --s3-act-fishing: #2cc4c4; --s3-act-routine: #9d92e0; --s3-act-unexplained: #e0a84a;
+  --s3-pier: #e6e8eb; --s3-act-dropoff: #ff6a2a; --s3-act-fishing: #2cc4c4; --s3-act-routine: #9d92e0; --s3-act-unexplained: #e0a84a; --s3-k-inshore: #f06595;
   --s3-panel: rgba(27, 30, 34, 0.9); --s3-lbl-bg: #3a2416; --s3-lbl-line: #c2622a; --s3-lbl-ink: #ffd9c2;
   --s3-known-bg: #2a2540; --s3-known-ink: #d9d3ff; --s3-out-bg: #3a1a1a; --s3-out-ink: #ffc9c9;
 
@@ -424,7 +426,12 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 .s3-hud { position: absolute; z-index: 2; display: flex; gap: var(--sp-2); }
 .s3-top { top: var(--sp-3); left: var(--sp-3); right: var(--sp-3); justify-content: space-between; flex-wrap: wrap; }
 .s3-phases, .s3-ctrl { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
-.s3-left { top: 64px; left: var(--sp-3); width: 240px; flex-direction: column; }
+.s3-left { top: 64px; left: var(--sp-3); width: 300px; flex-direction: column; }
+.s3-brief h3 { margin: 0 0 6px; font: var(--t-title-small); } .s3-places { margin: 0; padding: 0; list-style: none; counter-reset: pl; }
+.s3-places li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--md-outline-variant); counter-increment: pl; }
+.s3-places li div { display: flex; flex-direction: column; } .s3-places li b::before { content: counter(pl) ". "; }
+.s3-places li span { font-size: 13px; color: var(--md-on-surface-variant); } .s3-places button { min-height: 40px; flex: none; }
+.s3-next { margin: 8px 0 4px; } .s3-brief .muted { font-size: 13px; margin: 4px 0 0; }
 .s3-right { top: 64px; right: var(--sp-3); width: 300px; flex-direction: column; }
 .s3-legend { bottom: var(--sp-3); left: var(--sp-3); right: var(--sp-3); flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font: var(--t-body-small); color: var(--md-on-surface-variant); pointer-events: none; }
 .s3-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: var(--sp-1); vertical-align: middle; }
@@ -530,12 +537,18 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 <div class="shell">
 <nav id="nav" class="side" aria-label="Screens">
   <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>NarcoPolo</h1>
-  <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>This week</span></a>
-  <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Drop-off watch</span></a>
-  <a href="#fisheries" data-screen="fisheries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-5 11-3l4-3v12l-4-3c-4 2-8 1-11-3zM8 11.5h.01"/></svg><span>Fisheries watch</span></a>
-  <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
+  <div class="nav-h">Weekly workflow</div>
+  <a href="#ops" data-screen="ops"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span class="step">1</span><span>Overview</span></a>
+  <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span class="step">2</span><span>Drop-off watch</span></a>
+  <a href="#fisheries" data-screen="fisheries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-5 11-3l4-3v12l-4-3c-4 2-8 1-11-3zM8 11.5h.01"/></svg><span class="step">3</span><span>Fisheries watch</span></a>
+  <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span class="step">4</span><span>Patrol plan</span></a>
+  <div class="nav-h">Explore</div>
   <a href="#scene3d" data-screen="scene3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zm0 2.3L5.5 7.9 12 11.5l6.5-3.6zM5 9.6v6.2l6 3.4v-6.3zm14 0l-6 3.3v6.3l6-3.4z"/></svg><span>3D view</span></a>
+  <div class="nav-h">About</div>
+  <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Weekly briefing</span></a>
   <a href="#limits" data-screen="limits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>What we couldn't see</span></a>
+  <div class="nav-h demo-h">Demo, not operational</div>
+  <a href="#europe" data-screen="europe" class="demo-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.3-3.9A8 8 0 0 1 18.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.3 3.9A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.3-3.9C8.8 5.3 8.4 6.6 8.1 8zM12 20c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.9c.6-1.2 1-2.5 1.3-3.9h3a8 8 0 0 1-4.3 3.9zm1.7-5.9a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/></svg><span>Europe overview</span><span class="demo-pill">Demo</span></a>
   <div class="side-foot">Places, not people</div>
 </nav>
 <div class="main-col">
@@ -550,6 +563,9 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 <div id="alert" class="alert" role="alert" hidden></div>
 <div class="print-head" aria-hidden="true"><strong>NarcoPolo weekly briefing</strong> <span id="printMeta"></span></div>
 <main id="main" class="page">
+  <section class="screen ops-screen" data-screen="ops" aria-label="Overview" hidden>
+    <div id="opsBox" class="ops"><div class="skeleton"></div></div>
+  </section>
   <section class="screen" data-screen="this-week" aria-labelledby="h-week">
     <h2 class="screen-title" id="h-week">Where should the ship and aircraft go this week?</h2>
     <div id="figures" class="figures" aria-label="Headline figures"><div class="figure skeleton"></div><div class="figure skeleton"></div><div class="figure skeleton"></div></div>
@@ -594,12 +610,17 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
     <div class="layout single"><section class="card" id="fisheries"></section></div>
   </section>
   <section class="screen" data-screen="plan" aria-labelledby="h-plan" hidden>
-    <h2 class="screen-title" id="h-plan">What route, in what order, and why?</h2>
-    <div class="layout single"><section class="card"><h2>Patrol plan</h2><div id="plan"><div class="skeleton"></div></div></section></div>
+    <h2 class="screen-title" id="h-plan">Which route this week, and in what order?</h2><p class="muted" style="margin:6px 0 14px;font-size:14px">Starts from the planner's suggestion. Change the stops, order, departure and base; times update as you go. Kept in this browser only.</p>
+    <div class="layout single"><section class="card"><div id="planner"><div class="skeleton"></div></div></section>
+    <section class="card"><details><summary class="state"><h2 style="display:inline">The planner's suggestion, and why each stop</h2></summary><div id="plan"><div class="skeleton"></div></div></details></section></div>
   </section>
   <section class="screen" data-screen="scene3d" aria-labelledby="h-3d" hidden>
-    <h2 class="screen-title" id="h-3d">What happened at sea in the last three weeks?</h2>
+    <h2 class="screen-title" id="h-3d">What does the sea look like, from Europe down to one harbour?</h2><p class="muted" style="margin:6px 0 14px;font-size:14px">Real Global Fishing Watch data (CC BY-NC). Europe for context, Ireland in detail: zoom in to see each place, harbour and radar vessel.</p>
     <div id="scene3dBox" class="card scene3d" role="region" aria-label="3D view of the coast: forecast columns, unusual cells, sites, vessel events with their labels, and patrol routes"><div class="skeleton"></div></div>
+  </section>
+  <section class="screen" data-screen="europe" aria-labelledby="h-eu" hidden>
+    <h2 class="screen-title" id="h-eu">Europe: where radar sees vessels that AIS doesn't</h2><p class="muted" style="margin:6px 0 14px;font-size:14px">Real Global Fishing Watch data, two years, Portugal to the Baltic, in 0.25° cells (Powered by Global Fishing Watch, CC BY-NC). An overview: the weekly analysis runs on Ireland.</p>
+    <div id="euBox" class="card eu"><div class="skeleton"></div></div>
   </section>
   <section class="screen" data-screen="limits" aria-labelledby="h-limits" hidden>
     <h2 class="screen-title" id="h-limits">How much should we trust this week?</h2>
@@ -731,19 +752,78 @@ view.lens = initialLens();
 const inLens = s => view.lens === "both" || (s.lens ?? "dropoff") === view.lens;
 
 // Screens (#318): one question each, one link each.
-const SCREENS = ["this-week", "dropoff", "fisheries", "plan", "scene3d", "limits"];
+const SCREENS = ["ops", "this-week", "dropoff", "fisheries", "plan", "scene3d", "europe", "limits"];
 function route() {
-  const want = location.hash.slice(1).split("&")[0], name = SCREENS.includes(want) ? want : "this-week";
+  const want = location.hash.slice(1).split("&")[0], name = SCREENS.includes(want) ? want : "ops";
   for (const sec of document.querySelectorAll(".screen")) sec.hidden = sec.dataset.screen !== name;
   for (const a of document.querySelectorAll("#nav a")) a.setAttribute("aria-current", a.dataset.screen === name ? "page" : "false");
   if (name === "this-week" && ext) drawScale();
   if (name === "scene3d") openScene3d();
+  if (name === "europe") openEurope();
+  if (name === "ops" && snap) openOps();
+  if (name === "plan" && snap && window.NPPLAN) window.NPPLAN.open(document.getElementById("planner"), snap);
+  nextStep(name);
+}
+// Overview: the map-first home screen (ops.js). Built once per snapshot; refreshed when the plan changes elsewhere.
+let ops = null;
+function openOps() {
+  const box = document.getElementById("opsBox");
+  if (!window.NPOPS) { box.replaceChildren(empty("The overview could not load.", "warning")); return; }
+  if (ops && ops.snap === snap) { ops.view.refresh(); return; }
+  ops = { snap, view: window.NPOPS.start(box, snap, {
+    go, planRoute: () => window.NPPLAN?.route(snap), planHas: s => window.NPPLAN?.has(snap, s), planToggle: s => window.NPPLAN?.toggle(snap, s),
+    open: s => { if (s.lens === "fisheries") go("fisheries"); else { selectSite(s.id, { fromMap: true }); go("dropoff"); } },
+  }) };
+}
+// The weekly workflow (#312): brief, check the sites, plan, then report back on the site cards.
+const NEXT = {
+  ops: ["2", "Check the sites in Drop-off watch", "dropoff"],
+  "this-week": ["2", "Check the sites in Drop-off watch", "dropoff"],
+  dropoff: ["3", "Look at Fisheries watch", "fisheries"],
+  fisheries: ["4", "Plan the patrol", "plan"],
+  plan: ["", "After the patrol: on each site card, answer Found something / Found nothing. It changes next week's plan.", "ops"],
+};
+const STEPS = [["ops", "Overview", "--step1"], ["dropoff", "Drop-off watch", "--step2"], ["fisheries", "Fisheries watch", "--step3"], ["plan", "Patrol plan", "--step4"]];
+function nextStep(name) {
+  document.querySelectorAll(".next-step, .stepper").forEach(e => e.remove());
+  const n = NEXT[name]; if (!n) return;
+  const sec = document.querySelector(`.screen[data-screen="${name}"]`);
+  // the step bar: where you are in the weekly workflow; earlier steps are filled, every step is a link
+  const at = STEPS.findIndex(s => s[0] === name);
+  if (at >= 0) {
+    const bar = h("nav", { className: "stepper", "aria-label": "Weekly workflow" });
+    STEPS.forEach(([id, label, c], i) => {
+      if (i) { const line = h("span", { className: `bar${i <= at ? " done" : ""}` }); line.style.setProperty("--a", `var(${STEPS[i - 1][2]})`); line.style.setProperty("--b", `var(${c})`); bar.append(line); }
+      const st = h("button", { type: "button", className: i < at ? "done" : i === at ? "now" : "" }, h("b", {}, String(i + 1)), label);
+      st.style.setProperty("--c", `var(${c})`); if (i === at) st.setAttribute("aria-current", "step");
+      st.onclick = () => go(id); bar.append(st);
+    });
+    sec.prepend(bar);
+  }
+  const b = h("button", { type: "button", className: "tonal-btn" }, n[0] ? `Next · step ${n[0]}: ${n[1]} →` : "Back to the overview");
+  if (n[0]) { b.classList.add("go"); b.style.setProperty("--c", `var(${STEPS[+n[0] - 1][2]})`); }
+  b.onclick = () => go(n[2]);
+  sec.append(h("div", { className: "next-step" }, n[0] ? "" : h("span", { className: "muted" }, n[1]), b));
+}
+// Europe overview: europe.json and europe.js load when the screen first opens; the 3D part reuses the vendored three.js.
+let europe = null;
+async function openEurope() {
+  if (europe) return;
+  europe = "loading";
+  const box = document.getElementById("euBox");
+  try {
+    for (const f of SCENE_FILES.slice(0, 2).concat(["europe.js"])) {
+      if ([...document.scripts].some(s => s.src.endsWith(f))) continue;
+      await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = fail; document.head.append(s); });
+    }
+    const r = await fetch("europe.json"); if (!r.ok) throw new Error("no europe.json");
+    window.NPEU.start(box, await r.json()); europe = "on";
+  } catch (e) { europe = null; box.replaceChildren(empty("The Europe overview is not available in this build.", "info")); }
 }
 
 // 3D view (#409): three.js r128 (MIT, vendored in dashboard/vendor, nothing from the internet) and scene3d.js
 // load only when the screen first opens, so the briefing stays light. Without WebGL a plain message shows.
-const SCENE_FILES = ["vendor/three.min.js", "vendor/OrbitControls.js", "vendor/CopyShader.js", "vendor/LuminosityHighPassShader.js",
-  "vendor/EffectComposer.js", "vendor/RenderPass.js", "vendor/ShaderPass.js", "vendor/UnrealBloomPass.js", "scene3d.js"];
+const SCENE_FILES = ["vendor/three.min.js", "vendor/OrbitControls.js", "map3d.js"];
 let scene3d = null;
 function hasWebGL() {
   try { const c = document.createElement("canvas"); return !!(c.getContext("webgl") || c.getContext("experimental-webgl")); } catch (e) { return false; }
@@ -751,14 +831,15 @@ function hasWebGL() {
 async function openScene3d() {
   if (scene3d || !snap) return;
   const box = document.getElementById("scene3dBox");
-  if (!snap.cells.scene3d) { scene3d = "none"; box.replaceChildren(empty(t("s3_none"), "info")); return; }
   if (!hasWebGL()) { scene3d = "none"; box.replaceChildren(empty(t("s3_no_webgl"), "info")); return; }
   scene3d = "loading";
   try {
     for (const f of SCENE_FILES) {
       await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = fail; document.head.append(s); });
     }
-    scene3d = window.NP3D.start(box, snap, { lens: view.lens });
+    scene3d = window.NP3D.start(box, snap, { lens: view.lens, planRoute: () => window.NPPLAN?.route(snap), planHas: s => window.NPPLAN?.has(snap, s),
+      planToggle: s => window.NPPLAN?.toggle(snap, s), open: () => go("ops"),
+      europe: () => fetch("europe.json").then(r => (r.ok ? r.json() : null)).catch(() => null) });
   } catch (e) { scene3d = "none"; box.replaceChildren(empty(t("s3_failed"), "warning")); }
 }
 function go(name) { if (location.hash.slice(1).split("&")[0] === name) route(); else location.hash = name; }
@@ -784,11 +865,22 @@ const ICONS = {
 };
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
+// Overview, planner and their styles (#415): loaded by relative path, nothing from the internet.
+const EXTRA_FILES = ["ops.css", "planner.js", "ops.js"];
+async function loadExtras() {
+  for (const f of EXTRA_FILES) {
+    await new Promise(ok => {
+      const e = document.createElement(f.endsWith(".css") ? "link" : "script");
+      if (f.endsWith(".css")) { e.rel = "stylesheet"; e.href = f; } else e.src = f;
+      e.onload = ok; e.onerror = ok; document.head.append(e); // a missing extra leaves the briefing screens working
+    });
+  }
+}
 async function loadSnapshot() {
   if (!window.pywebview?.api)
     await new Promise(r => { addEventListener("pywebviewready", r, { once: true }); setTimeout(r, 300); });
   if (window.pywebview?.api) return window.pywebview.api.get_snapshot();
-  for (const url of ["/snapshot.json", "../data/export/snapshot.json"]) {
+  for (const url of ["snapshot.json", "/snapshot.json", "../data/export/snapshot.json"]) {
     try { const r = await fetch(url); if (r.ok) return r.json(); } catch (e) { /* try the next place */ }
   }
   throw new Error("no snapshot found");
@@ -1156,10 +1248,20 @@ function siteCard(s, i) {
     h("div", {}, h("div", { className: "kicker" }, i ? t("topN") : t("top1")),
       h("div", { className: "headline" }, h("span", { className: `lens-chip ${lens}` }, t(`lens_${lens}`)), h("span", { className: "muted" }, s.id)),
       h("div", { className: "why" }, s.reasons[0] ?? ""), evidenceMeter(s), pierTimes(s), h("div", { className: "facts" }, facts),
-      evidenceTimeline(s), numbersDetails(s), outcomeButtons(s), h("div", { className: "actions" }, map, more)));
+      evidenceTimeline(s), numbersDetails(s), outcomeButtons(s), h("div", { className: "actions" }, map, more, planButton(s))));
   card.dataset.id = s.id;
   card.style.animationDelay = `${i * 60}ms`;
   return card;
+}
+
+// "Add to patrol plan" on every site card: the step from checking a site to planning the patrol.
+function planButton(s) {
+  if (!window.NPPLAN) return "";
+  const b = h("button", { type: "button", className: "link-btn state plan-btn" });
+  const paint = on => { b.textContent = on ? "✓ In the patrol plan" : "+ Add to patrol plan"; b.setAttribute("aria-pressed", on); };
+  paint(window.NPPLAN.has(snap, s));
+  b.onclick = () => paint(window.NPPLAN.toggle(snap, s));
+  return b;
 }
 
 // A fisheries card (#321): the reason, the level against normal with its range, the closed-area chip and the
@@ -1177,7 +1279,7 @@ function fisheriesCard(s, i) {
       h("div", { className: "headline" }, ...chips),
       h("div", { className: "why" }, s.reasons[0] ?? ""), h("div", { className: "facts" }, fishLevel(s)),
       s.in_closed_area === null ? h("div", { className: "facts muted" }, t("fish_closed_na")) : "",
-      pierTimes(s, "fish_harbours"), h("div", { className: "actions" }, map)));
+      pierTimes(s, "fish_harbours"), h("div", { className: "actions" }, map, planButton(s))));
   card.dataset.id = s.id;
   card.style.animationDelay = `${i * 60}ms`;
   return card;
@@ -1274,7 +1376,7 @@ function drawRoute() {
 
 function drawFisheries() {
   const box = document.getElementById("fisheries"), sites = snap.sites.filter(s => s.lens === "fisheries").sort(siteOrder);
-  if (sites.length) { box.replaceChildren(h("h2", {}, t("lens_fisheries")), h("div", { className: "top3" }, ...sites.slice(0, snap.meta.top_sites).map(siteCard))); return; }
+  if (sites.length) { box.replaceChildren(h("h2", {}, t("lens_fisheries") + (snap.meta.fisheries_simulated ? " · demo layer" : "")), ...(snap.meta.fisheries_simulated ? [h("p", { className: "muted" }, "Demo layer: real radar vessels with no AIS, treated as dark fishing because there is no fishing classifier yet (issue 321). Closed areas are not in the shared data yet.")] : []), h("div", { className: "top3" }, ...sites.slice(0, snap.meta.top_sites).map(siteCard))); return; }
   const e = empty(t("fisheries_na_body"), "info");
   box.replaceChildren(h("h2", {}, t("fisheries_na_title")), e, h("p", { className: "muted" }, t("fisheries_will_show")));
 }
@@ -1845,6 +1947,7 @@ function showError() {
 
 (async () => {
   setupControls();
+  await loadExtras();
   try { snap = await loadSnapshot(); }
   catch (e) { showError(); return; }
   view.week = snap.meta.week;

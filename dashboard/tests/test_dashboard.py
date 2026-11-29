@@ -253,10 +253,10 @@ def test_fallback_server_records_an_outcome_in_the_stage_file(tmp_path, monkeypa
     assert io.read_stage("patrol/outcomes")["outcome"].astype(str).tolist() == ["found_nothing"]
 
 
-# 3D view (#409): scene3d.js and the vendored three.js load from the dashboard folder only, and the scene file
-# keeps the page's rules: colours from tokens, no statistics, the fixed vocabulary.
+# 3D map (#409, #415): map3d.js and the vendored three.js load from the dashboard folder only, and the scene file
+# keeps the page's rules: colours from tokens, no statistics, no requests of its own, the fixed vocabulary.
 DASH = Path(__file__).parents[1]
-SCENE = (DASH / "scene3d.js").read_text()
+SCENE = (DASH / "map3d.js").read_text()
 VENDOR = ["three.min.js", "OrbitControls.js", "CopyShader.js", "LuminosityHighPassShader.js",
           "EffectComposer.js", "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js"]  # fmt: skip
 
@@ -265,7 +265,7 @@ def test_scene_files_are_vendored_and_loaded_by_relative_path():
     files = re.search(r"const SCENE_FILES = \[(.*?)\];", HTML, re.DOTALL)
     assert files, "SCENE_FILES not found"
     names = re.findall(r'"([^"]+)"', files.group(1))
-    assert names == [f"vendor/{v}" for v in VENDOR] + ["scene3d.js"]
+    assert names == ["vendor/three.min.js", "vendor/OrbitControls.js", "map3d.js"]  # MapControls lives in OrbitControls.js
     assert (
         all((DASH / n).is_file() for n in names)
         and (DASH / "vendor" / "LICENSE-three.txt").is_file()
