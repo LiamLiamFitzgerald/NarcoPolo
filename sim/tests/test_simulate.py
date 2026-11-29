@@ -296,14 +296,30 @@ def test_new_streams_leave_the_old_world_unchanged(world, tmp_path):
     )
     ev = io.read_stage("match/events")
     pd.testing.assert_frame_equal(
-        ev[ev["event_type"] != "dark_medium"].reset_index(drop=True), bare["match/events"]
+        ev[
+            (ev["event_type"] != "dark_medium") & ~ev["event_id"].str.startswith("ev_ms_")
+        ].reset_index(
+            drop=True
+        ),  # fishing boats' dark_small copies (#321, P4's rule) are the only new dark_small rows
+        bare["match/events"],
     )
     det = io.read_stage("detect/detections")
     pd.testing.assert_frame_equal(
         det.iloc[: len(bare["detect/detections"])], bare["detect/detections"]
     )
-    for n in ("fuse/sites", "fuse/cells"):
-        pd.testing.assert_frame_equal(io.read_stage(n), bare[n])
+    pd.testing.assert_frame_equal(io.read_stage("fuse/sites"), bare["fuse/sites"])
+    # #321: dark_small now includes the fishing fleet (P4's rule), so only its cell scores move; slowdowns don't
+    cells, bare_cells = io.read_stage("fuse/cells"), bare["fuse/cells"]
+    key = [
+        "cell_id",
+        "date",
+        "p_mid",
+    ]  # U is a rank over all types, so it shifts; slowdown p_mid must not
+
+    def slow(c):
+        return c.loc[c["event_type"] == "slowdown", key].reset_index(drop=True)
+
+    pd.testing.assert_frame_equal(slow(cells), slow(bare_cells))
 
 
 def test_slowdowns_cover_the_whole_ship_history(world):  # #273
