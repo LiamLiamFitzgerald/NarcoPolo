@@ -127,11 +127,11 @@ def lanes(
 
 
 def _bin_low(label: str) -> float:
-    """Lower bound of a GFW speed bin label such as '0-2', '2-4' or '8+'."""
-    m = re.match(r"\s*(\d+(?:\.\d+)?)", str(label))
+    """Lower bound of a GFW speed bin label: '0-2', '2-4', '8+', and the real '<2' (0) and '>25' (25)."""
+    m = re.match(r"\s*([<>]?)\s*(\d+(?:\.\d+)?)", str(label))
     if m is None:
         raise ValueError(f"unreadable speed bin {label!r}")
-    return float(m.group(1))
+    return 0.0 if m.group(1) == "<" else float(m.group(2))
 
 
 def anchorages(
