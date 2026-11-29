@@ -1,4 +1,5 @@
 import json
+import re
 import struct
 import zlib
 from datetime import UTC, date, datetime
@@ -14,12 +15,15 @@ from core.config import load
 from core.crs import to_utm
 from core.schemas import SCHEMAS, check_json
 from export import (
+    ACTIVITIES,
     _backdrop,
     _basemap,
     _closed_area_features,
     _daily,
+    _event_activity,
     _fisheries_candidates,
     _fisheries_sites,
+    _Grid,
     _legends,
     _mission_mix,
     _provenance,
@@ -725,3 +729,126 @@ def test_simulator_scenes_make_a_labelled_backdrop_up_to_T(world):
     lon0, lat0, lon1, lat1 = bd["bounds"]
     assert region["lon_min"] - 0.5 < lon0 < lon1 < region["lon_max"] + 0.5
     assert region["lat_min"] - 0.5 < lat0 < lat1 < region["lat_max"] + 0.5
+
+
+# --- #409: the 3D scene ---------------------------------------------------------------------------------
+_BANNED_SCENE = re.compile(r"smuggl|narcotic|\bdrugs?\b|detected|\billegal\b", re.IGNORECASE)
+_SCENE_KEYS = {
+    "grid",
+    "window",
+    "cells",
+    "land",
+    "sites",
+    "known",
+    "lanes",
+    "outliers",
+    "events",
+    "links",
+    "routes",
+}
+
+
+def _scene_text(scene: dict) -> str:
+    """The scene as text, with the one allowed hypothesis wording taken out, for the banned-word check."""
+    return json.dumps(scene).replace(ACTIVITIES[1], "")
+
+
+def test_scene3d_has_its_keys_allowed_labels_and_no_identities(world):
+    _, snap = world
+    sc = snap["cells"][
+        "scene3d"
+    ]  # inside `cells`: check_json allows exactly the seven top-level keys
+    assert (
+        set(sc) == _SCENE_KEYS and "passes" not in sc
+    )  # no stage file gives future passes: omitted
+    assert sc["window"] == {"from": "2026-11-07", "to": "2026-11-27", "days": 21}
+    g = sc["grid"]
+    assert all(0 <= c[0] < g["nx"] and 0 <= c[1] < g["ny"] and len(c) == 6 for c in sc["cells"])
+    assert sc["land"] and all(len(p) >= 4 for p in sc["land"])  # the simulator writes land
+    assert sc["events"] and all(0 <= e["t"] < 21 for e in sc["events"])
+    assert {e["activity"] for e in sc["events"]} <= set(ACTIVITIES)
+    assert {e["type"] for e in sc["events"]} <= {"small", "medium", "large", "slowdown"}
+    assert all(e["why"] for e in sc["events"])
+    assert not _BANNED_SCENE.search(_scene_text(sc))
+    scan_identities(sc)
+    assert "ship_key" not in json.dumps(sc) and "event_id" not in json.dumps(sc)
+    assert set(sc["routes"]) == {"ship", "aircraft"} and len(sc["routes"]["ship"]) == 3
+    assert {s["lens"] for s in sc["sites"]} <= {"dropoff", "fisheries"}
+
+
+def test_scene3d_cells_keep_unknown_values_empty_not_zero(world):
+    _, snap = world
+    cells = snap["cells"]["scene3d"]["cells"]
+    assert any(c[5] is None for c in cells) or all(c[5] is not None for c in cells)
+    assert all(c[3] is None or c[3] >= 0 for c in cells)
+    ids = io.read_stage("fuse/cells")
+    seen = set(ids.loc[pd.to_datetime(ids["date"]).dt.date >= date(2026, 11, 7), "cell_id"])
+    assert sum(c[5] is not None for c in cells) == len(
+        seen
+    )  # U only where fuse/cells scored the cell
+
+
+def test_scene3d_fishing_labels_recover_the_planted_closure(world):
+    # the simulator plants illegal fishing in a closure (#346): its dark medium boats must carry the
+    # fisheries hypothesis, and that label only ever comes with a flagged or closed-area cell
+    _, snap = world
+    if "fuse/fisheries" not in SCHEMAS or not io.stage_path("fuse/fisheries").exists():
+        pytest.skip("fuse/fisheries not written")
+    ev = snap["cells"]["scene3d"]["events"]
+    fish = [e for e in ev if e["activity"] == ACTIVITIES[1]]
+    assert fish and all(e["type"] == "medium" and not e["ais"] for e in fish)
+    assert all("closed" in e["why"] or "flagged" in e["why"] for e in fish)
+
+
+def _activity_world():
+    cells = gpd.GeoDataFrame(
+        {"cell_id": [f"2000_{i}_0" for i in range(4)], "level": 2000,
+         "lane": False, "anchorage": [False, False, True, False], "port_zone": False},
+        geometry=[Polygon([(i * 2000, 0), (i * 2000 + 2000, 0), (i * 2000 + 2000, 2000), (i * 2000, 2000)])
+                  for i in range(4)],
+    )  # fmt: skip
+    grid = _Grid(cells)
+    sites = pd.DataFrame({"site_id": ["s1"], "x_m": [1000.0], "y_m": [1000.0]})
+    links = pd.DataFrame(
+        {"site_id": ["s1"], "L": [0.6], "age_days": [5]}
+    )  # slowdown on T - 5 = 11-22
+    return cells, grid, sites, links
+
+
+def test_event_activity_recovers_each_label_from_hand_made_evidence():
+    _, grid, sites, links = _activity_world()
+    t, p6 = date(2026, 11, 27), {"link_radius_m": 4000, "link_days": 7}
+    known = {(2, 0): "anchorage"}
+    fish = {
+        ("2000_3_0", date(2026, 11, 23)): {
+            "flag": True,
+            "in_closed_area": True,
+            "y_fish": 3.0,
+            "count": 2.0,
+            "mu": 0.5,
+        }
+    }
+    ev = lambda kind, x, day, matched=False: {
+        "event_type": kind, "x_m": x, "y_m": 1000.0, "matched": matched, "duration_min": 40.0,
+        "time_utc": pd.Timestamp(f"{day} 10:00", tz=UTC),
+    }  # fmt: skip
+    act = lambda e: _event_activity(e, known, grid, sites, links, fish, t, p6)
+    # a small boat 2 km from the site, 2 days after the linked slowdown: drop-off pattern, with the numbers
+    a, why, sid = act(ev("dark_small", 3000.0, "2026-11-24"))
+    assert (
+        (a, sid) == (ACTIVITIES[0], "s1")
+        and "2.0 km" in why
+        and "2 day(s)" in why
+        and "0.60" in why
+    )
+    # the same boat 8 days after the slowdown is outside link_days: not linked, not known -> unexplained
+    assert act(ev("dark_small", 3000.0, "2026-11-30"))[0] == ACTIVITIES[3]
+    # the slowdown itself, on the linked day
+    assert act(ev("slowdown", 1500.0, "2026-11-22", True))[0] == ACTIVITIES[0]
+    # in the anchorage the link is named but the label is routine: ships stop there every day
+    a, why, _ = act(ev("dark_small", 4500.0, "2026-11-24"))
+    assert a == ACTIVITIES[2] and "anchorage" in why and "s1" in why
+    # a fishing-size boat with no AIS in the flagged closed cell-week; with AIS it is not
+    a, why, _ = act(ev("dark_medium", 7000.0, "2026-11-25"))
+    assert a == ACTIVITIES[1] and "closed" in why and "3.0×" in why
+    assert act(ev("dark_medium", 7000.0, "2026-11-25", True))[0] == ACTIVITIES[3]

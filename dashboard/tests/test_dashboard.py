@@ -157,7 +157,7 @@ def test_phrases_live_in_one_block_and_use_the_fixed_vocabulary():
 
 
 def test_every_screen_has_a_nav_link_and_a_question():
-    for name in ("this-week", "dropoff", "fisheries", "plan", "limits"):
+    for name in ("this-week", "dropoff", "fisheries", "plan", "scene3d", "limits"):
         assert f'<a href="#{name}" data-screen="{name}">' in HTML
         assert re.search(
             rf'<section class="screen" data-screen="{name}"[^>]*>\s*<h2 class="screen-title"[^>]*>[^<]+\?</h2>',
@@ -251,3 +251,39 @@ def test_fallback_server_records_an_outcome_in_the_stage_file(tmp_path, monkeypa
         assert json.load(urllib.request.urlopen(req))["stored"] == "stage"
         srv.shutdown()
     assert io.read_stage("patrol/outcomes")["outcome"].astype(str).tolist() == ["found_nothing"]
+
+
+# 3D view (#409): scene3d.js and the vendored three.js load from the dashboard folder only, and the scene file
+# keeps the page's rules: colours from tokens, no statistics, the fixed vocabulary.
+DASH = Path(__file__).parents[1]
+SCENE = (DASH / "scene3d.js").read_text()
+VENDOR = ["three.min.js", "OrbitControls.js", "CopyShader.js", "LuminosityHighPassShader.js",
+          "EffectComposer.js", "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js"]  # fmt: skip
+
+
+def test_scene_files_are_vendored_and_loaded_by_relative_path():
+    files = re.search(r"const SCENE_FILES = \[(.*?)\];", HTML, re.DOTALL)
+    assert files, "SCENE_FILES not found"
+    names = re.findall(r'"([^"]+)"', files.group(1))
+    assert names == [f"vendor/{v}" for v in VENDOR] + ["scene3d.js"]
+    assert (
+        all((DASH / n).is_file() for n in names)
+        and (DASH / "vendor" / "LICENSE-three.txt").is_file()
+    )
+    assert '"128"' in (DASH / "vendor" / "three.min.js").read_text()  # three.js r128
+
+
+def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
+    assert not HEX.findall(SCENE) and not re.search(r"\brgba?\(|\bhsla?\(", SCENE)
+    assert not re.search(r"Math\.(log|exp|sqrt|pow)\b|\.reduce\(", SCENE)
+    assert not re.search(r"https?://|fetch\(|XMLHttpRequest", SCENE)
+    assert not BANNED.search(SCENE)
+    tokens, _ = _token_block()
+    used = set(re.findall(r'"(--s3-[\w-]+)"', SCENE))
+    assert used and all(f"{t}:" in tokens for t in used)
+    assert (
+        "Possible: " in SCENE and "worth checking" in SCENE
+    )  # hypotheses are never shown as findings
+    assert (
+        "hasWebGL()" in HTML and "s3_no_webgl" in HTML
+    )  # without WebGL the rest of the page still works
