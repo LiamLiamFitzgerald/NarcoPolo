@@ -23,7 +23,7 @@ def _frames(rows):
     )  # fmt: skip
     exp = pd.DataFrame(
         [{"cell_id": c, "date": MON + pd.Timedelta(days=d), "event_type": t, "mu": mu,
-          "fold": 0} for c, d, t, _, mu in rows]
+          "phi": 1.0, "lo90": 0.0, "hi90": 3 * mu + 1, "fold": 0} for c, d, t, _, mu in rows]
     ).astype({"fold": "Int64"})  # fmt: skip
     return obs, exp
 
@@ -31,7 +31,7 @@ def _frames(rows):
 def test_explained_needs_a_normal_cluster_and_a_normal_week():
     rows = [
         ("ground", 0, "dark_small", 1, 0.5), ("ground", 0, "dark_medium", 1, 1.0),  # fishing ground, normal week
-        ("busy", 0, "dark_small", 1, 0.5), ("busy", 0, "dark_medium", 9, 1.0),  # fishing ground, unusual week
+        ("busy", 0, "dark_small", 1, 0.5), ("busy", 0, "dark_medium", 30, 1.0),  # fishing ground, flagged week
         ("open", 0, "dark_small", 1, 0.5), ("open", 0, "dark_medium", 0, 0.01),  # offshore, quiet: never explained
         ("nomap", 0, "dark_small", 1, 0.5), ("nomap", 0, "dark_medium", 0, 0.01),  # no inshore map, quiet
     ]  # fmt: skip

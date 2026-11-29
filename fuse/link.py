@@ -47,36 +47,35 @@ def _explained(observed, expected, layers) -> pd.MultiIndex | None:
     """#321 "explain away": (cell_id, date) dark_small cell-days explained by known normal clustering, so they give
     no drop-off evidence. A cell is a normal cluster if the inshore maps call it a fishing ground (inshore_frac >=
     inshore_max) or its normal fishing-size activity (mean dark_medium mu) is in the top top_frac of cells. A
-    cell-day is explained only if that week's fishing level there is known and not above normal (weekly
-    (C + 0.5) / (mu + 0.5) of dark_medium <= 1). Unknown never explains anything away: without dark_medium rows,
-    or with NaN inshore_frac, the evidence stays."""
+    cell-day there is explained unless the fisheries lens flags that cell-week as above normal (BH at fdr_q, the
+    lens's own test): a single sighting at a tiny expected rate is not "unusual" by itself. Unknown never explains
+    anything away: without dark_medium rows, or with NaN inshore_frac and no rate, the evidence stays."""
+    from fuse.fisheries import fisheries  # fuse.fisheries imports this module
+
     if expected is None or not len(observed):
         return None
     med = observed[(observed["event_type"] == "dark_medium") & (observed["level"] == FINE)]
-    med = med[med["exposure"] > 0]
     exp = expected[expected["event_type"] == "dark_medium"]
     if "fold" in exp.columns:
         exp = exp[exp["fold"] == 0]
-    if not len(med) or not len(exp):
+    if not len(med[med["exposure"] > 0]) or not len(exp):
         return None
-    m = med.assign(date=_days(med["date"])).merge(
-        exp.assign(date=_days(exp["date"]))[["cell_id", "date", "mu"]], on=["cell_id", "date"]
-    )
-    rate = m.groupby("cell_id")["mu"].mean()
+    rate = exp.groupby("cell_id")["mu"].mean()
     clusters = set(rate.index[rate.rank(pct=True) > 1 - PARAMS["top_frac"]])
     if layers is not None and "inshore_frac" in layers.columns:
         f = layers.set_index("cell_id")["inshore_frac"]
         clusters |= set(
             f.index[f >= PARAMS["inshore_max"]]
         )  # NaN is not >= : unknown maps add nothing
-    m["week"] = m["date"] - pd.to_timedelta(m["date"].dt.weekday, unit="D")
-    w = m.groupby(["cell_id", "week"])[["count", "mu"]].sum()
-    normal = w[(w["count"] + 0.5) / (w["mu"] + 0.5) <= 1].reset_index()
-    normal = normal[normal["cell_id"].isin(clusters)]
+    unusual = fisheries(observed, expected)[["cell_id", "week"]].assign(
+        week=lambda d: pd.to_datetime(d["week"])
+    )
     small = _small_rows(observed[observed["level"] == FINE])[["cell_id", "date"]].drop_duplicates()
+    small = small[small["cell_id"].isin(clusters)]
     small["week"] = small["date"] - pd.to_timedelta(small["date"].dt.weekday, unit="D")
-    hit = small.merge(normal[["cell_id", "week"]], on=["cell_id", "week"])
-    return pd.MultiIndex.from_frame(hit[["cell_id", "date"]])
+    keep = small.merge(unusual, on=["cell_id", "week"], how="left", indicator=True)
+    keep = keep[keep["_merge"] == "left_only"]
+    return pd.MultiIndex.from_frame(keep[["cell_id", "date"]])
 
 
 def _u_small(cells: pd.DataFrame, observed: pd.DataFrame, explained=None) -> pd.Series:
