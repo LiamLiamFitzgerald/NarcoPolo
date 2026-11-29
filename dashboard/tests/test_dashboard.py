@@ -156,13 +156,16 @@ def test_phrases_live_in_one_block_and_use_the_fixed_vocabulary():
     assert not hits, f"banned wording: {hits}"
 
 
-def test_every_screen_has_a_nav_link_and_a_question():
-    for name in ("this-week", "dropoff", "fisheries", "plan", "scene3d", "limits"):
+def test_every_screen_has_a_nav_link_and_a_title():
+    # plain product titles since #415 (Liam, 29 Nov); the question each screen answers is in the About page
+    for name in ("this-week", "dropoff", "fisheries", "plan", "fplan", "freports", "scene3d", "limits"):
         assert f'<a href="#{name}" data-screen="{name}">' in HTML
         assert re.search(
-            rf'<section class="screen" data-screen="{name}"[^>]*>\s*<h2 class="screen-title"[^>]*>[^<]+\?</h2>',
+            rf'<section class="screen" data-screen="{name}"[^>]*>\s*<h2 class="screen-title"[^>]*>[^<]+</h2>',
             HTML,
         ), name
+    for name in ("ops", "fish"):  # the two services' map overviews
+        assert f'<a href="#{name}" data-screen="{name}">' in HTML and f'data-screen="{name}"' in HTML
 
 
 # "We checked" outcomes (#317): the draft file until contract #329, then the patrol/outcomes stage file (#339)

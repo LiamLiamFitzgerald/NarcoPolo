@@ -536,26 +536,31 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 <a class="skip" href="#main">Skip to the briefing</a>
 <div class="shell">
 <nav id="nav" class="side" aria-label="Screens">
-  <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>NarcoPolo</h1>
-  <div class="nav-h">Weekly workflow</div>
-  <a href="#ops" data-screen="ops"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span class="step">1</span><span>Overview</span></a>
-  <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span class="step">2</span><span>Drop-off watch</span></a>
-  <a href="#fisheries" data-screen="fisheries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-5 11-3l4-3v12l-4-3c-4 2-8 1-11-3zM8 11.5h.01"/></svg><span class="step">3</span><span>Fisheries watch</span></a>
-  <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span class="step">4</span><span>Patrol plan</span></a>
-  <div class="nav-h">Explore</div>
-  <a href="#scene3d" data-screen="scene3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zm0 2.3L5.5 7.9 12 11.5l6.5-3.6zM5 9.6v6.2l6 3.4v-6.3zm14 0l-6 3.3v6.3l6-3.4z"/></svg><span>3D view</span></a>
-  <div class="nav-h">About</div>
-  <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Weekly briefing</span></a>
-  <a href="#limits" data-screen="limits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>What we couldn't see</span></a>
-  <div class="nav-h demo-h">Demo, not operational</div>
-  <a href="#europe" data-screen="europe" class="demo-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.3-3.9A8 8 0 0 1 18.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.3 3.9A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.3-3.9C8.8 5.3 8.4 6.6 8.1 8zM12 20c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.9c.6-1.2 1-2.5 1.3-3.9h3a8 8 0 0 1-4.3 3.9zm1.7-5.9a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/></svg><span>Europe overview</span><span class="demo-pill">Demo</span></a>
-  <div class="side-foot">Places, not people</div>
+  <div class="prod-switch" role="group" aria-label="Service">
+    <button type="button" class="prod" data-product="sec"><span class="prod-logo">CS</span><span><b>Coastal Security</b><small>Government</small></span></button>
+    <button type="button" class="prod" data-product="fish"><span class="prod-logo">FW</span><span><b>Fisheries Watch</b><small>Free for crews</small></span></button>
+  </div>
+  <div class="nav-group" data-for="sec">
+  <a href="#ops" data-screen="ops"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Overview</span></a>
+  <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Places</span></a>
+  <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
+  <a href="#scene3d" data-screen="scene3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zm0 2.3L5.5 7.9 12 11.5l6.5-3.6zM5 9.6v6.2l6 3.4v-6.3zm14 0l-6 3.3v6.3l6-3.4z"/></svg><span>3D map</span></a>
+  <a href="#europe" data-screen="europe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.3-3.9A8 8 0 0 1 18.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.3 3.9A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.3-3.9C8.8 5.3 8.4 6.6 8.1 8zM12 20c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.9c.6-1.2 1-2.5 1.3-3.9h3a8 8 0 0 1-4.3 3.9zm1.7-5.9a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/></svg><span>Europe</span><span class="soon">Preview</span></a>
+  <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Briefing</span></a>
+  </div>
+  <div class="nav-group" data-for="fish">
+  <a href="#fish" data-screen="fish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Overview</span></a>
+  <a href="#fisheries" data-screen="fisheries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-5 11-3l4-3v12l-4-3c-4 2-8 1-11-3zM8 11.5h.01"/></svg><span>Areas</span></a>
+  <a href="#fplan" data-screen="fplan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
+  <a href="#freports" data-screen="freports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>Reports</span></a>
+  </div>
+  <div class="side-foot"><a href="#limits" data-screen="limits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>About the data</span></a></div>
 </nav>
 <div class="main-col">
 <header class="appbar" id="appbar">
   <span id="banner" data-label="none" role="status">Loading snapshot…</span>
   <span class="spacer"></span>
-  <div id="lens" class="seg compact" role="radiogroup" aria-label="Lens"></div>
+  <div id="lens" class="seg compact" role="radiogroup" aria-label="Lens" hidden></div>
   <button id="print" class="icon-btn state" type="button" aria-label="Print or save the briefing as PDF" disabled></button>
   <button id="about" class="icon-btn state" type="button" aria-label="About this snapshot" disabled></button>
   <div id="theme" class="seg compact" role="radiogroup" aria-label="Theme"></div>
@@ -563,11 +568,22 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 <div id="alert" class="alert" role="alert" hidden></div>
 <div class="print-head" aria-hidden="true"><strong>NarcoPolo weekly briefing</strong> <span id="printMeta"></span></div>
 <main id="main" class="page">
-  <section class="screen ops-screen" data-screen="ops" aria-label="Overview" hidden>
+  <section class="screen ops-screen" data-screen="ops" aria-label="Coastal Security overview" hidden>
     <div id="opsBox" class="ops"><div class="skeleton"></div></div>
   </section>
+  <section class="screen ops-screen" data-screen="fish" aria-label="Fisheries Watch overview" hidden>
+    <div id="fishBox" class="ops"><div class="skeleton"></div></div>
+  </section>
+  <section class="screen" data-screen="fplan" aria-labelledby="h-fplan" hidden>
+    <h2 class="screen-title" id="h-fplan">Patrol plan</h2>
+    <div class="layout single"><section class="card"><div id="fplanner"><div class="skeleton"></div></div></section></div>
+  </section>
+  <section class="screen" data-screen="freports" aria-labelledby="h-freports" hidden>
+    <h2 class="screen-title" id="h-freports">Reports</h2>
+    <div class="layout single"><section class="card"><div id="freportsBox"></div></section></div>
+  </section>
   <section class="screen" data-screen="this-week" aria-labelledby="h-week">
-    <h2 class="screen-title" id="h-week">Where should the ship and aircraft go this week?</h2>
+    <h2 class="screen-title" id="h-week">Weekly briefing</h2>
     <div id="figures" class="figures" aria-label="Headline figures"><div class="figure skeleton"></div><div class="figure skeleton"></div><div class="figure skeleton"></div></div>
     <div class="layout">
       <section class="card map-card rise" style="--i: 0" aria-label="Map">
@@ -598,7 +614,7 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
     <p class="print-only" id="printLimits"></p>
   </section>
   <section class="screen" data-screen="dropoff" aria-labelledby="h-drop" hidden>
-    <h2 class="screen-title" id="h-drop">Which sites and piers fit a drop-off?</h2>
+    <h2 class="screen-title" id="h-drop">Places</h2>
     <div class="layout">
       <section class="card"><h2>Sites worth checking</h2><ol id="sites" class="list"><li class="skeleton"></li><li class="skeleton"></li></ol>
         <button id="more" class="tonal-btn state" type="button" hidden></button></section>
@@ -606,24 +622,24 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
     </div>
   </section>
   <section class="screen" data-screen="fisheries" aria-labelledby="h-fish" hidden>
-    <h2 class="screen-title" id="h-fish">Where is dark fishing above normal?</h2>
+    <h2 class="screen-title" id="h-fish">Areas</h2>
     <div class="layout single"><section class="card" id="fisheries"></section></div>
   </section>
   <section class="screen" data-screen="plan" aria-labelledby="h-plan" hidden>
-    <h2 class="screen-title" id="h-plan">Which route this week, and in what order?</h2><p class="muted" style="margin:6px 0 14px;font-size:14px">Starts from the planner's suggestion. Change the stops, order, departure and base; times update as you go. Kept in this browser only.</p>
+    <h2 class="screen-title" id="h-plan">Patrol plan</h2>
     <div class="layout single"><section class="card"><div id="planner"><div class="skeleton"></div></div></section>
     <section class="card"><details><summary class="state"><h2 style="display:inline">The planner's suggestion, and why each stop</h2></summary><div id="plan"><div class="skeleton"></div></div></details></section></div>
   </section>
   <section class="screen" data-screen="scene3d" aria-labelledby="h-3d" hidden>
-    <h2 class="screen-title" id="h-3d">What does the sea look like, from Europe down to one harbour?</h2><p class="muted" style="margin:6px 0 14px;font-size:14px">Real Global Fishing Watch data (CC BY-NC). Europe for context, Ireland in detail: zoom in to see each place, harbour and radar vessel.</p>
+    <h2 class="screen-title" id="h-3d">3D map</h2>
     <div id="scene3dBox" class="card scene3d" role="region" aria-label="3D view of the coast: forecast columns, unusual cells, sites, vessel events with their labels, and patrol routes"><div class="skeleton"></div></div>
   </section>
   <section class="screen" data-screen="europe" aria-labelledby="h-eu" hidden>
-    <h2 class="screen-title" id="h-eu">Europe: where radar sees vessels that AIS doesn't</h2><p class="muted" style="margin:6px 0 14px;font-size:14px">Real Global Fishing Watch data, two years, Portugal to the Baltic, in 0.25° cells (Powered by Global Fishing Watch, CC BY-NC). An overview: the weekly analysis runs on Ireland.</p>
+    <h2 class="screen-title" id="h-eu">Europe</h2>
     <div id="euBox" class="card eu"><div class="skeleton"></div></div>
   </section>
   <section class="screen" data-screen="limits" aria-labelledby="h-limits" hidden>
-    <h2 class="screen-title" id="h-limits">How much should we trust this week?</h2>
+    <h2 class="screen-title" id="h-limits">About the data</h2>
     <div class="layout">
       <div class="col-main">
         <section class="card" aria-labelledby="h-lim"><h2 id="h-lim">What this system cannot see</h2><ul id="limitsList" class="limits"></ul></section>
@@ -702,6 +718,8 @@ const PHRASES = {
     "The system runs about five days behind real time, because the ship and weather feeds arrive late.",
     "Site significance flags are switched off until the new test lands (issue 269): a site is top of the shortlist, never a certainty.",
     "Places, not people: no vessel or person is named anywhere, and a person makes every tasking decision.",
+    "Fisheries Watch: radar vessels with no AIS are counted as dark fishing until a fishing classifier exists (issue 321); closed areas are not in the shared data yet.",
+    "Data: Global Fishing Watch vessel presence and Sentinel-1 radar detections (CC BY-NC); coastline from geoBoundaries and Natural Earth.",
   ],
   limits_stand_in: "On simulated data the base port and start time are stand-ins until they are set in config.yaml.",
   print_meta: "{label} data · as of {T} · week {week} · lens: {lens}",
@@ -752,7 +770,7 @@ view.lens = initialLens();
 const inLens = s => view.lens === "both" || (s.lens ?? "dropoff") === view.lens;
 
 // Screens (#318): one question each, one link each.
-const SCREENS = ["ops", "this-week", "dropoff", "fisheries", "plan", "scene3d", "europe", "limits"];
+const SCREENS = ["ops", "fish", "fplan", "freports", "this-week", "dropoff", "fisheries", "plan", "scene3d", "europe", "limits"];
 function route() {
   const want = location.hash.slice(1).split("&")[0], name = SCREENS.includes(want) ? want : "ops";
   for (const sec of document.querySelectorAll(".screen")) sec.hidden = sec.dataset.screen !== name;
@@ -760,21 +778,33 @@ function route() {
   if (name === "this-week" && ext) drawScale();
   if (name === "scene3d") openScene3d();
   if (name === "europe") openEurope();
+  const prod = PRODUCT_OF[name] ?? document.body.dataset.product ?? "sec";
+  document.body.dataset.product = prod;
+  document.querySelectorAll(".prod").forEach(b => b.setAttribute("aria-pressed", b.dataset.product === prod));
+  const lensFor = prod === "fish" ? "fisheries" : "dropoff";
+  if (snap && view.lens !== lensFor) setLens(lensFor);
   if (name === "ops" && snap) openOps();
-  if (name === "plan" && snap && window.NPPLAN) window.NPPLAN.open(document.getElementById("planner"), snap);
+  if (name === "fish" && snap) openOps("fish");
+  if (name === "fplan" && snap && window.NPPLAN) window.NPPLAN.open(document.getElementById("fplanner"), snap, "fish");
+  if (name === "freports" && window.NPREP) window.NPREP.screen(document.getElementById("freportsBox"));
+  if (name === "plan" && snap && window.NPPLAN) window.NPPLAN.open(document.getElementById("planner"), snap, "sec");
   nextStep(name);
 }
-// Overview: the map-first home screen (ops.js). Built once per snapshot; refreshed when the plan changes elsewhere.
-let ops = null;
-function openOps() {
-  const box = document.getElementById("opsBox");
+// Two services in one app: Coastal Security (government) and Fisheries Watch (free for crews). Fisheries reports feed
+// Coastal Security. Each overview (ops.js) is built once per snapshot and refreshed when its plan or reports change.
+const PRODUCT_OF = { ops: "sec", dropoff: "sec", plan: "sec", scene3d: "sec", europe: "sec", "this-week": "sec", fish: "fish", fisheries: "fish", fplan: "fish", freports: "fish" };
+const opsViews = {};
+function openOps(product = "sec") {
+  const box = document.getElementById(product === "fish" ? "fishBox" : "opsBox");
   if (!window.NPOPS) { box.replaceChildren(empty("The overview could not load.", "warning")); return; }
-  if (ops && ops.snap === snap) { ops.view.refresh(); return; }
-  ops = { snap, view: window.NPOPS.start(box, snap, {
-    go, planRoute: () => window.NPPLAN?.route(snap), planHas: s => window.NPPLAN?.has(snap, s), planToggle: s => window.NPPLAN?.toggle(snap, s),
-    open: s => { if (s.lens === "fisheries") go("fisheries"); else { selectSite(s.id, { fromMap: true }); go("dropoff"); } },
-  }) };
+  const v = opsViews[product];
+  if (v && v.snap === snap && !v.stale) { v.view.refresh(); return; }
+  opsViews[product] = { snap, view: window.NPOPS.start(box, snap, {
+    go, planRoute: () => window.NPPLAN?.route(snap, product), planHas: s => window.NPPLAN?.has(snap, s, product), planToggle: s => window.NPPLAN?.toggle(snap, s, product),
+    open: s => { selectSite(s.id, { fromMap: true }); go("dropoff"); },
+  }, { product }) };
 }
+addEventListener("storage", () => { for (const v of Object.values(opsViews)) v.stale = true; });
 // The weekly workflow (#312): brief, check the sites, plan, then report back on the site cards.
 const NEXT = {
   ops: ["2", "Check the sites in Drop-off watch", "dropoff"],
@@ -785,6 +815,7 @@ const NEXT = {
 };
 const STEPS = [["ops", "Overview", "--step1"], ["dropoff", "Drop-off watch", "--step2"], ["fisheries", "Fisheries watch", "--step3"], ["plan", "Patrol plan", "--step4"]];
 function nextStep(name) {
+  document.querySelectorAll(".next-step, .stepper").forEach(e => e.remove()); return; // the services' menus carry the flow now
   document.querySelectorAll(".next-step, .stepper").forEach(e => e.remove());
   const n = NEXT[name]; if (!n) return;
   const sec = document.querySelector(`.screen[data-screen="${name}"]`);
@@ -868,7 +899,7 @@ const ICONS = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
 // Overview, planner and their styles (#415): loaded by relative path, nothing from the internet.
-const EXTRA_FILES = ["ops.css", "planner.js", "ops.js"];
+const EXTRA_FILES = ["ops.css", "reports.js", "planner.js", "ops.js"];
 async function loadExtras() {
   for (const f of EXTRA_FILES) {
     await new Promise(ok => {
@@ -1378,7 +1409,7 @@ function drawRoute() {
 
 function drawFisheries() {
   const box = document.getElementById("fisheries"), sites = snap.sites.filter(s => s.lens === "fisheries").sort(siteOrder);
-  if (sites.length) { box.replaceChildren(h("h2", {}, t("lens_fisheries") + (snap.meta.fisheries_simulated ? " · demo layer" : "")), ...(snap.meta.fisheries_simulated ? [h("p", { className: "muted" }, "Demo layer: real radar vessels with no AIS, treated as dark fishing because there is no fishing classifier yet (issue 321). Closed areas are not in the shared data yet.")] : []), h("div", { className: "top3" }, ...sites.slice(0, snap.meta.top_sites).map(siteCard))); return; }
+  if (sites.length) { box.replaceChildren(h("div", { className: "top3" }, ...sites.slice(0, snap.meta.top_sites).map(siteCard))); return; }
   const e = empty(t("fisheries_na_body"), "info");
   box.replaceChildren(h("h2", {}, t("fisheries_na_title")), e, h("p", { className: "muted" }, t("fisheries_will_show")));
 }
@@ -1806,7 +1837,7 @@ function drawFooter() {
 function drawBanner() {
   const b = document.getElementById("banner");
   b.dataset.label = snap.meta.data_label;
-  b.replaceChildren(`Data: ${snap.meta.data_label}`, h("span", { className: "sub" }, `as of ${snap.meta.T} · week ${view.week}`));
+  b.replaceChildren(`Updated ${snap.meta.T}`, h("span", { className: "sub" }, snap.meta.data_label === "real" ? "" : ` · ${snap.meta.data_label} data`));
 }
 
 // A radio group with roving focus: arrow keys move, Enter or a click selects (WAI-ARIA radio pattern).
@@ -1956,8 +1987,10 @@ function showError() {
   await loadOutcomes();
   setExtent(); enableControls(); drawBasemap(); drawBanner(); drawFigures(); drawHeatmap(view.map, view.week);
   drawOverlays(true); drawSiteList(); drawTop3(); drawRoute(); drawPlan(); drawPiers(); drawFisheries(); drawValidation(); drawTrends(); drawLimits(); drawFooter();
+  document.querySelectorAll(".prod").forEach(b => b.onclick = () => go(b.dataset.product === "fish" ? "fish" : "ops"));
   route();
 })();
 </script>
+<div id="printSheet" aria-hidden="true"></div>
 </body>
 </html>

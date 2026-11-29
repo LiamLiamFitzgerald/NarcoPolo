@@ -16,8 +16,9 @@ const HEAT = {
   none: { label: "No shading" },
 };
 
-function start(host, snap, api) {
-  const sites = snap.sites.filter(s => s.lon != null);
+function start(host, snap, api, cfg = {}) {
+  const product = cfg.product ?? "sec", LENS = product === "fish" ? "fisheries" : "dropoff", FISH = product === "fish";
+  const sites = snap.sites.filter(s => s.lon != null && (s.lens ?? "dropoff") === LENS);
   const piers = (snap.piers ?? []).filter(p => p.lon != null);
   // a readable place name for every site: "12 km E of Drogheda"
   for (const s of sites) {
@@ -32,7 +33,7 @@ function start(host, snap, api) {
   const geom = snap.cells.geometry, legends = snap.cells.legends ?? {};
   const land = (snap.basemap?.features ?? []).filter(f => f.properties?.kind === "land").flatMap(f => (f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates]).map(p => p[0]));
   const passes = snap.cells?.scene3d?.passes ?? [];
-  let lens = "all", heat = "normal", show = { radar: true, sites: true, route: true, harbours: true }, selected = null, hoverKey = null, query = "";
+  let lens = "all", heat = "normal", show = { radar: true, sites: true, route: true, harbours: true, reports: true }, selected = null, hoverKey = null, query = "";
 
   // ---------- layout ----------
   const dark7 = radar.filter(p => !p[3] && p[2] <= 7).length, darkPrev = radar.filter(p => !p[3] && p[2] > 7).length / 3;
@@ -48,20 +49,24 @@ function start(host, snap, api) {
   const fishY = sites.filter(s => s.lens === "fisheries").map(s => +s.y_fish).sort((a, b) => b - a), mxF = Math.max(1, ...fishY);
   const fishBars = `<svg class="kpi-chart" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true">${fishY.map((y, i) => `<rect x="${i * 20}" y="${26 - 24 * y / mxF}" width="16" height="${24 * y / mxF}" class="t"/>`).join("")}<line x1="0" x2="120" y1="${26 - 24 / mxF}" y2="${26 - 24 / mxF}" class="norm"/></svg>`;
   const passStrip = passes.length ? `<div class="kpi-pass">${passes.map(p => `<span title="${esc(p.date)}"><i style="left:${(p.hours[0] ?? 0) / 24 * 100}%" class="${p.hours.length ? "" : "none"}"></i><em>${esc(p.dow[0])}</em></span>`).join("")}</div>` : "";
+  const reps = window.NPREP?.all().filter(r => r.product === "fish") ?? [];
+  const repWeek = reps.filter(r => Date.now() - Date.parse(r.at) < 7 * 864e5).length;
   host.innerHTML = `
   <div class="ops-kpis">
-    <button class="kpi s2" data-go="dropoff"><span>Places worth checking</span><b>${nDrop}</b>${areaBars}</button>
-    <button class="kpi s3" data-go="fisheries"><span>Dark fishing areas${snap.meta.fisheries_simulated ? " · demo" : ""}</span><b>${nFish}</b>${fishBars}<em>bars: times normal · line: normal</em></button>
-    <div class="kpi s1"><span>Radar vessels with no AIS · 30 days</span><b>${dark7} <small>last 7 days ${darkPrev ? `${dark7 >= darkPrev ? "▲" : "▼"}${Math.round(Math.abs(dark7 - darkPrev) / darkPrev * 100)}%` : ""}</small></b>${dayBars}</div>
-    <div class="kpi s1"><span>Next Sentinel-1 radar pass</span><b>${nextPass ? `${esc(nextPass.dow)} ${pad(nextPass.hours[0])}:00` : "–"}</b>${passStrip}</div>
-    <button class="kpi s4" data-go="plan"><span>Patrol plan · ship</span><b class="kpi-plan">–</b><div class="kpi-budget"><i></i></div><em class="kpi-plan-sub">open the planner</em></button>
+    ${FISH ? `<button class="kpi" data-go="fisheries"><span>Areas above normal</span><b>${nFish}</b>${fishBars}<em>dark fishing activity against normal</em></button>`
+      : `<button class="kpi" data-go="dropoff"><span>Places worth checking</span><b>${nDrop}</b>${areaBars}</button>`}
+    ${FISH ? `<button class="kpi" data-go="freports"><span>Your reports</span><b>${reps.length}</b><em>${repWeek} this week · shared with Coastal Security</em></button>`
+      : `<div class="kpi"><span>Reports from Fisheries</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>`}
+    <div class="kpi"><span>Radar vessels with no AIS · 30 days</span><b>${dark7} <small>last 7 days ${darkPrev ? `${dark7 >= darkPrev ? "▲" : "▼"}${Math.round(Math.abs(dark7 - darkPrev) / darkPrev * 100)}%` : ""}</small></b>${dayBars}</div>
+    <div class="kpi"><span>Next radar pass</span><b>${nextPass ? `${esc(nextPass.dow)} ${pad(nextPass.hours[0])}:00` : "–"}</b>${passStrip}</div>
+    <button class="kpi" data-go="${FISH ? "fplan" : "plan"}"><span>Patrol plan · ship</span><b class="kpi-plan">–</b><div class="kpi-budget"><i></i></div><em class="kpi-plan-sub">open the planner</em></button>
   </div>
   <div class="ops-main">
     <aside class="ops-list" aria-label="Watchlist">
       <div class="ops-list-head">
-        <div class="ops-title">Watchlist <span class="ops-count"></span></div>
+        <div class="ops-title">${FISH ? "Areas" : "Places"} <span class="ops-count"></span></div>
         <input type="search" class="ops-search" placeholder="Search a place or harbour" aria-label="Search the watchlist">
-        <div class="ops-filters" role="group" aria-label="Lens">${[["all", "All"], ["dropoff", "Drop-off"], ["fisheries", "Fisheries"]].map(([k, l]) => `<button type="button" class="chip" data-lens="${k}" aria-pressed="${k === lens}">${l}</button>`).join("")}</div>
+
       </div>
       <div class="ops-groups"></div>
     </aside>
@@ -71,7 +76,7 @@ function start(host, snap, api) {
       <div class="ops-layers"><button type="button" class="ops-layers-btn" aria-expanded="false">Layers</button>
         <div class="ops-layers-panel" hidden>
           <div class="ops-lh">Shading</div>${Object.entries(HEAT).map(([k, v]) => `<label><input type="radio" name="heat" value="${k}"${k === heat ? " checked" : ""}> ${v.label}</label>`).join("")}
-          <div class="ops-lh">On the map</div>${[["sites", "Places worth checking"], ["radar", "Radar vessels (30 days)"], ["route", "Ship patrol route"], ["harbours", "Harbours"]].map(([k, l]) => `<label><input type="checkbox" data-show="${k}" checked> ${l}</label>`).join("")}
+          <div class="ops-lh">On the map</div>${[["sites", FISH ? "Areas above normal" : "Places worth checking"], ["radar", "Radar vessels (30 days)"], ["route", "Ship patrol route"], ["harbours", "Harbours"]].map(([k, l]) => `<label><input type="checkbox" data-show="${k}" checked> ${l}</label>`).join("")}${FISH ? "" : '<label><input type="checkbox" data-show="reports" checked> Fisheries reports</label>'}
         </div></div>
       <div class="ops-legend"></div>
       <div class="ops-scale"><i></i><span></span></div>
@@ -167,6 +172,12 @@ function start(host, snap, api) {
       g.setLineDash([7, 5]); g.lineWidth = 2.2; g.strokeStyle = "#6d28d9"; g.beginPath(); P.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.setLineDash([]);
       const [bx, by] = P[0]; g.fillStyle = "#6d28d9"; g.fillRect(bx - 6, by - 6, 12, 12);
     }
+    // reports filed by Fisheries crews (Coastal Security only)
+    if (!FISH && show.reports) for (const r of reps) {
+      const [x, y] = toS(r.lon, r.lat); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillStyle = r.result === "found" ? tok("--md-error") || "#ba1a1a" : tok("--s3-act-fishing") || "#0f8a8a"; g.fillRect(-5, -5, 10, 10); g.restore();
+      hits.push({ kind: "rep", x, y, r: 8, rep: r });
+    }
     // sites, clustered when they overlap
     if (show.sites) {
       const vis = visibleSites(), placed = [], boxes = [];
@@ -206,7 +217,7 @@ function start(host, snap, api) {
   function legend() {
     const H0 = HEAT[heat], br = legends[H0.key]?.breaks;
     $(".ops-legend").innerHTML = (H0.key && br ? `<div class="ops-lh">${H0.label}</div><div class="ops-ramp">${H0.ramp.slice(0, br.length).filter(Boolean).map(c => `<i style="background:${c}"></i>`).join("")}</div><div class="ops-ramp-l"><span>low</span><span>high</span></div>` : "")
-      + `<div class="ops-key"><span><i class="dot o"></i>Drop-off watch</span><span><i class="dot t"></i>Fisheries watch</span><span><i class="dot r"></i>Radar, no AIS</span><span><i class="dot g"></i>Radar, AIS</span><span><i class="sq"></i>Harbour</span><span><i class="ln"></i>Ship route</span></div>`;
+      + `<div class="ops-key">${FISH ? '<span><i class="dot t"></i>Area above normal</span>' : '<span><i class="dot o"></i>Place worth checking</span><span><i class="dia"></i>Fisheries report</span>'}<span><i class="dot r"></i>Radar, no AIS</span><span><i class="dot g"></i>Radar, AIS</span><span><i class="sq"></i>Harbour</span><span><i class="ln"></i>Patrol route</span></div>`;
   }
 
   // ---------- watchlist ----------
@@ -221,7 +232,7 @@ function start(host, snap, api) {
         return `<button type="button" class="ops-item${selected === s ? " sel" : ""}" data-id="${esc(s.lens ?? "dropoff")}:${esc(s.id)}">
           <span class="ops-rank ${fish ? "t" : "o"}">${s._rank}</span>
           <span class="ops-it"><b>${esc(s._name)}</b>${vsBar(s)}</span>
-          <span class="ops-tags">${fish ? '<i class="pill t">Fish</i>' : '<i class="pill o">Drop</i>'}${s.simulated ? '<i class="pill d">demo</i>' : ""}${inPlan ? '<i class="pill p">in plan</i>' : ""}</span></button>`; }).join("")}</section>`).join("") || `<p class="muted" style="padding:12px">Nothing matches.</p>`;
+          <span class="ops-tags">${inPlan ? '<i class="pill p">in plan</i>' : ""}${window.NPREP?.forSite(s).length ? '<i class="pill d">reported</i>' : ""}</span></button>`; }).join("")}</section>`).join("") || `<p class="muted" style="padding:12px">Nothing matches.</p>`;
     host.querySelectorAll(".ops-item").forEach(b => {
       const s = sites.find(q => `${q.lens ?? "dropoff"}:${q.id}` === b.dataset.id);
       b.onclick = () => select(s, true); b.onmouseenter = () => { hoverKey = s; ask(); }; b.onmouseleave = () => { hoverKey = null; ask(); };
@@ -249,7 +260,7 @@ function start(host, snap, api) {
       .map(([kk, l]) => `<li class="${s.checks[kk] === true ? "y" : s.checks[kk] === false ? "n" : "na"}">${l}<em>${s.checks[kk] === true ? "yes" : s.checks[kk] === false ? "no" : "not available yet"}</em></li>`).join("") : "";
     drawer.hidden = false;
     drawer.innerHTML = `
-      <div class="ops-dh"><span class="ops-rank ${fish ? "t" : "o"}">${s._rank}</span><div><div class="ops-kicker">${fish ? "Fisheries watch" : "Drop-off watch"}${s.simulated ? " · demo layer" : ""}</div><h3>${esc(s._name)}</h3><div class="muted">${s.lat.toFixed(3)}° N ${Math.abs(s.lon).toFixed(3)}° ${s.lon < 0 ? "W" : "E"} · ${esc(s.id)}</div></div>
+      <div class="ops-dh"><span class="ops-rank ${fish ? "t" : "o"}">${s._rank}</span><div><div class="ops-kicker">${fish ? "Dark fishing above normal" : "Consistent with a drop-off"}</div><h3>${esc(s._name)}</h3><div class="muted">${s.lat.toFixed(3)}° N ${Math.abs(s.lon).toFixed(3)}° ${s.lon < 0 ? "W" : "E"} · ${esc(s.id)}</div></div>
         <button type="button" class="ops-x" aria-label="Close">×</button></div>
       <div class="ops-big">${(() => { const obs = fish ? +s.y_fish : +((s.reasons?.[0] ?? "").match(/^(\d+)/)?.[1] ?? 0), norm = fish ? 1 : +((s.reasons?.[0] ?? "").match(/against ([\d.]+)/)?.[1] ?? 0), mx = Math.max(obs, norm, fish ? +s.y_fish_hi : 0, 1e-9);
         return `<div class="bars"><div><span>${fish ? "This week" : "Seen"}</span><i class="${fish ? "t" : "o"}" style="width:${100 * obs / mx}%"></i><b>${fish ? obs.toFixed(1) + "×" : obs}</b></div><div><span>Normal</span><i class="n" style="width:${100 * norm / mx}%"></i><b>${fish ? "1×" : norm}</b></div></div><div class="ops-big-l">${fish ? `Dark fishing boats against normal · likely range ${Number(s.y_fish_lo).toFixed(1)}–${Number(s.y_fish_hi).toFixed(1)}×` : "Boats with no AIS after ship slowdowns, against the normal number"}</div>`; })()}</div>
@@ -258,16 +269,21 @@ function start(host, snap, api) {
       ${spark ? `<h4>When the pattern happened</h4>${spark}` : ""}
       ${pierRows ? `<h4>Nearest harbours, by small boat</h4><ul class="ops-piers">${pierRows}</ul>` : ""}
       ${(s.reasons ?? []).slice(1).length ? `<details><summary>More detail</summary><ul class="ops-more">${s.reasons.slice(1).map(r => `<li>${esc(r)}</li>`).join("")}</ul></details>` : ""}
+      ${!FISH ? (() => { const nr = window.NPREP?.near(s, 25) ?? []; return nr.length ? `<h4>Fisheries reports within 25 km</h4><ul class="ops-piers">${nr.slice(-4).reverse().map(r => `<li><span>${esc(window.NPREP.RESULT[r.result])} · ${r.at.slice(0, 10)}</span><b>${esc(r.note.slice(0, 40))}</b></li>`).join("")}</ul>` : ""; })() : ""}
       <div class="ops-actions">
         <button type="button" class="filled-btn ops-plan">${inPlan ? "✓ In the patrol plan" : "+ Add to patrol plan"}</button>
         <button type="button" class="tonal-btn ops-zoomhere">Zoom here</button>
-        <button type="button" class="tonal-btn ops-open">${fish ? "Open in Fisheries watch" : "Report a check"}</button>
+        <button type="button" class="tonal-btn ops-open">${FISH ? "Report this stop" : "Record a check"}</button>
       </div>
-      <p class="muted ops-note">Worth checking, not proof. A person makes every tasking decision.</p>`;
+      <div class="ops-report"></div>`;
     drawer.querySelector(".ops-x").onclick = () => select(null);
     drawer.querySelector(".ops-plan").onclick = () => { api.planToggle?.(s); select(s, false); kpiPlan(); };
     drawer.querySelector(".ops-zoomhere").onclick = () => { const v = fit(s.lon - 0.05, s.lat - 0.03, s.lon + 0.05, s.lat + 0.03, 60); v.s = Math.min(v.s, 2500); flyTo(v); };
-    drawer.querySelector(".ops-open").onclick = () => api.open?.(s);
+    drawer.querySelector(".ops-open").onclick = () => {
+      const slot = drawer.querySelector(".ops-report");
+      if (FISH && window.NPREP) { slot.replaceChildren(window.NPREP.form(s, "fish", () => { slot.innerHTML = '<p class="rep-ok">Saved. Shared with Coastal Security.</p>'; list(); ask(); })); slot.scrollIntoView({ block: "nearest" }); }
+      else api.open?.(s);
+    };
   }
   function kpiPlan() {
     const p = api.planRoute?.(); if (!p) return;
@@ -305,7 +321,7 @@ function start(host, snap, api) {
   };
   canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("pointerleave", () => { tip.hidden = true; if (hoverKey) { hoverKey = null; ask(); } });
-  const hitAt = ([x, y]) => hits.filter(h => Math.hypot(h.x - x, h.y - y) <= h.r).sort((a, b) => ({ site: 0, scl: 1, rcl: 2, pt: 3 })[a.kind] - ({ site: 0, scl: 1, rcl: 2, pt: 3 })[b.kind])[0];
+  const ORDER = { site: 0, scl: 1, rep: 2, rcl: 3, pt: 4 }, hitAt = ([x, y]) => hits.filter(h => Math.hypot(h.x - x, h.y - y) <= h.r).sort((a, b) => ORDER[a.kind] - ORDER[b.kind])[0];
   function click(p) {
     const h0 = hitAt(p);
     if (!h0) { return; }
@@ -321,6 +337,7 @@ function start(host, snap, api) {
     if (h0.kind === "site") html = `<b>#${h0.s._rank} ${esc(h0.s._name)}</b><br>${esc((h0.s.reasons?.[0] ?? "").slice(0, 110))}<br><em>Click for details</em>`;
     else if (h0.kind === "scl") html = `<b>${h0.m.length} places close together</b><br>${h0.m.slice(0, 4).map(s => `#${s._rank} ${esc(s._name)}`).join("<br>")}<br><em>Click to zoom in</em>`;
     else if (h0.kind === "rcl") html = `<b>${h0.b.n} radar vessels</b>, ${h0.b.dark} with no AIS<br>last 30 days<br><em>Click to zoom in</em>`;
+    else if (h0.kind === "rep") html = `<b>Fisheries report: ${esc(window.NPREP.RESULT[h0.rep.result])}</b><br>${esc(h0.rep.name)} · ${h0.rep.at.slice(0, 10)}${h0.rep.note ? `<br>${esc(h0.rep.note.slice(0, 120))}` : ""}`;
     else html = `<b>Radar vessel ${h0.p[3] ? "with AIS" : "with no AIS"}</b><br>${h0.p[2] < 1 ? "today" : `${Math.round(h0.p[2])} day(s) ago`}`;
     tip.innerHTML = html; tip.hidden = false;
     const tw = tip.offsetWidth, th = tip.offsetHeight;

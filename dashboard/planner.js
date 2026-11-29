@@ -14,11 +14,13 @@ const pad = n => String(n).padStart(2, "0");
 const fmtT = d => `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]} ${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage off: plan lives for this visit */ } } };
 
-let S = null; // planner state
+const STATES = {}; // one planner per product: sec (drop-off watch) and fish (fisheries)
+let S = null; // the planner on screen
 const key = s => `${s.lens ?? "dropoff"}:${s.id}`;
 
-function init(snap) {
-  const sites = snap.sites.filter(s => s.lon != null);
+const LENS_OF = { sec: "dropoff", fish: "fisheries" };
+function init(snap, product = "sec") {
+  const sites = snap.sites.filter(s => s.lon != null && (s.lens ?? "dropoff") === LENS_OF[product]);
   const byKey = new Map(sites.map(s => [key(s), s]));
   const fig = snap.meta.figures ?? {};
   const assets = {};
@@ -28,12 +30,24 @@ function init(snap) {
     // speed implied by the suggested plan's first leg, else the default for the asset
     let speed = ASSET[a].speed;
     if (st[1]?.at_h > 0) { const v = KM(base, st[1]) / st[1].at_h; if (v > 1 && isFinite(v)) speed = Math.round(v * 10) / 10; }
-    const saved = store.get(`np_plan_${a}_${snap.meta.T}`);
+    const saved = store.get(`np_plan_${product}_${a}_${snap.meta.T}`);
     assets[a] = Object.assign({ base: { lon: base.lon, lat: base.lat, name: base.stand_in ? "Base (stand-in)" : "Base" }, depart: base.arrival_utc?.slice(0, 16),
       speed, budget: fig[`${a}_budget_h`] ?? null, dwell: st[1]?.dwell_h ?? (a === "ship" ? 1 : 0.2), stops: suggested, suggested }, saved ?? {});
   }
-  S = { snap, sites, byKey, asset: "ship", assets, passes: snap.cells?.scene3d?.passes ?? null };
+  S = { snap, sites, byKey, asset: "ship", assets, product, passes: snap.cells?.scene3d?.passes ?? null };
+  if (product === "fish") for (const a of Object.keys(ASSET)) { // fisheries: start from the nearest harbour, visit every area, shortest order
+    const A = assets[a], first = [...sites].sort((x, y) => (y.S ?? 0) - (x.S ?? 0))[0], piers = snap.piers ?? [];
+    if (!A.stops.length || A.stops.some(k => !byKey.has(k))) {
+      const p = first ? [...piers].sort((x, y) => KM(first, x) - KM(first, y))[0] : null;
+      if (p) A.base = { lon: p.lon, lat: p.lat, name: p.name ?? p.id };
+      A.stops = sites.map(key); optimise(A);
+      while (A.budget && A.stops.length > 1 && legs(A).total > A.budget) A.stops.pop(); // keep what fits in the budget, in route order
+      A.suggested = [...A.stops];
+    }
+  }
+  STATES[product] = S;
 }
+const use = (snap, product = "sec") => { if (!STATES[product] || STATES[product].snap !== snap) init(snap, product); S = STATES[product]; return S; };
 
 function legs(A) {
   const out = []; let t = 0, cur = A.base;
@@ -71,7 +85,7 @@ function optimise(A) { // nearest neighbour from the base, then 2-opt on the clo
 
 function render(box, ctx) {
   const A = S.assets[S.asset], L = legs(A), W = passWindows(), over = A.budget != null && L.total > A.budget;
-  store.set(`np_plan_${S.asset}_${S.snap.meta.T}`, { base: A.base, depart: A.depart, speed: A.speed, budget: A.budget, dwell: A.dwell, stops: A.stops });
+  store.set(`np_plan_${S.product}_${S.asset}_${S.snap.meta.T}`, { base: A.base, depart: A.depart, speed: A.speed, budget: A.budget, dwell: A.dwell, stops: A.stops });
   const piers = S.snap.piers ?? [];
   const inPlan = new Set(A.stops);
   const cands = [...S.sites].filter(s => !inPlan.has(key(s))).sort((a, b) => (b.S ?? 0) - (a.S ?? 0)).slice(0, 20);
@@ -89,6 +103,7 @@ function render(box, ctx) {
     <button type="button" class="tonal-btn" data-act="opt">Best order</button>
     ${nextPass ? `<button type="button" class="tonal-btn" data-act="pass">Time it with the next radar pass</button>` : ""}
     <button type="button" class="tonal-btn" data-act="reset">Back to the suggested plan</button>
+    <button type="button" class="filled-btn" data-act="print">Print patrol sheet</button>
     <button type="button" class="tonal-btn" data-act="copy">Copy as text</button>
     <span class="pl-msg muted" aria-live="polite"></span>
   </div>
@@ -170,6 +185,7 @@ function render(box, ctx) {
       `Back at base ${fmtT(L.end)} UTC. Places worth checking, not people.`].join("\n");
     try { await navigator.clipboard.writeText(txt); msg("Copied."); } catch (e) { msg("Copy not allowed here: select the stops list instead."); }
   };
+  box.querySelector("[data-act=print]").onclick = () => printSheet(A, L);
   const move = (i, j) => { const s = A.stops; [s[i], s[j]] = [s[j], s[i]]; redraw(); };
   box.querySelectorAll("[data-up]").forEach(b => b.onclick = () => move(+b.dataset.up, +b.dataset.up - 1));
   box.querySelectorAll("[data-down]").forEach(b => b.onclick = () => move(+b.dataset.down, +b.dataset.down + 1));
@@ -187,18 +203,32 @@ function render(box, ctx) {
   });
 }
 
+// A one-page patrol sheet for the crew: stops in order, times, positions, why, and boxes to tick on the water.
+function printSheet(A, L) {
+  const el = document.getElementById("printSheet"); if (!el) return;
+  const prod = S.product === "fish" ? "Fisheries patrol sheet" : "Coastal security patrol sheet";
+  const ll = s => `${Math.abs(s.lat).toFixed(4)}° ${s.lat < 0 ? "S" : "N"}, ${Math.abs(s.lon).toFixed(4)}° ${s.lon < 0 ? "W" : "E"}`;
+  el.innerHTML = `<header><h1>${prod}</h1><div>${ASSET[S.asset].label} · departs ${fmtT(L.t0)} UTC from ${esc(A.base.name)} · ${L.out.length} stop(s) · ${L.total.toFixed(1)} h${A.budget ? ` of ${A.budget} h` : ""} · back ${fmtT(L.end)} UTC</div><div>Data as of ${esc(S.snap.meta.T)}</div></header>
+    <table><thead><tr><th>#</th><th>Arrive (UTC)</th><th>Position</th><th>Why this stop</th><th>Result</th><th>Notes</th></tr></thead><tbody>
+    ${L.out.map((l, i) => `<tr><td>${i + 1}</td><td>${fmtT(l.arrive)}</td><td>${ll(l.s)}</td><td>${esc((l.s.reasons?.[0] ?? "").slice(0, 160))}</td><td class="tick">☐ Found something<br>☐ Found nothing<br>☐ Not visited</td><td class="notes"></td></tr>`).join("")}</tbody></table>
+    <footer>Places worth checking, not people. Straight-line times at ${A.speed} km/h with ${A.dwell} h on station. Record each result in the app afterwards.</footer>`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); removeEventListener("afterprint", done); };
+  addEventListener("afterprint", done); setTimeout(() => print(), 50);
+}
+
 window.NPPLAN = {
-  open(box, snap) { if (!S || S.snap !== snap) init(snap); render(box); },
+  open(box, snap, product = "sec") { use(snap, product); render(box); },
   // from a site card: add to the ship plan (or remove it again); returns true when the site is now in the plan
-  toggle(snap, site) {
-    if (!S || S.snap !== snap) init(snap);
+  toggle(snap, site, product = site.lens === "fisheries" ? "fish" : "sec") {
+    use(snap, product);
     const A = S.assets.ship, k = key(site), i = A.stops.indexOf(k);
     if (i >= 0) A.stops.splice(i, 1); else A.stops.push(k);
-    store.set(`np_plan_ship_${snap.meta.T}`, { base: A.base, depart: A.depart, speed: A.speed, budget: A.budget, dwell: A.dwell, stops: A.stops });
+    store.set(`np_plan_${product}_ship_${snap.meta.T}`, { base: A.base, depart: A.depart, speed: A.speed, budget: A.budget, dwell: A.dwell, stops: A.stops });
     return i < 0;
   },
   // the current ship plan, for the overview map and its summary figure
-  route(snap) { if (!S || S.snap !== snap) init(snap); const A = S.assets.ship, L = legs(A); return { pts: [A.base, ...L.out.map(l => l.s)], total: L.total, budget: A.budget, n: L.out.length }; },
-  has(snap, site) { if (!S || S.snap !== snap) init(snap); return S.assets.ship.stops.includes(key(site)); },
+  route(snap, product = "sec") { use(snap, product); const A = S.assets.ship, L = legs(A); return { pts: [A.base, ...L.out.map(l => l.s)], total: L.total, budget: A.budget, n: L.out.length }; },
+  has(snap, site, product = site.lens === "fisheries" ? "fish" : "sec") { use(snap, product); return S.assets.ship.stops.includes(key(site)); },
 };
 })();
