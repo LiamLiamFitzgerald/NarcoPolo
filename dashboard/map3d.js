@@ -131,7 +131,10 @@ function start(host, snap, opts = {}) {
   Promise.resolve(opts.europe?.()).then(E => {
     if (!E) return;
     const rings = E.land.filter(r => !r.every(([a, b]) => inIE(a, b)));
-    euObjs.push(...landMesh(rings, 1.2, P.landEU));
+    // Europe's coast as lines only: a filled shape of the whole continent, clipped to the box, covers the sea
+    const pts = rings.flatMap(r => r.slice(1).flatMap((p, i) => [new THREE.Vector3(X(r[i][0]), 0.3, Z(r[i][1])), new THREE.Vector3(X(p[0]), 0.3, Z(p[1]))]));
+    const coast = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: P.edge }));
+    scene.add(coast); euObjs.push(coast);
     const cells = E.cells.filter(c => c[4] > 0 && !inIE(E.bbox[0] + (c[0] + 0.5) * E.grid, E.bbox[1] + (c[1] + 0.5) * E.grid));
     const sorted = cells.map(c => c[4]).sort((a, b) => a - b), rank = v => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < v) lo = m + 1; else hi = m; } return lo / sorted.length; };
     const m = new THREE.InstancedMesh(colGeo, new THREE.MeshLambertMaterial(), cells.length), a = new THREE.Color(P.eu[0]), b = new THREE.Color(P.eu[1]);
