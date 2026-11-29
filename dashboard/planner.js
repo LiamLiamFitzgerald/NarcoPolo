@@ -14,6 +14,19 @@ const pad = n => String(n).padStart(2, "0");
 const fmtT = d => `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]} ${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage off: plan lives for this visit */ } } };
 
+// A readable name for a place: "32 km NE of Drogheda" (nearest harbour, distance and bearing). Shared by every screen.
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+function placeName(snap, s) {
+  if (s._name) return s._name;
+  const piers = (snap?.piers ?? []).filter(q => q.lon != null);
+  const best = piers.map(q => [KM(s, q), q]).sort((a, b) => a[0] - b[0])[0];
+  if (!best) return (s._name = `${s.lat.toFixed(2)}° N ${Math.abs(s.lon).toFixed(2)}° ${s.lon < 0 ? "W" : "E"}`);
+  const [d, q] = best, y = Math.sin((s.lon - q.lon) * Math.PI / 180) * Math.cos(s.lat * Math.PI / 180);
+  const x = Math.cos(q.lat * Math.PI / 180) * Math.sin(s.lat * Math.PI / 180) - Math.sin(q.lat * Math.PI / 180) * Math.cos(s.lat * Math.PI / 180) * Math.cos((s.lon - q.lon) * Math.PI / 180);
+  const b = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  return (s._name = d < 2 ? `At ${q.name}` : `${Math.round(d)} km ${COMPASS[Math.round(b / 45) % 8]} of ${q.name}`);
+}
+window.NPNAME = placeName;
 const STATES = {}; // one planner per product: sec (drop-off watch) and fish (fisheries)
 let S = null; // the planner on screen
 const key = s => `${s.lens ?? "dropoff"}:${s.id}`;
@@ -111,23 +124,23 @@ function render(box, ctx) {
     <span><b>${L.total.toFixed(1)} h</b>${A.budget ? ` of ${A.budget} h` : ""} · ${L.out.length} stop(s) · back at base ${fmtT(L.end)} UTC${over ? " · over budget: drop a stop or press Best order" : ""}</span></div>
   <div class="pl-grid">
     <div class="pl-mapcard"><svg class="pl-map" role="img" aria-label="Route map: tap a dot to add or remove a stop"></svg>
-      <p class="muted">Tap a dot to add or remove it. Orange: drop-off watch · teal: fisheries watch · square: base. Straight lines; the crew sets the real track.</p></div>
+      <p class="muted">Tap a dot to add or remove a stop. Square: base. Straight lines; the crew sets the real track.</p></div>
     <div>
       <h3>Stops, in order</h3>
       <ol class="pl-stops">${L.out.map((l, i) => {
         const s = l.s, p = W.length ? nearPass(l.arrive, W) : null;
-        return `<li draggable="true" data-i="${i}"><span class="pl-n">${i + 1}</span><div><b>${esc(s.id)}</b> <span class="lens-chip ${s.lens ?? "dropoff"}">${s.lens === "fisheries" ? "Fisheries" : "Drop-off"}</span>${s.simulated ? ' <span class="tag">demo</span>' : ""}
+        return `<li draggable="true" data-i="${i}"><span class="pl-n">${i + 1}</span><div><b>${esc(placeName(S.snap, s))}</b>
           <div class="muted">${fmtT(l.arrive)} UTC · ${l.km.toFixed(0)} km leg · ${A.dwell} h on station${p ? ` · <span class="pl-pass">radar pass ${pad(p[0].getUTCHours())}:00</span>` : ""}</div>
           <div class="muted pl-why">${esc((s.reasons?.[0] ?? "").slice(0, 140))}</div></div>
           <span class="pl-btns"><button type="button" class="icon-mini" data-up="${i}" aria-label="Move up"${i ? "" : " disabled"}>↑</button><button type="button" class="icon-mini" data-down="${i}" aria-label="Move down"${i < L.out.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="icon-mini" data-del="${i}" aria-label="Remove">✕</button></span></li>`;
       }).join("") || '<li class="muted">No stops yet: add some from the list below or tap the map.</li>'}</ol>
-      <details class="pl-add" open><summary>Add a stop (${cands.length} more places worth checking)</summary>
-        <ul>${cands.map(s => `<li><button type="button" class="icon-mini" data-add="${esc(key(s))}" aria-label="Add">+</button> <b>${esc(s.id)}</b> <span class="lens-chip ${s.lens ?? "dropoff"}">${s.lens === "fisheries" ? "Fisheries" : "Drop-off"}</span> <span class="muted">${KM(A.base, s).toFixed(0)} km from base</span></li>`).join("")}</ul></details>
+      <details class="pl-add" open><summary>Add a stop (${cands.length} more)</summary>
+        <ul>${cands.map(s => `<li><button type="button" class="icon-mini" data-add="${esc(key(s))}" aria-label="Add">+</button> <b>${esc(placeName(S.snap, s))}</b> <span class="muted">${KM(A.base, s).toFixed(0)} km from base</span></li>`).join("")}</ul></details>
     </div>
   </div>
   <h3>Schedule</h3>
   <div class="pl-gantt"></div>
-  ${W.length ? '<p class="muted">Blue bands: Sentinel-1 radar passes over the area (from the repeat of recent real passes). Being on station during a pass lets the radar confirm what the crew sees.</p>' : ""}`;
+  ${W.length ? '<p class="muted">Blue bands: radar satellite passes. On station during a pass, the radar can confirm what the crew sees.</p>' : ""}`;
 
   // map
   const svg = box.querySelector(".pl-map"), pts = [A.base, ...S.sites];
@@ -142,7 +155,7 @@ function render(box, ctx) {
   html += `<polyline class="pl-route" points="${route.map(p => `${X(p.lon).toFixed(1)},${Y(p.lat).toFixed(1)}`).join(" ")}"/>`;
   for (const s of S.sites) {
     const i = A.stops.indexOf(key(s));
-    html += `<g class="pl-dot ${s.lens ?? "dropoff"}${i >= 0 ? " on" : ""}" data-k="${esc(key(s))}" tabindex="0" role="button" aria-label="${esc(s.id)}${i >= 0 ? `, stop ${i + 1}, tap to remove` : ", tap to add"}"><circle cx="${X(s.lon)}" cy="${Y(s.lat)}" r="${i >= 0 ? 9 : 5}"/>${i >= 0 ? `<text x="${X(s.lon)}" y="${Y(s.lat) + 3.5}">${i + 1}</text>` : ""}<title>${esc(s.id)}: ${esc((s.reasons?.[0] ?? "").slice(0, 120))}</title></g>`;
+    html += `<g class="pl-dot ${s.lens ?? "dropoff"}${i >= 0 ? " on" : ""}" data-k="${esc(key(s))}" tabindex="0" role="button" aria-label="${esc(placeName(S.snap, s))}${i >= 0 ? `, stop ${i + 1}, tap to remove` : ", tap to add"}"><circle cx="${X(s.lon)}" cy="${Y(s.lat)}" r="${i >= 0 ? 9 : 5}"/>${i >= 0 ? `<text x="${X(s.lon)}" y="${Y(s.lat) + 3.5}">${i + 1}</text>` : ""}<title>${esc(placeName(S.snap, s))}: ${esc((s.reasons?.[0] ?? "").slice(0, 120))}</title></g>`;
   }
   html += `<rect class="pl-base" x="${X(A.base.lon) - 6}" y="${Y(A.base.lat) - 6}" width="12" height="12"><title>${esc(A.base.name)}</title></rect>`;
   svg.innerHTML = html;
@@ -181,7 +194,7 @@ function render(box, ctx) {
   };
   box.querySelector("[data-act=copy]").onclick = async () => {
     const txt = [`${ASSET[S.asset].label} patrol · departs ${fmtT(L.t0)} UTC from ${A.base.name} · ${L.total.toFixed(1)} h${A.budget ? ` of ${A.budget} h` : ""}`,
-      ...L.out.map((l, i) => `${i + 1}. ${fmtT(l.arrive)} UTC  ${l.s.id}  (${l.s.lat.toFixed(3)} N, ${Math.abs(l.s.lon).toFixed(3)} ${l.s.lon < 0 ? "W" : "E"})  ${A.dwell} h on station`),
+      ...L.out.map((l, i) => `${i + 1}. ${fmtT(l.arrive)} UTC  ${placeName(S.snap, l.s)}  (${l.s.lat.toFixed(3)} N, ${Math.abs(l.s.lon).toFixed(3)} ${l.s.lon < 0 ? "W" : "E"})  ${A.dwell} h on station`),
       `Back at base ${fmtT(L.end)} UTC. Places worth checking, not people.`].join("\n");
     try { await navigator.clipboard.writeText(txt); msg("Copied."); } catch (e) { msg("Copy not allowed here: select the stops list instead."); }
   };
@@ -209,8 +222,8 @@ function printSheet(A, L) {
   const prod = S.product === "fish" ? "Fisheries patrol sheet" : "Coastal security patrol sheet";
   const ll = s => `${Math.abs(s.lat).toFixed(4)}° ${s.lat < 0 ? "S" : "N"}, ${Math.abs(s.lon).toFixed(4)}° ${s.lon < 0 ? "W" : "E"}`;
   el.innerHTML = `<header><h1>${prod}</h1><div>${ASSET[S.asset].label} · departs ${fmtT(L.t0)} UTC from ${esc(A.base.name)} · ${L.out.length} stop(s) · ${L.total.toFixed(1)} h${A.budget ? ` of ${A.budget} h` : ""} · back ${fmtT(L.end)} UTC</div><div>Data as of ${esc(S.snap.meta.T)}</div></header>
-    <table><thead><tr><th>#</th><th>Arrive (UTC)</th><th>Position</th><th>Why this stop</th><th>Result</th><th>Notes</th></tr></thead><tbody>
-    ${L.out.map((l, i) => `<tr><td>${i + 1}</td><td>${fmtT(l.arrive)}</td><td>${ll(l.s)}</td><td>${esc((l.s.reasons?.[0] ?? "").slice(0, 160))}</td><td class="tick">☐ Found something<br>☐ Found nothing<br>☐ Not visited</td><td class="notes"></td></tr>`).join("")}</tbody></table>
+    <table><thead><tr><th>#</th><th>Arrive (UTC)</th><th>Place</th><th>Why this stop</th><th>Result</th><th>Notes</th></tr></thead><tbody>
+    ${L.out.map((l, i) => `<tr><td>${i + 1}</td><td>${fmtT(l.arrive)}</td><td><b>${esc(placeName(S.snap, l.s))}</b><br>${ll(l.s)}</td><td>${esc((l.s.reasons?.[0] ?? "").slice(0, 160))}</td><td class="tick">☐ Found something<br>☐ Found nothing<br>☐ Not visited</td><td class="notes"></td></tr>`).join("")}</tbody></table>
     <footer>Places worth checking, not people. Straight-line times at ${A.speed} km/h with ${A.dwell} h on station. Record each result in the app afterwards.</footer>`;
   document.body.classList.add("printing");
   const done = () => { document.body.classList.remove("printing"); removeEventListener("afterprint", done); };

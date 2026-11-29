@@ -24,7 +24,7 @@ function start(host, snap, api, cfg = {}) {
   for (const s of sites) {
     const p = piers.map(p => [km(s, p), p]).sort((a, b) => a[0] - b[0])[0];
     s._area = p ? p[1].name : "Open sea";
-    s._name = p ? (p[0] < 2 ? `At ${p[1].name}` : `${Math.round(p[0])} km ${COMPASS[Math.round(bearing(p[1], s) / 45) % 8]} of ${p[1].name}`) : `${s.lat.toFixed(2)}° N ${Math.abs(s.lon).toFixed(2)}° W`;
+    s._name = window.NPNAME ? window.NPNAME(snap, s) : (p ? `${Math.round(p[0])} km ${COMPASS[Math.round(bearing(p[1], s) / 45) % 8]} of ${p[1].name}` : `${s.lat.toFixed(2)}° N ${Math.abs(s.lon).toFixed(2)}° W`);
   }
   // What each place could be (Coastal Security): a rough guess from where it is and the small craft around it.
   // shortcut: hand-set distances and ratios; tune them once crews report back.
@@ -446,7 +446,7 @@ function start(host, snap, api, cfg = {}) {
   }
   new ResizeObserver(resize).observe(mapEl);
   legend(); list(); kpiPlan(); timeline(); resize();
-  return { refresh: () => { list(); kpiPlan(); ask(); } };
+  return { refresh: () => { list(); kpiPlan(); ask(); }, focus: id => { const s = sites.find(q => q.id === id); if (s) select(s, true); } };
 }
 window.NPOPS = { start };
 })();

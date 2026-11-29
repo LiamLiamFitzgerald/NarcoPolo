@@ -545,7 +545,6 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
   <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Places</span></a>
   <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
   <a href="#scene3d" data-screen="scene3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zm0 2.3L5.5 7.9 12 11.5l6.5-3.6zM5 9.6v6.2l6 3.4v-6.3zm14 0l-6 3.3v6.3l6-3.4z"/></svg><span>3D map</span></a>
-  <a href="#europe" data-screen="europe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.3-3.9A8 8 0 0 1 18.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.3 3.9A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.3-3.9C8.8 5.3 8.4 6.6 8.1 8zM12 20c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.9c.6-1.2 1-2.5 1.3-3.9h3a8 8 0 0 1-4.3 3.9zm1.7-5.9a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/></svg><span>Europe</span><span class="soon">Preview</span></a>
   <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Briefing</span></a>
   </div>
   <div class="nav-group" data-for="fish">
@@ -634,10 +633,6 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
     <h2 class="screen-title" id="h-3d">3D map</h2>
     <div id="scene3dBox" class="card scene3d" role="region" aria-label="3D view of the coast: forecast columns, unusual cells, sites, vessel events with their labels, and patrol routes"><div class="skeleton"></div></div>
   </section>
-  <section class="screen" data-screen="europe" aria-labelledby="h-eu" hidden>
-    <h2 class="screen-title" id="h-eu">Europe</h2>
-    <div id="euBox" class="card eu"><div class="skeleton"></div></div>
-  </section>
   <section class="screen" data-screen="limits" aria-labelledby="h-limits" hidden>
     <h2 class="screen-title" id="h-limits">About the data</h2>
     <div class="layout">
@@ -698,7 +693,7 @@ const PHRASES = {
   show_on_map: "Show on map", in_detail: "Why, in detail",
   no_sites: "No sites this week.", fisheries_lens_empty: "No sites in Fisheries watch yet. Switch to Drop-off watch or Both.",
   fisheries_na_title: "Fisheries watch is not available yet",
-  fisheries_na_body: "It needs two things the pipeline does not produce yet: dark fishing activity compared with the normal level for the week (issue 321), and the closed and protected areas (issue 322). Until then this lens shows no sites, rather than drop-off sites under another name.",
+  fisheries_na_body: "It needs two things the pipeline does not produce yet: dark fishing activity compared with the normal level for the week, and the closed and protected areas. Until then this lens shows no sites, rather than drop-off sites under another name.",
   fisheries_will_show: "When it is ready, this screen will show areas with dark fishing above normal, closed or protected areas, and the harbours where catches would likely land.",
   route_ship: "Ship", route_aircraft: "Aircraft", route_stops: "{n} stops · {h} h of {b} h · leaves {time} UTC",
   route_none: "No trip worth making within the time budget", route_from_lens: "Every stop this week comes from Drop-off watch.",
@@ -716,13 +711,13 @@ const PHRASES = {
     "Small boats in rough seas are missed, so rough passes count as no satellite look for small boats.",
     "Sentinel-1 radar misses most vessels under 15 m (Paolo et al. 2024): a quiet area is not proof that nothing was there.",
     "The system runs about five days behind real time, because the ship and weather feeds arrive late.",
-    "Site significance flags are switched off until the new test lands (issue 269): a site is top of the shortlist, never a certainty.",
+    "A place at the top of the list is worth checking first, never a certainty.",
     "Places, not people: no vessel or person is named anywhere, and a person makes every tasking decision.",
-    "Fisheries Watch: radar vessels with no AIS are counted as dark fishing until a fishing classifier exists (issue 321); closed areas are not in the shared data yet.",
+    "Fisheries Watch counts radar vessels with no AIS as dark fishing; a fishing classifier and closed-area maps come next.",
     "Data: Global Fishing Watch vessel presence and Sentinel-1 radar detections (CC BY-NC); coastline from geoBoundaries and Natural Earth.",
     "Weeks on the map: a past week marks an area unusual when its radar vessels with no AIS are far above its own normal, judged only on the 52 weeks before. The 4-week forecast is each area's recent level times last year's seasonal pattern: a likely range, not a prediction of any vessel.",
   ],
-  limits_stand_in: "On simulated data the base port and start time are stand-ins until they are set in config.yaml.",
+  limits_stand_in: "The patrol base and start time are stand-ins until the crews set them.",
   print_meta: "{label} data · as of {T} · week {week} · lens: {lens}",
   // site card evidence (#314); "not available yet" marks the placeholders waiting on issue 320
   evidence: "Evidence", na: "not available yet",
@@ -739,18 +734,18 @@ const PHRASES = {
   outcome_found_nothing: "Found nothing", outcome_not_visited: "Not visited",
   outcome_hint: "Your answer changes the plan for the weeks after this one.",
   outcome_saved: "Saved. Plans for the weeks after this one will learn from it.",
-  outcome_saved_draft: "Saved to a draft file. Plans will learn from it once the outcomes file is agreed (issue 329).",
+  outcome_saved_draft: "Saved to a draft file. Plans will learn from it once the outcomes file is agreed.",
   outcome_failed: "Not saved: open the dashboard window or the local server to record answers.",
   // plan (#316)
   mix_title: "Mission mix", mix_value: "{p} % fisheries",
-  mix_na: "Only the 0 % fisheries plan exists until fisheries data arrives (issue 321).",
+  mix_na: "Fisheries patrols are planned in Fisheries Watch.",
   mix_ready: "Each mix is a plan the pipeline made: switching shows it, nothing is recomputed here.",
   reason_exploit: "best bet", reason_explore: "exploration visit",
   plan_ship: "Ship (sea route)", plan_aircraft: "Aircraft", plan_none: "Nothing worth the trip within the time budget.",
-  plan_all_stops: "All {n} stops", plan_base: "Base", plan_base_stand_in: "base · simulated stand-in",
+  plan_all_stops: "All {n} stops", plan_base: "Base", plan_base_stand_in: "base (stand-in)",
   plan_on_station: "{h} h on station", plan_why: "Why here: {reason}",
   plan_explore_why: "An exploration visit: a lower-ranked site we check so the plan does not only confirm itself.",
-  plan_stand_in: "The base port and start time are stand-ins on simulated data until they are set in config.yaml.",
+  plan_stand_in: "The patrol base and start time are stand-ins until the crews set them.",
   // 3D view (#409)
   s3_none: "This snapshot has no 3D scene yet. Run make all again to add it.",
   s3_no_webgl: "The 3D view needs WebGL, which this browser or computer has turned off. Every other screen works without it.",
@@ -771,14 +766,13 @@ view.lens = initialLens();
 const inLens = s => view.lens === "both" || (s.lens ?? "dropoff") === view.lens;
 
 // Screens (#318): one question each, one link each.
-const SCREENS = ["ops", "fish", "fplan", "freports", "this-week", "dropoff", "fisheries", "plan", "scene3d", "europe", "limits"];
+const SCREENS = ["ops", "fish", "fplan", "freports", "this-week", "dropoff", "fisheries", "plan", "scene3d", "limits"];
 function route() {
   const want = location.hash.slice(1).split("&")[0], name = SCREENS.includes(want) ? want : "ops";
   for (const sec of document.querySelectorAll(".screen")) sec.hidden = sec.dataset.screen !== name;
   for (const a of document.querySelectorAll("#nav a")) a.setAttribute("aria-current", a.dataset.screen === name ? "page" : "false");
   if (name === "this-week" && ext) drawScale();
   if (name === "scene3d") openScene3d();
-  if (name === "europe") openEurope();
   if (route.last !== name) { scrollTo(0, 0); route.last = name; } // a new screen starts at the top
   const prod = PRODUCT_OF[name] ?? document.body.dataset.product ?? "sec";
   document.body.dataset.product = prod;
@@ -794,7 +788,7 @@ function route() {
 }
 // Two services in one app: Coastal Security (government) and Fisheries Watch (free for crews). Fisheries reports feed
 // Coastal Security. Each overview (ops.js) is built once per snapshot and refreshed when its plan or reports change.
-const PRODUCT_OF = { ops: "sec", dropoff: "sec", plan: "sec", scene3d: "sec", europe: "sec", "this-week": "sec", fish: "fish", fisheries: "fish", fplan: "fish", freports: "fish" };
+const PRODUCT_OF = { ops: "sec", dropoff: "sec", plan: "sec", scene3d: "sec", "this-week": "sec", fish: "fish", fisheries: "fish", fplan: "fish", freports: "fish" };
 const opsViews = {};
 function openOps(product = "sec") {
   const box = document.getElementById(product === "fish" ? "fishBox" : "opsBox");
@@ -837,21 +831,6 @@ function nextStep(name) {
   if (n[0]) { b.classList.add("go"); b.style.setProperty("--c", `var(${STEPS[+n[0] - 1][2]})`); }
   b.onclick = () => go(n[2]);
   sec.append(h("div", { className: "next-step" }, n[0] ? "" : h("span", { className: "muted" }, n[1]), b));
-}
-// Europe overview: europe.json and europe.js load when the screen first opens; the 3D part reuses the vendored three.js.
-let europe = null;
-async function openEurope() {
-  if (europe) return;
-  europe = "loading";
-  const box = document.getElementById("euBox");
-  try {
-    for (const f of SCENE_FILES.slice(0, 2).concat(["europe.js"])) {
-      if ([...document.scripts].some(s => s.src.endsWith(f))) continue;
-      await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = fail; document.head.append(s); });
-    }
-    const r = await fetch("europe.json"); if (!r.ok) throw new Error("no europe.json");
-    window.NPEU.start(box, await r.json()); europe = "on";
-  } catch (e) { europe = null; box.replaceChildren(empty("The Europe overview is not available in this build.", "info")); }
 }
 
 // 3D view (#409): three.js r128 (MIT, vendored in dashboard/vendor, nothing from the internet) and scene3d.js
@@ -1264,9 +1243,10 @@ function selectSite(id, { fromMap = false } = {}) {
   if (li) {
     if (fromMap) { li.querySelector("details").open = true; li.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" }); }
   }
-  if (!fromMap) { go("this-week"); panTo(s.lon, s.lat); }
+  if (!fromMap) { const prod = s.lens === "fisheries" ? "fish" : "sec"; go(prod === "fish" ? "fish" : "ops"); setTimeout(() => opsViews[prod]?.view.focus?.(s.id), 60); }
 }
 
+const nameOf = s => (window.NPNAME ? window.NPNAME(snap, s) : s.id); // "32 km NE of Drogheda"
 // A site card for This week and Fisheries watch (#313): plain reason first, numbers behind "Why, in detail".
 function siteCard(s, i) {
   if (s.lens === "fisheries") return fisheriesCard(s, i);
@@ -1281,7 +1261,7 @@ function siteCard(s, i) {
   const card = h("article", { className: `site-card${s.id === selected ? " selected" : ""}` },
     h("div", { className: "lead" }, String(i + 1)),
     h("div", {}, h("div", { className: "kicker" }, i ? t("topN") : t("top1")),
-      h("div", { className: "headline" }, h("span", { className: `lens-chip ${lens}` }, t(`lens_${lens}`)), h("span", { className: "muted" }, s.id)),
+      h("div", { className: "headline" }, h("span", {}, nameOf(s))),
       h("div", { className: "why" }, s.reasons[0] ?? ""), evidenceMeter(s), pierTimes(s), h("div", { className: "facts" }, facts),
       evidenceTimeline(s), numbersDetails(s), outcomeButtons(s), h("div", { className: "actions" }, map, more, planButton(s))));
   card.dataset.id = s.id;
@@ -1305,15 +1285,13 @@ function fisheriesCard(s, i) {
   const map = h("button", { type: "button", className: "link-btn state" });
   map.innerHTML = icon("locate"); map.append(t("show_on_map"));
   map.onclick = () => selectSite(s.id);
-  const chips = [h("span", { className: "lens-chip fisheries" }, t("lens_fisheries")), h("span", { className: "muted" }, s.id)];
+  const chips = [h("span", {}, nameOf(s))];
   if (s.in_closed_area === true) chips.push(h("span", { className: "tag explore" }, t("fish_closed")));
-  if (!s.flag) chips.push(h("span", { className: "tag" }, t("not_significant")));
   const card = h("article", { className: `site-card${s.id === selected ? " selected" : ""}` },
     h("div", { className: "lead" }, String(i + 1)),
     h("div", {}, h("div", { className: "kicker" }, i ? t("topN") : t("top1")),
       h("div", { className: "headline" }, ...chips),
       h("div", { className: "why" }, s.reasons[0] ?? ""), h("div", { className: "facts" }, fishLevel(s)),
-      s.in_closed_area === null ? h("div", { className: "facts muted" }, t("fish_closed_na")) : "",
       pierTimes(s, "fish_harbours"), h("div", { className: "actions" }, map, planButton(s))));
   card.dataset.id = s.id;
   card.style.animationDelay = `${i * 60}ms`;
@@ -1442,12 +1420,11 @@ function drawSiteList() {
     locate.innerHTML = icon("locate"); locate.append("Map");
     locate.onclick = () => selectSite(s.id);
     const fish = s.lens === "fisheries";
-    const head = h("div", { className: "headline" }, h("span", {}, s.id), fish ? h("span", { className: "lens-chip fisheries" }, t("lens_fisheries")) : badge,
-      h("span", { className: "muted" }, fish ? fishLevel(s) : `score ${s.S.toFixed(2)} · p = ${s.p_perm.toFixed(3)}`));
-    if (!(fish ? s.flag : s.bh_flag)) head.append(h("span", { className: "tag" }, "not significant"));
+    const head = h("div", { className: "headline" }, h("span", {}, nameOf(s)), fish ? "" : badge, fish ? h("span", { className: "muted" }, fishLevel(s)) : "");
     head.append(locate);
     const timeline = h("div");
     const more = h("details", {}, h("summary", { className: "state" }, "Why, and what to check"), timeline,
+      fish ? "" : h("p", { className: "muted" }, `Score ${s.S.toFixed(2)} · p = ${s.p_perm.toFixed(3)}${s.bh_flag ? "" : " · below the significance bar, so a place to check rather than a flag"}`),
       h("ul", {}, ...s.reasons.slice(1).map(r => h("li", {}, r))),
       fish ? h("p", {}, s.top_piers.length ? `Harbours to watch: ${s.top_piers.map(pier).join(", ")}.` : "")
         : h("p", {}, `Seen ${s.recurrence} time${s.recurrence === 1 ? "" : "s"}` + (s.followup_unobserved ? `; follow-up unobserved on ${s.followup_unobserved} days` : "") +
@@ -1736,7 +1713,7 @@ function missionMix() {
 function drawPiers() {
   const box = document.getElementById("piers"), scored = snap.piers.filter(p => p.P_j !== null).sort((a, b) => b.P_j - a.P_j);
   const none = snap.piers.filter(p => p.P_j === null);
-  if (!scored.length) { box.replaceChildren(empty("No pier scores yet.", "info")); return; }
+  if (!scored.length) { box.closest(".panels")?.setAttribute("hidden", ""); return; } // no pier scores: no empty card
   const w = 360, row = 26, m = { l: 110, r: 46, t: 4 }, hgt = m.t + row * scored.length, svg = chartSvg(w, hgt), x = lin(0, scored[0].P_j, m.l, w - m.r);
   scored.forEach((p, i) => {
     const y0 = m.t + i * row, name = p.name ?? p.id;
@@ -1768,7 +1745,7 @@ function table(rows, caption) {
 
 function drawValidation() {
   const v = snap.validation, box = document.getElementById("validation");
-  if (!v) { box.replaceChildren(empty("Validation has not been run (make validate).", "info")); return; }
+  if (!v) { box.closest("section, .card")?.setAttribute("hidden", ""); return; } // nothing validated yet: no empty card
   const parts = [];
   // #370: a quick run is never shown as the full result; a report without `mode` is a full run
   if (v.mode === "quick") parts.push(h("div", { className: "quick-note" }, h("span", { className: "tag explore" }, t("quick_title")), " ", h("span", { className: "muted" }, t("quick_body"))));
@@ -1831,7 +1808,7 @@ function drawFooter() {
     ? "Contains modified Copernicus Sentinel data and Copernicus Climate Change Service information (ERA5). Vessel presence and radar detections: Global Fishing Watch. Coastline and piers: © OpenStreetMap contributors."
     : "Simulated data: no real source is shown. Real runs credit Copernicus Sentinel and ERA5, Global Fishing Watch and OpenStreetMap contributors.";
   document.getElementById("footer").replaceChildren(
-    h("div", {}, h("strong", {}, "NarcoPolo"), " · places worth checking, not people. Wording: unusual, worth checking, consistent with a drop-off."),
+    h("div", {}, h("strong", {}, "NarcoPolo"), " · places worth checking, not people."),
     h("div", {}, sources),
     h("div", {}, `Snapshot generated ${m.generated_utc} · config ${String(m.config_hash).slice(0, 12)}…`));
 }
