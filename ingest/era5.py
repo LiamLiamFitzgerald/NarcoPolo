@@ -74,6 +74,18 @@ class _Reusing:
                     raise
             time.sleep(_QUEUE_RETRY_S)
 
+    def submit_all(self, dataset: str, requests: list[dict]) -> None:
+        """Queue every request with no matching job yet, so their waits in CDS's queue overlap; stop quietly
+        at a full queue (retrieve() then waits its turn)."""
+        for request in requests:
+            if self._existing(dataset, request) is None:
+                try:
+                    self.dss.submit(dataset, request)
+                except Exception as e:  # a refusal can also come at submit time
+                    if _QUEUE_FULL in str(e):
+                        return
+                    raise
+
     def _existing(self, dataset: str, request: dict) -> Any:
         jobs = self.dss.get_jobs(
             limit=_JOBS_SCANNED, sortby="-created", status=["accepted", "running", "successful"]
@@ -95,21 +107,12 @@ def _same(theirs: dict, ours: dict) -> bool:
     def norm_area(v: Any) -> list[float]:
         return [float(x) for x in (v if isinstance(v, list | tuple) else [v])]
 
-    theirs, ours = _native_grid(theirs), _native_grid(ours)
     if set(theirs) != set(ours):
         return False
     return all(
         (norm_area(theirs[k]) == norm_area(v)) if k == "area" else norm(theirs[k]) == norm(v)
         for k, v in ours.items()
     )
-
-
-def _native_grid(request: dict) -> dict:
-    """No `grid` and grid 0.25 x 0.25 ask CDS for the same data (ERA5's native grid): compare them as equal."""
-    grid = request.get("grid")
-    if grid is None or [float(g) for g in grid] == [0.25, 0.25]:
-        return {k: v for k, v in request.items() if k != "grid"}
-    return request
 
 
 def _cds_requests(bbox: Bbox, start: date, end: date) -> list[dict]:
@@ -219,6 +222,8 @@ def fetch_era5(bbox: Bbox, start: date, end: date) -> Path:
     path = raw_root() / "era5.nc"
     path.parent.mkdir(parents=True, exist_ok=True)
     client = _client()
+    if submit_all := getattr(client, "submit_all", None):  # queue every month at once
+        submit_all(_DATASET, requests)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         parts = []
         for i, cds_request in enumerate(requests):
