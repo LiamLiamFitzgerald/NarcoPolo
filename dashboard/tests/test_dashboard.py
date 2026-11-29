@@ -72,6 +72,11 @@ def test_api_serves_the_snapshot_file(tmp_path):
 
 def test_snapshot_path_follows_the_data_root(monkeypatch, tmp_path):
     monkeypatch.setenv("NARCO_DATA", str(tmp_path))
+    assert (
+        app._snapshot_path() == app.HERE / "snapshot.json"
+    )  # nothing built yet: the shipped snapshot
+    (tmp_path / "export").mkdir()
+    (tmp_path / "export" / "snapshot.json").write_text("{}")
     assert app._snapshot_path() == tmp_path / "export" / "snapshot.json"
 
 
