@@ -839,7 +839,9 @@ async function openScene3d() {
     }
     scene3d = window.NP3D.start(box, snap, { lens: view.lens, planRoute: () => window.NPPLAN?.route(snap), planHas: s => window.NPPLAN?.has(snap, s),
       planToggle: s => window.NPPLAN?.toggle(snap, s), open: () => go("ops"),
-      europe: () => fetch("europe.json").then(r => (r.ok ? r.json() : null)).catch(() => null) });
+      europe: () => fetch("europe.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
+      euTiles: { index: () => fetch("eu_tiles/index.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
+        tile: id => fetch(`eu_tiles/${id}.json`).then(r => (r.ok ? r.json() : null)).catch(() => null) } });
   } catch (e) { scene3d = "none"; box.replaceChildren(empty(t("s3_failed"), "warning")); }
 }
 function go(name) { if (location.hash.slice(1).split("&")[0] === name) route(); else location.hash = name; }

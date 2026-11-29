@@ -35,7 +35,7 @@ function start(host, snap, opts = {}) {
     <div class="m3-stage"></div>
     <div class="m3-labels"></div>
     <div class="m3-top">
-      <div class="m3-go" role="group" aria-label="Jump to">${[["eu", "Europe"], ["ie", "Ireland"], ["wc", "West Cork"], ["top", "Top place"]].map(([k, l]) => `<button type="button" class="chip" data-go="${k}">${l}</button>`).join("")}</div>
+      <div class="m3-go" role="group" aria-label="Jump to">${[["eu", "Europe"], ["ie", "Ireland"], ["wc", "West Cork"], ["top", "Top place"]].map(([k, l]) => `<button type="button" class="chip" data-go="${k}">${l}</button>`).join("")}<select class="m3-area" aria-label="Jump to a sea area" hidden></select></div>
       <div class="m3-tog" role="group" aria-label="Layers">${[["cols", "Ship activity"], ["eu", "Europe radar"], ["radar", "Radar vessels"], ["route", "Patrol route"]].map(([k, l]) => `<button type="button" class="chip" data-t="${k}" aria-pressed="true">${l}</button>`).join("")}</div>
     </div>
     <div class="m3-legend">
@@ -101,16 +101,18 @@ function start(host, snap, opts = {}) {
   // ---------- places worth checking: beacons ----------
   const beaconGeo = new THREE.CylinderGeometry(0.5, 1.6, 1, 16, 1, true); beaconGeo.translate(0, 0.5, 0);
   const headGeo = new THREE.SphereGeometry(2.2, 20, 14);
-  const beacons = ranked.map(s => {
-    const col = s.lens === "fisheries" ? P.fish : P.drop, h = 10 + 26 * Math.max(0, 1 - (s._rank - 1) / ranked.length);
+  const beacons = [];
+  function makeBeacon(s, total) {
+    const col = s.lens === "fisheries" ? P.fish : P.drop, h = 10 + 26 * Math.max(0, 1 - (s._rank - 1) / total);
     const beam = new THREE.Mesh(beaconGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false })); beam.scale.set(1, h, 1);
     const head = new THREE.Mesh(headGeo, new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.25 })); head.position.y = h;
     const g = new THREE.Group(); g.position.set(X(s.lon), 0, Z(s.lat)); g.add(beam, head); scene.add(g);
     head.userData.site = s;
     const lbl = document.createElement("button"); lbl.type = "button"; lbl.className = `m3-pin ${s.lens === "fisheries" ? "t" : "o"}`;
     lbl.innerHTML = `<b>${s._rank}</b><span>${esc(s._name)}</span>`; lbl.onclick = () => select(s, true); labelsEl.append(lbl);
-    return { s, g, head, beam, h, lbl };
-  });
+    const b = { s, g, head, beam, h, lbl }; beacons.push(b); return b;
+  }
+  ranked.forEach(s => makeBeacon(s, ranked.length));
   const harbourLbls = harbours.map(({ p }) => { const e = document.createElement("div"); e.className = "m3-hlbl"; e.textContent = p.name; labelsEl.append(e); return e; });
 
   // ---------- patrol route ----------
@@ -141,6 +143,40 @@ function start(host, snap, opts = {}) {
     scene.add(m); euObjs.push(m); m.userData.eu = true; euCols = m; euCols.visible = layer.eu;
   }).catch(() => { /* Europe is context only */ });
   let euCols = null;
+  const tiles = new Map(); let tileIndex = [];
+  Promise.resolve(opts.euTiles?.index()).then(ix => {
+    if (!ix) return; tileIndex = ix;
+    const sel = $(".m3-area"); sel.hidden = false;
+    sel.innerHTML = `<option value="">Sea areas (${ix.length})…</option>` + ix.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+    sel.onchange = () => { const t = ix.find(q => q.id === sel.value); if (t) flyTo([X((t.bbox[0] + t.bbox[2]) / 2), 0, Z((t.bbox[1] + t.bbox[3]) / 2)], 520, 0.75); sel.value = ""; };
+  });
+  function loadTile(t) {
+    tiles.set(t.id, null);
+    Promise.resolve(opts.euTiles.tile(t.id)).then(T => {
+      if (!T) return;
+      const grp = new THREE.Group(); scene.add(grp);
+      const v = T.cells.map(c => Math.log10(c[2] + 1e-4)), lo = Math.min(...v), hi = Math.max(...v);
+      const m = new THREE.InstancedMesh(colGeo, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), Math.max(1, T.cells.length));
+      T.cells.forEach((c, i) => {
+        const q = (v[i] - lo) / Math.max(1e-6, hi - lo);
+        dummy.position.set(X(c[0]), -0.5, Z(c[1])); dummy.scale.set(T.cell[0] * 111.32 * Math.cos(c[1] * R) * 0.86, 0.3 + 8 * q * q, T.cell[1] * KY * 0.86); dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix); m.setColorAt(i, tmp.copy(cA).lerp(cB, q));
+      });
+      grp.add(m);
+      const d = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial(), Math.max(1, T.radar.length));
+      T.radar.forEach((p, i) => { dummy.position.set(X(p[0]), 0.3, Z(p[1])); dummy.scale.set(1.4, 1, 1.4); dummy.updateMatrix(); d.setMatrixAt(i, dummy.matrix); d.setColorAt(i, tmp.set(p[3] ? P.ais : P.dark)); });
+      grp.add(d);
+      const an = new THREE.InstancedMesh(new THREE.CylinderGeometry(2.2, 2.2, 0.4, 6), new THREE.MeshBasicMaterial({ color: P.pier, transparent: true, opacity: 0.5 }), Math.max(1, T.anchorages.length));
+      T.anchorages.forEach((a, i) => { dummy.position.set(X(a[0]), 0.4, Z(a[1])); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); an.setMatrixAt(i, dummy.matrix); });
+      grp.add(an);
+      const bs = T.sites.map((s, i) => {
+        s._rank = i + 1; s._area = T.name;
+        s._name = `${s.lat.toFixed(2)}° N ${Math.abs(s.lon).toFixed(2)}° ${s.lon < 0 ? "W" : "E"}`;
+        return makeBeacon(s, T.sites.length);
+      });
+      tiles.set(t.id, { grp, dots: d, bs, T });
+    });
+  }
 
   // ---------- camera presets ----------
   const VIEWS = {
@@ -174,7 +210,10 @@ function start(host, snap, opts = {}) {
     const r = renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const h = ray.intersectObjects(beacons.filter(b => b.g.visible).map(b => b.head))[0]; if (h) return { site: h.object.userData.site };
-    if (layer.radar) { const d = ray.intersectObject(dots)[0]; if (d) return { pt: pts[d.instanceId] }; }
+    if (layer.radar) {
+      const d = ray.intersectObject(dots)[0]; if (d) return { pt: pts[d.instanceId] };
+      for (const tl of tiles.values()) if (tl?.dots.visible) { const h2 = ray.intersectObject(tl.dots)[0]; if (h2) return { pt: tl.T.radar[h2.instanceId] }; }
+    }
     return null;
   };
   let down = null;
@@ -199,14 +238,16 @@ function start(host, snap, opts = {}) {
     card.innerHTML = `<button type="button" class="m3-x" aria-label="Close">×</button>
       <div class="m3-kicker ${fish ? "t" : "o"}">#${s._rank} · ${fish ? "Fisheries watch" : "Drop-off watch"}${s.simulated ? " · demo" : ""}</div>
       <div class="m3-hyp">Possible: ${fish ? "dark fishing above normal" : "a pattern consistent with a drop-off"}, worth checking</div>
-      <h3>${esc(s._name)}</h3>
+      <h3>${esc(s._name)}</h3>${s._area ? `<div class="muted" style="margin:-6px 0 8px;font-size:12px">${esc(s._area)}</div>` : ""}
       <div class="m3-bars"><div><span>${fish ? "This week" : "Seen"}</span><i style="width:${100 * obs / mx}%" class="${fish ? "t" : "o"}"></i><b>${fish ? `${Number(obs).toFixed(1)}×` : obs}</b></div>
         <div><span>Normal</span><i style="width:${100 * norm / mx}%" class="n"></i><b>${fish ? "1×" : norm}</b></div></div>
       <p>${esc(s.reasons?.[0] ?? "")}</p>
-      <div class="m3-acts"><button type="button" class="filled-btn m3-plan">${opts.planHas?.(s) ? "✓ In the patrol plan" : "+ Add to patrol plan"}</button><button type="button" class="tonal-btn m3-open">Open in the overview</button></div>`;
+      <div class="m3-acts">${s._area ? '<span class="muted" style="font-size:12px">Patrol planning covers Ireland only.</span>' : `<button type="button" class="filled-btn m3-plan">${opts.planHas?.(s) ? "✓ In the patrol plan" : "+ Add to patrol plan"}</button><button type="button" class="tonal-btn m3-open">Open in the overview</button>`}</div>`;
     card.querySelector(".m3-x").onclick = () => { card.hidden = true; };
-    card.querySelector(".m3-plan").onclick = () => { opts.planToggle?.(s); drawRoute(); select(s, false); };
-    card.querySelector(".m3-open").onclick = () => opts.open?.(s);
+    if (!s._area) {
+      card.querySelector(".m3-plan").onclick = () => { opts.planToggle?.(s); drawRoute(); select(s, false); };
+      card.querySelector(".m3-open").onclick = () => opts.open?.(s);
+    }
   }
 
   // ---------- lens ----------
@@ -237,6 +278,11 @@ function start(host, snap, opts = {}) {
     const dist = camera.position.distanceTo(controls.target);
     // level of detail: Europe columns fade in when far, place names and harbours appear when close
     if (euCols) euCols.visible = layer.eu && dist > 1100; // Europe appears once you zoom out past Ireland
+    if (dist < 1100 && tileIndex.length && opts.euTiles) {
+      const lon = controls.target.x / KX + LON0, lat = -controls.target.z / KY + LAT0;
+      for (const t of tileIndex) if (!tiles.has(t.id) && lon >= t.bbox[0] - 2 && lon < t.bbox[2] + 2 && lat >= t.bbox[1] - 1.5 && lat < t.bbox[3] + 1.5) loadTile(t);
+    }
+    for (const tl of tiles.values()) if (tl) { tl.grp.visible = dist < 1100; tl.dots.visible = layer.radar && dist < 900; tl.grp.children[0].visible = layer.cols; tl.grp.children[0].material.opacity = dist < 320 ? 0.28 : 0.8; for (const b of tl.bs) { b.g.visible = dist < 1100 && (lens !== "fisheries"); } }
     dots.visible = layer.radar && dist < 900;
     cols.material.opacity = dist < 320 ? 0.28 : 0.8; // columns fade close up so places and vessels stay visible
     for (const b of beacons) {

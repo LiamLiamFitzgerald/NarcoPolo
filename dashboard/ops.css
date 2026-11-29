@@ -183,3 +183,5 @@ i.o { background: #e8590c; } i.t { background: #0f8a8a; } i.n { background: #b8c
 .pl-axis { position: relative; height: 18px; font: var(--t-label-small); color: var(--md-on-surface-variant); } .pl-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 @media (max-width: 900px) { .pl-grid { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .nav-h, .demo-pill, .side .step { display: none; } }
+.m3-area { border: 1px solid var(--md-outline-variant); border-radius: 999px; padding: 4px 10px; background: var(--md-surface); color: var(--md-on-surface); font: 500 13px system-ui, sans-serif; }
+.m3-area[hidden] { display: none; } .m3-hyp { font-size: 12px; color: var(--md-on-surface-variant); margin-top: 2px; }
