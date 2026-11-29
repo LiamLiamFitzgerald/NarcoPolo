@@ -27,11 +27,15 @@ You are one of several Claude Code agents building NarcoPolo, each working on on
 
 1. `scripts/new_task.sh P<n> <issue-number>` creates a worktree on branch `mod/p<n>/<issue>` from `integration`. Work only there.
 2. Write the test first, against the simulator; then the code.
-3. Run `make test` (ruff, type checker, tach, pytest). Keep output quiet: `uv run pytest -q --tb=short`.
+3. Run ruff and only the tests for what you touched: `uv run pytest -q --tb=short <paths>`. CI no longer runs tests on PRs or merges (Liam, 29 Nov): the full suite runs only when someone triggers it (`make test`, or Actions → CI → Run workflow).
 4. Commit in small steps. Push your branch only: `git push -u origin mod/p<n>/<issue>`. Never push to `main` or `integration`.
 5. Open a PR into `integration` with the template filled in: what changed, which tests, which warnings from your spec you checked and how.
 6. CI runs. Fix what they find. A human merges `integration` into `main` at checkpoints.
 7. Update your module's line in `STATUS.md`.
+
+## Sharing real data
+
+`raw/` never goes into git. To hand real downloads to another agent or laptop: `make data-push` (or `uv run python -m scripts.data_share push`) zips `raw/` without secret files and uploads it to the GitHub release `data-latest`, in parts if big. `make data-pull` downloads it, checks every part's SHA-256 and unpacks it into `raw/`. Needs `gh`, signed in. A push replaces the previous snapshot.
 
 ## Stop and escalate
 

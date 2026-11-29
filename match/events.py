@@ -45,10 +45,12 @@ def match(
 
 
 def dark_small_events(dets: pd.DataFrame) -> pd.DataFrame:
-    """Unmatched small and medium detections -> dark_small events with p = p_boat.
+    """Unmatched small and medium detections that are not radar ghosts -> dark_small events with p = p_boat.
 
-    dets needs the matched column from match(). Logs the share of large detections that matched:
-    a sudden drop signals a matching bug, and areas where most large ships are unmatched have poor AIS.
+    dets needs the matched column from match() and detect's ghost flag. Ghosts are faint azimuth copies of a much
+    brighter target, a false-alarm source, never a boat (#353); the simulator's events leave them out too.
+    Logs the share of large detections that matched: a sudden drop signals a matching bug, and areas where most
+    large ships are unmatched have poor AIS.
     """
     large = dets["size_class"] == "large"
     if large.any():
@@ -57,12 +59,29 @@ def dark_small_events(dets: pd.DataFrame) -> pd.DataFrame:
             dets.loc[large, "matched"].mean(),
             large.sum(),
         )
-    d = dets[dets["size_class"].isin(["small", "medium"]) & ~dets["matched"].astype(bool)]
+    d = dets[
+        dets["size_class"].isin(["small", "medium"])
+        & ~dets["matched"].astype(bool)
+        & ~dets["ghost"].astype(bool)
+    ]
     return pd.DataFrame({
         "event_id": "dark_small-" + d["det_id"].astype(str), "event_type": "dark_small", "time_utc": d["time_utc"],
         "x_m": d["x_m"], "y_m": d["y_m"], "cell_id": d["cell_id"], "p": d["p_boat"].astype(float),
         "duration_min": np.nan, "ship_key": None, "matched": False,
     }).reset_index(drop=True)  # fmt: skip
+
+
+def _dark_medium_events(dets: pd.DataFrame) -> pd.DataFrame:
+    """Unmatched medium detections -> dark_medium events (#344), for the fisheries lens.
+
+    The same rows also stay in dark_small (spec: dark_small covers small and medium; DECISIONS.md #344), so each
+    event type is a complete count on its own. Same columns and rules as dark_small, calm passes only.
+    """
+    ev = dark_small_events(dets[dets["size_class"] == "medium"])
+    return ev.assign(
+        event_type="dark_medium",
+        event_id=ev["event_id"].str.replace("dark_small-", "dark_medium-", n=1, regex=False),
+    )
 
 
 def _outside_exclusion_and_calm(
@@ -184,7 +203,7 @@ def ship_key(ship_id) -> str:
 def write_events(
     *frames: pd.DataFrame, provenance: Literal["simulated", "real"] = "real"
 ) -> pd.DataFrame:
-    """Write the dark_small and slowdown frames as the events stage file through core.io (schema check, config
+    """Write the dark_small, dark_medium and slowdown frames as the events stage file through core.io (schema check, config
     hash, provenance). Refuses any raw ship identifier column. Returns the frame it wrote."""
     raw = RAW_ID_COLUMNS & {c.lower() for f in frames for c in f.columns}
     if raw:
