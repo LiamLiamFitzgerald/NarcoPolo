@@ -18,6 +18,12 @@ validate-quick:  ## the same report with the reduced counts in config validate.q
 demo:  ## make all on top of an existing reports/validation.json (never runs validate)
 	uv run python -m scripts.demo
 
+data-push:  ## zip raw/ (no secrets) and upload it to the GitHub release data-latest
+	uv run python -m scripts.data_share push
+
+data-pull:  ## download release data-latest, check it, unpack into raw/
+	uv run python -m scripts.data_share pull
+
 test:
 	uv run ruff check .
 	uv run ruff format --check .

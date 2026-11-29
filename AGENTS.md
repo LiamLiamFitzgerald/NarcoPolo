@@ -33,6 +33,10 @@ You are one of several Claude Code agents building NarcoPolo, each working on on
 6. CI runs. Fix what they find. A human merges `integration` into `main` at checkpoints.
 7. Update your module's line in `STATUS.md`.
 
+## Sharing real data
+
+`raw/` never goes into git. To hand real downloads to another agent or laptop: `make data-push` (or `uv run python -m scripts.data_share push`) zips `raw/` without secret files and uploads it to the GitHub release `data-latest`, in parts if big. `make data-pull` downloads it, checks every part's SHA-256 and unpacks it into `raw/`. Needs `gh`, signed in. A push replaces the previous snapshot.
+
 ## Stop and escalate
 
 - Three failed CI fix attempts on the same issue: stop, label it `blocked`, write what you tried and the exact error, and wait for a human.
