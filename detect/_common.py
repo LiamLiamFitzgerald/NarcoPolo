@@ -15,6 +15,8 @@ _SPEC: dict[str, Any] = {
     "land_buffer_m": 300,
     "cfar_outer": 41,
     "cfar_guard": 11,
+    # #267: leave ring pixels already above alpha * mu_b out of the background (one pass). TODO(P1): config key.
+    "cfar_censor": True,
     # #341 fixed-target suppression: divide each real pass by the median of this many earlier passes of the same
     # relative orbit before CFAR. None = off: the ratio image's tail is heavier than the gamma tail alpha() assumes
     # (P1's simulator: open-sea false alarms ~0 -> 1.02 per km2 per pass), so it needs its own threshold first.
@@ -30,9 +32,10 @@ _SPEC: dict[str, Any] = {
     "ghost_db": 20,
     "ghost_tol_m": 200,
     "ghost_band_m": [4000, 8000],  # used when PRF is missing (issue 6)
-    # TODO(P4): Sentinel-1 heading per orbit direction is not in the spec (issue 6). Question issue to open.
-    "heading_ascending_deg": None,
-    "heading_descending_deg": None,
+    # Fallback heading per orbit direction when a pass has no heading_deg (issue 6; one-slice passes, #291).
+    # Values P2 measured from the real CDSE catalogue (slice-centre bearings, #291 comment). TODO(P1): config keys.
+    "heading_ascending_deg": 350.0,
+    "heading_descending_deg": 190.3,
     "ais_window_min": 30,
     "match_gate_m": 500,
 }
