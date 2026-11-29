@@ -1,4 +1,4 @@
-.PHONY: fetch sim all validate validate-quick demo test test-slow
+.PHONY: fetch sim all validate validate-quick demo test test-slow data-push data-pull
 
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
