@@ -1,4 +1,4 @@
-.PHONY: fetch sim all validate validate-quick demo test test-slow
+.PHONY: fetch sim all validate validate-quick demo test test-slow data-push data-pull
 
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
@@ -17,6 +17,12 @@ validate-quick:  ## the same report with the reduced counts in config validate.q
 
 demo:  ## make all on top of an existing reports/validation.json (never runs validate)
 	uv run python -m scripts.demo
+
+data-push:  ## zip raw/ (no secrets) and upload it to the GitHub release data-latest
+	uv run python -m scripts.data_share push
+
+data-pull:  ## download release data-latest, check it, unpack into raw/
+	uv run python -m scripts.data_share pull
 
 test:
 	uv run ruff check .
