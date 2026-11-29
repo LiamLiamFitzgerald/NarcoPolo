@@ -143,6 +143,10 @@ p4:
   ghost_db: 20
   ghost_tol_m: 200
   ghost_band_m: [4000, 8000] # ghost_offset_m when PRF is missing
+  # Fallback platform heading per orbit direction when a pass has no heading_deg (issue 6; one-slice passes).
+  # Measured by P2 from the real CDSE catalogue (slice-centre bearings), see #291 comments.
+  heading_ascending_deg: 350.0
+  heading_descending_deg: 190.3
   ais_window_min: 30
   match_gate_m: 500
   match_big_cost: 1000000000 # matching step 2: large finite cost
