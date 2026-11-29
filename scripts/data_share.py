@@ -127,22 +127,33 @@ def push(tag: str) -> None:
 
 
 def pull(tag: str) -> None:
+    # REST only: `gh release download` uses GraphQL, which Claude Code sessions can't reach
     with tempfile.TemporaryDirectory() as t:
         r = _gh(
-            "release",
-            "download",
-            tag,
-            "--repo",
-            REPO,
-            "--dir",
-            t,
-            "--pattern",
-            f"{NAME}*",
-            "--pattern",
-            "parts.json",
+            "api", f"repos/{REPO}/releases/tags/{tag}", "--jq", '.assets[] | "\\(.id) \\(.name)"'
         )
         if r.returncode != 0:
-            raise SystemExit(r.stderr)
+            raise SystemExit(r.stderr or f"no release {tag}")
+        for line in r.stdout.split("\n"):
+            if not line.strip():
+                continue
+            aid, name = line.split(" ", 1)
+            if not (name.startswith(NAME) or name == "parts.json"):
+                continue
+            with open(Path(t) / name, "wb") as f:
+                d = subprocess.run(
+                    [
+                        "gh",
+                        "api",
+                        "-H",
+                        "Accept: application/octet-stream",
+                        f"repos/{REPO}/releases/assets/{aid}",
+                    ],
+                    stdout=f,
+                    check=False,
+                )
+            if d.returncode != 0:
+                raise SystemExit(f"download of {name} failed")
         n = unpack(Path(t), io.raw_root())
         print(f"unpacked {n} files into {io.raw_root()}")
 
