@@ -43,15 +43,55 @@ def _exposure(observed: pd.DataFrame) -> pd.Series:
     return f.set_index(["cell_id", "date"])["exposure"]
 
 
-def _u_small(cells: pd.DataFrame, observed: pd.DataFrame) -> pd.Series:
+def _explained(observed, expected, layers) -> pd.MultiIndex | None:
+    """#321 "explain away": (cell_id, date) dark_small cell-days explained by known normal clustering, so they give
+    no drop-off evidence. A cell is a normal cluster if the inshore maps call it a fishing ground (inshore_frac >=
+    inshore_max) or its normal fishing-size activity (mean dark_medium mu) is in the top top_frac of cells. A
+    cell-day is explained only if that week's fishing level there is known and not above normal (weekly
+    (C + 0.5) / (mu + 0.5) of dark_medium <= 1). Unknown never explains anything away: without dark_medium rows,
+    or with NaN inshore_frac, the evidence stays."""
+    if expected is None or not len(observed):
+        return None
+    med = observed[(observed["event_type"] == "dark_medium") & (observed["level"] == FINE)]
+    med = med[med["exposure"] > 0]
+    exp = expected[expected["event_type"] == "dark_medium"]
+    if "fold" in exp.columns:
+        exp = exp[exp["fold"] == 0]
+    if not len(med) or not len(exp):
+        return None
+    m = med.assign(date=_days(med["date"])).merge(
+        exp.assign(date=_days(exp["date"]))[["cell_id", "date", "mu"]], on=["cell_id", "date"]
+    )
+    rate = m.groupby("cell_id")["mu"].mean()
+    clusters = set(rate.index[rate.rank(pct=True) > 1 - PARAMS["top_frac"]])
+    if layers is not None and "inshore_frac" in layers.columns:
+        f = layers.set_index("cell_id")["inshore_frac"]
+        clusters |= set(
+            f.index[f >= PARAMS["inshore_max"]]
+        )  # NaN is not >= : unknown maps add nothing
+    m["week"] = m["date"] - pd.to_timedelta(m["date"].dt.weekday, unit="D")
+    w = m.groupby(["cell_id", "week"])[["count", "mu"]].sum()
+    normal = w[(w["count"] + 0.5) / (w["mu"] + 0.5) <= 1].reset_index()
+    normal = normal[normal["cell_id"].isin(clusters)]
+    small = _small_rows(observed[observed["level"] == FINE])[["cell_id", "date"]].drop_duplicates()
+    small["week"] = small["date"] - pd.to_timedelta(small["date"].dt.weekday, unit="D")
+    hit = small.merge(normal[["cell_id", "week"]], on=["cell_id", "week"])
+    return pd.MultiIndex.from_frame(hit[["cell_id", "date"]])
+
+
+def _u_small(cells: pd.DataFrame, observed: pd.DataFrame, explained=None) -> pd.Series:
     """dark_small U per observed (cell_id, date), set to 0 where C = 0 (A5): tied ranks of quiet cell-days must
-    not hand every slowdown a link score. Unobserved cell-days have no row (fuse/cells holds E > 0 only)."""
+    not hand every slowdown a link score. Unobserved cell-days have no row (fuse/cells holds E > 0 only). Cell-days
+    in `explained` (#321, normal clustering) also get 0: ordinary fishing is not drop-off evidence."""
     count = _small_rows(observed[observed["level"] == FINE])[["cell_id", "date", "count"]]
     u = _small_rows(cells)[["cell_id", "date", "U"]].merge(
         count, on=["cell_id", "date"], how="left"
     )
     u["U"] = u["U"].where(u["count"] > 0, 0.0)
-    return u.set_index(["cell_id", "date"])["U"]
+    out = u.set_index(["cell_id", "date"])["U"]
+    if explained is not None and len(explained):
+        out = out.where(~out.index.isin(explained), 0.0)
+    return out
 
 
 def _window(s, series: pd.Series, nbrs, days) -> tuple[np.ndarray, pd.Timestamp]:
@@ -204,7 +244,7 @@ def _radar(series: pd.Series, T) -> pd.Series:
 
 
 def _link_slowdowns(
-    cells: pd.DataFrame, observed: pd.DataFrame, events: pd.DataFrame, T
+    cells: pd.DataFrame, observed: pd.DataFrame, events: pd.DataFrame, T, explained=None
 ) -> pd.DataFrame:
     """One row per slowdown event: X, L and age_days (T - date). X NaN: window outside the radar history, so no
     L; it counts only toward n_slowdowns. X = 0: follow-up unobserved, L NaN (never 0). Rows with an L are the
@@ -213,7 +253,7 @@ def _link_slowdowns(
     slow = events[events["event_type"] == "slowdown"]
     fine = observed.loc[observed["level"] == FINE, "cell_id"]
     nbrs = neighbours(sorted(set(fine) | set(slow["cell_id"])), PARAMS["link_radius_m"])
-    U, E = _radar(_u_small(cells, observed), T), _radar(_exposure(observed), T)
+    U, E = _radar(_u_small(cells, observed, explained), T), _radar(_exposure(observed), T)
     table = link_table(U, E, nbrs)
     out = slow[["event_id", "cell_id"]].assign(date=_days(slow["time_utc"]).to_numpy())
     u_slow = cells[cells["event_type"] == "slowdown"].assign(date=lambda f: _days(f["date"]))
@@ -518,18 +558,23 @@ def run(observed=None, expected=None, layers=None, travel=None, events=None, cel
 
 
 def _scored_sites(
-    cells: pd.DataFrame, observed: pd.DataFrame, expected: pd.DataFrame, events: pd.DataFrame, T
+    cells: pd.DataFrame,
+    observed: pd.DataFrame,
+    expected: pd.DataFrame,
+    events: pd.DataFrame,
+    T,
+    explained=None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """(sites, slowdowns, strongest): sites with S, p_perm (permutation through the link table), bh_flag (BH once
     over the tested sites), recurrence, followup_unobserved and agreement, ranked by S and suppressed to the top
     list; the linked slowdowns; and each site's strongest follow-up cell-day."""
     if events is None or not (events["event_type"] == "slowdown").any():
         return _empty_sites(), pd.DataFrame(), pd.DataFrame()
-    slow = _link_slowdowns(cells, observed, events, T)
+    slow = _link_slowdowns(cells, observed, events, T, explained)
     out = sites(slow)
     fine = observed.loc[observed["level"] == FINE, "cell_id"]
     nbrs = neighbours(sorted(set(fine) | set(slow["cell_id"])), PARAMS["link_radius_m"])
-    u_small = _radar(_u_small(cells, observed), T)
+    u_small = _radar(_u_small(cells, observed, explained), T)
     table = link_table(u_small, _radar(_exposure(observed), T), nbrs)
     p = permutation(slow, table)
     out["p_perm"] = p.reindex(out["site_id"]).to_numpy()
@@ -669,7 +714,9 @@ def _all(observed, expected, layers, travel, events, cells, T, piers=None):
     if T is None:
         T = pd.Timestamp(max(observed["date"])).date() if len(observed) else None
     hist = _history_cells(observed, expected, layers, events, T, cells)
-    s, slow, strongest = _scored_sites(hist, observed, expected, events, T)
+    s, slow, strongest = _scored_sites(
+        hist, observed, expected, events, T, _explained(observed, expected, layers)
+    )
     return _finish(s, slow, strongest, observed, expected, layers, travel, piers)
 
 
