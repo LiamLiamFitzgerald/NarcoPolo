@@ -51,7 +51,7 @@ It looks in open satellite data for the drop-off pattern itself:
 
 Every week it outputs a short briefing:
 
-- the **top 3 sites worth checking**, each with a one-line reason and a "Why, in detail" breakdown;
+- the **top sites worth checking**, each with a one-line reason and a "Why, in detail" breakdown;
 - the **piers worth watching** from the shore;
 - a **ship patrol route** from a base port (for the Naval Service, Haulbowline in Cork Harbour; a stand-in until crews set it) that fits the ship's hours; the planner explores sites it is unsure about, so the system does not only confirm itself;
 - an **aircraft sweep** line for the Air Corps;
@@ -214,15 +214,6 @@ A quick run uses fewer null runs, folds and seeds than the full `make validate` 
 
 Known Irish cases are kept as a sanity list only, never as tuning data.
 
-## What it cannot see
-
-- **Pick-ups between satellite passes.** Sentinel-1 passes a given spot every few days, so most pick-ups happen unseen. That is why we look for recurring *places* and use AIS (continuous) for the ship half.
-- **Small boats in rough seas.** Rough passes are treated as unobserved for small boats.
-- **Very small boats.** At Sentinel-1's resolution most boats under 12 m are missed even on calm passes (see the recall table).
-- **Anything without a look.** Unobserved cells are hatched on the map and say "No satellite look this week", never "0 boats".
-
-The output is "unusual", "worth checking" or "consistent with a drop-off". It never says "smuggling detected". **A human picks every patrol.** The tool only ranks places and explains why, in line with human oversight under the EU AI Act, Article 14.
-
 ## Principles
 
 1. **Find the drop, not the boat.** Score recurring offshore sites, not individual boats.
@@ -277,13 +268,6 @@ It opens a desktop window, or falls back to serving the page on `127.0.0.1` only
 | `patrol/`, `export/`, `dashboard/`, `pitch/` | Patrol plan and bandit; the frozen snapshot; the dashboard; the pitch | P7 |
 
 Key documents: [`docs/shared.md`](docs/shared.md) (design principles, data dictionary, every measure), [`docs/methods.md`](docs/methods.md) (methods audit), [`docs/learning.md`](docs/learning.md) (the learning layer), [`DECISIONS.md`](DECISIONS.md) (every decision, timestamped), [`STATUS.md`](STATUS.md) (per-module status).
-
-## Who it is for, and next steps
-
-- **Customer:** the agencies that task the ship: the Joint Task Force on drug interdiction (Naval Service, Revenue Customs, Garda) and, through Fisheries Watch, fishing crews and fisheries protection.
-- **Model:** open core, paid deployment and support, one licence per agency. It runs on one laptop, offline, from open data, so it is sovereign and cheap to run.
-- **Risk we say out loud:** Global Fishing Watch data is used under non-commercial terms. A paid deployment needs a licence from them or another AIS source.
-- **Next steps:** run the full pipeline on real Sentinel-1 scenes for the south coast; tune nothing on known cases; wire crews' answers into the bandit for a real season; authenticated Galileo signals (OSNMA) for trustworthy patrol position and time.
 
 ## Team and how we built it
 
