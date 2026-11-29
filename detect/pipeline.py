@@ -68,6 +68,17 @@ def _suppress_fixed(
         return vv / med[0], vh / med[1]
 
 
+_PASS_DTYPES = {
+    **dict.fromkeys(
+        ["row", "col", "x_m", "y_m", "peak_db", "peak_ratio_vv_db", "peak_ratio_vh_db"], float
+    ),
+    **dict.fromkeys(["pass_id", "det_id", "cell_id", "size_class"], str),
+    "ghost": bool,
+    "pol_agree": bool,
+    "n_px": int,
+}
+
+
 def run_pass(
     pass_id: str,
     img: tuple[np.ndarray, np.ndarray, dict[str, Any]] | None = None,
@@ -99,10 +110,10 @@ def run_pass(
         m, mu, _ = per_pol[pol]
         cands.loc[miss, col] = _ratio_db_at(m, mu, cands.loc[miss, "row"], cands.loc[miss, "col"])
     heading, offset = azimuth_heading(meta), ghost_offset_m(meta)
-    cands["ghost"] = [is_ghost(c, ghost_img, heading, offset) for _, c in cands.iterrows()]
+    cands["ghost"] = [
+        heading is not None and is_ghost(c, ghost_img, heading, offset) for _, c in cands.iterrows()
+    ]
     cands["size_class"] = size_class(cands["n_px"].to_numpy()) if len(cands) else []
-    cands["n_px"] = cands["n_px"].astype(int)
-    cands["pol_agree"] = cands["pol_agree"].astype(bool)
     cands["pass_id"] = pass_id
     cands["time_utc"] = pd.to_datetime(
         pd.Series(meta["start_time"], index=cands.index), utc=True
@@ -111,7 +122,9 @@ def run_pass(
         cell_ids(cands["x_m"].to_numpy(), cands["y_m"].to_numpy()) if len(cands) else []
     )
     cands["det_id"] = [f"{pass_id}-{i}" for i in range(len(cands))]
-    return cands
+    return cands.astype(
+        _PASS_DTYPES
+    )  # an empty pass would otherwise give float64 / object columns (#401)
 
 
 DETECTIONS_COLUMNS = list(SCHEMAS["detect/detections"].columns)

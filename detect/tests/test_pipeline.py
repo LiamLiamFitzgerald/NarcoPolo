@@ -111,11 +111,32 @@ def test_run_all_writes_schema_valid_detections_and_drops_rough_cells(tmp_path, 
     assert det["p_boat"].between(0, 1).all() and det["p_boat"].notna().all()
 
 
-def test_empty_pass_has_every_column():
+def test_empty_pass_has_every_column_with_its_dtype():  # #401: an empty pass made ghost float64
     s = make_scene(11, shape=(200, 200))
     c = run_pass("empty", _chip(s), masks=(s.land, s.static))
     assert len(c) == 0
     assert set(DETECTIONS_COLUMNS) - {"p_boat"} <= set(c.columns)
+    s7 = make_scene(7, shape=(300, 300), n_boats=5)
+    full = run_pass("full", _chip(s7), masks=(s7.land, s7.static))
+    assert len(full) and c.dtypes.drop("time_utc").equals(full[c.columns].dtypes.drop("time_utc"))
+    assert pd.concat([c, full])["ghost"].dtype == bool
+
+
+@pytest.mark.parametrize("orbit", ["ASCENDING", "DESCENDING", "descending", None])
+def test_null_heading_pass_runs(
+    orbit,
+):  # #401: fallback heading, or no ghost test if the direction is unknown
+    s = make_scene(
+        7, shape=(1200, 1200), n_boats=20, n_ships=2, land_cols=40
+    )  # ghosts planted at heading 350
+    vv, vh, meta = _chip(s)
+    meta = meta | {"heading_deg": None, "orbit_direction": orbit}
+    c = run_pass("nohead", (vv, vh, meta), masks=(s.land, s.static))
+    assert len(c) and c["ghost"].dtype == bool
+    if orbit == "ASCENDING":  # fallback 350 = the planted heading: its ghosts are found
+        assert c["ghost"].any()
+    if orbit is None:
+        assert not c["ghost"].any()
 
 
 def test_one_pol_ratio_next_to_mask_is_never_nan():
