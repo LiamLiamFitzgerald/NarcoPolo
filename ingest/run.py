@@ -1,6 +1,7 @@
 """make fetch: every raw/ file for the region and windows in config; idempotent through the cache.
 
-Order: ERA5 first (it picks the calm passes), then Sentinel-1 list -> select -> fetch, GFW, OSM, static.
+Order: ERA5 first (it picks the calm passes), then Sentinel-1 list -> select -> fetch, GFW, OSM, static
+(inshore, bathymetry, protected areas).
 Each source runs on its own: a failure is reported on stderr and the rest still run; FetchError at the end.
 The window end (last full UTC day) is pinned in raw/manifest.json["window"] on the first fetch, so a rerun
 on a later day sends the same requests and downloads nothing. Afterwards manifest["latest"] gets each
@@ -96,6 +97,7 @@ def fetch_all(config: Config) -> None:
     step("osm.fetch_coastline", lambda: osm.fetch_coastline(bbox))
     step("static.fetch_inshore", static.fetch_inshore)
     step("static.fetch_bathy", static.fetch_bathy)
+    step("static.fetch_protected", static.fetch_protected)
 
     latest = _latest(raw)
     manifest = _update_manifest(raw, latest=latest)

@@ -127,6 +127,11 @@ class Fakes:
             (osm, "fetch_piers", self._static("osm.fetch_piers", "osm_piers.geojson")),
             (osm, "fetch_coastline", self._static("osm.fetch_coastline", "coastline.gpkg")),
             (static, "fetch_bathy", self._static("static.fetch_bathy", "infomar_bathy.tif")),
+            (
+                static,
+                "fetch_protected",
+                lambda: [self._static("static.fetch_protected", "protected/sac.gpkg")()],
+            ),
         ):
             monkeypatch.setattr(mod, attr, fn)
         monkeypatch.setattr(
@@ -161,6 +166,7 @@ def test_order_era5_first_then_s1_gfw_osm_static(fakes):
         "osm.fetch_coastline",
         "static.fetch_inshore",
         "static.fetch_bathy",
+        "static.fetch_protected",
     ]
     radar_days = CFG["radar_history_days"]
     assert fakes.radar_window == (END - timedelta(days=radar_days - 1), END)
@@ -182,7 +188,7 @@ def test_windows_count_back_from_end(fakes, raw):
 def test_second_fetch_all_downloads_nothing(fakes, raw):
     run.fetch_all(CFG)
     first, n = _manifest(raw), len(fakes.downloads)
-    assert n == 9  # era5, scenes a and c, two gfw, two osm, inshore, bathy
+    assert n == 10  # era5, scenes a and c, two gfw, two osm, inshore, bathy, protected
     run.fetch_all(CFG)
     assert len(fakes.downloads) == n and _manifest(raw) == first
 
@@ -234,7 +240,7 @@ def test_a_failing_source_is_reported_and_the_rest_still_run(fakes, raw, down, c
     assert down in str(err.value)
     report = capsys.readouterr().err
     assert f"FAILED {down}" in report
-    assert "static.fetch_bathy" in fakes.calls  # the last source still ran
+    assert "static.fetch_protected" in fakes.calls  # the last source still ran
     assert "infomar_bathy.tif" in _manifest(raw)["files"]
     if down == "era5":  # no weather, so no calm passes to choose
         assert not any(c.startswith("s1.") for c in fakes.calls)

@@ -1,12 +1,15 @@
-"""Inshore fishing layers (BIM / Marine Institute, data.gov.ie) with survey extent, and INFOMAR bathymetry.
+"""Inshore fishing layers (BIM / Marine Institute, data.gov.ie) with survey extent, INFOMAR bathymetry, and
+protected and fishing-restricted areas (#322).
 
-Sources (URL + licence) come from config `ingest:` (inshore_layers, survey_extent, infomar_bathy; issues #215,
-#216). Nothing is guessed: a source not yet configured gets the empty offline placeholder, recorded as a stub.
+Sources (URL + licence) come from config `ingest:` (inshore_layers, survey_extent, infomar_bathy,
+protected_areas; issues #215, #216, #322). Nothing is guessed: a source not yet configured gets the empty offline placeholder, recorded as a stub.
 Downloads are kept as delivered; the only change is format conversion to GeoPackage / GeoTIFF.
 """
 
+import re
 import shutil
 import tempfile
+import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping
@@ -97,3 +100,41 @@ def fetch_bathy() -> Path:
     depth = np.full((1, 1, 1), np.nan, dtype=np.float32)
     write = lambda p: _stub.geotiff(p, depth, float(cfg["x0"]), float(cfg["y0"]) + _PX, _PX)
     return _stub.get(_stub.request("infomar_bathy", _stub.region()), "infomar_bathy.tif", write)
+
+
+_FEATURE_LAYER = re.compile(r"/FeatureServer/\d+/?$")
+
+
+def _region_query(url: str) -> str:
+    """An ArcGIS FeatureServer layer URL -> its query for every feature and field intersecting region_bbox,
+    as GeoJSON in WGS84. Any other URL is downloaded as given."""
+    if not _FEATURE_LAYER.search(url):
+        return url
+    lon_min, lat_min, lon_max, lat_max = _stub.region()
+    params = {
+        "where": "1=1",
+        "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326",
+        "spatialRel": "esriSpatialRelIntersects",
+        "outFields": "*",
+        "outSR": "4326",
+        "f": "geojson",
+    }
+    return f"{url.rstrip('/')}/query?{urllib.parse.urlencode(params)}"
+
+
+def fetch_protected() -> list[Path]:
+    """raw/protected/<name>.gpkg per configured source (`ingest.protected_areas: {name: {url, licence}}`):
+    SACs, SPAs, fishing-restricted zones, as published. Not configured: nothing is written, because an empty
+    placeholder would read as "no protected areas here"."""
+    sources: Mapping[str, Mapping[str, str]] = _settings().get("protected_areas") or {}
+    return [
+        _get(
+            f"protected/{name}",
+            {**src, "url": _region_query(src["url"])},
+            f"protected/{name}.gpkg",
+            _to_gpkg,
+        )
+        for name, src in sources.items()
+    ]

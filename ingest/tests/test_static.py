@@ -129,3 +129,79 @@ def test_unconfigured_sources_stay_offline_stubs(raw, monkeypatch):
         "infomar_bathy.tif",
     }
     assert all(e["request"]["stub"] is True for e in _files(raw).values())
+
+
+# protected areas (#322): any OGR source as delivered, or an ArcGIS FeatureServer layer queried for the region
+LAYER = "https://services.example/arcgis/rest/services/Sites/FeatureServer/3"
+
+
+@pytest.fixture
+def areas(simraw, tmp_path_factory):
+    """The simulator's survey-extent polygons, served as the GeoJSON an ArcGIS query returns."""
+    d = tmp_path_factory.mktemp("areas")
+    frame = pyogrio.read_dataframe(simraw / "inshore" / "survey_extent.gpkg").to_crs(4326)
+    pyogrio.write_dataframe(frame, d / "query.geojson", driver="GeoJSON")
+    return frame, d / "query.geojson"
+
+
+def _serve_areas(monkeypatch, areas, settings, calls):
+    monkeypatch.setattr(static, "_settings", lambda: {"protected_areas": settings})
+
+    def download(url, dest):
+        calls.append(url)
+        shutil.copy(areas[1], dest)
+
+    monkeypatch.setattr(static, "_download", download)
+
+
+def test_protected_areas_recover_the_served_polygons(raw, monkeypatch, areas):
+    calls = []
+    _serve_areas(monkeypatch, areas, {"sac": {"url": LAYER, "licence": LIC}}, calls)
+    paths = static.fetch_protected()
+    assert [p.relative_to(raw).as_posix() for p in paths] == ["protected/sac.gpkg"]
+    got = pyogrio.read_dataframe(paths[0], layer="sac")
+    assert len(got) == len(areas[0]) and got.crs == areas[0].crs
+    assert got.geometry.normalize().geom_equals_exact(areas[0].geometry.normalize(), 1e-9).all()
+    assert _files(raw)["protected/sac.gpkg"]["licence"] == LIC
+
+
+def test_featureserver_layer_is_queried_for_the_region_only(raw, monkeypatch, areas):
+    calls = []
+    _serve_areas(monkeypatch, areas, {"sac": {"url": LAYER, "licence": LIC}}, calls)
+    static.fetch_protected()
+    (url,) = calls
+    assert url.startswith(LAYER + "/query?")
+    query = dict(p.split("=", 1) for p in url.split("?", 1)[1].split("&"))
+    lon_min, lat_min, lon_max, lat_max = static._stub.region()
+    assert query["geometry"] == f"{lon_min}%2C{lat_min}%2C{lon_max}%2C{lat_max}"
+    assert query["inSR"] == query["outSR"] == "4326" and query["f"] == "geojson"
+    assert (
+        query["outFields"] == "%2A" and query["where"] == "1%3D1"
+    )  # every field, every feature: no filter
+
+
+def test_other_urls_are_downloaded_as_given(raw, monkeypatch, areas, tmp_path):
+    zipped = tmp_path / "bsa.zip"
+    with zipfile.ZipFile(zipped, "w") as z:
+        z.write(areas[1], "bsa.geojson")
+    calls = []
+    url = "https://portal.example/bsa.zip"
+    _serve_areas(monkeypatch, (areas[0], zipped), {"bsa": {"url": url, "licence": LIC}}, calls)
+    (path,) = static.fetch_protected()
+    assert calls == [url] and len(pyogrio.read_dataframe(path)) == len(areas[0])
+
+
+def test_protected_rerun_downloads_nothing(raw, monkeypatch, areas):
+    calls = []
+    src = {"sac": {"url": LAYER, "licence": LIC}, "spa": {"url": LAYER[:-1] + "4", "licence": LIC}}
+    _serve_areas(monkeypatch, areas, src, calls)
+    first = static.fetch_protected()
+    assert static.fetch_protected() == first and len(calls) == 2
+
+
+def test_unconfigured_protected_areas_write_nothing(raw, monkeypatch):
+    """An empty placeholder would read as 'no protected areas here': nothing is better than a false zero."""
+    monkeypatch.setattr(static, "_settings", dict)
+    monkeypatch.setattr(static, "_download", lambda *a: pytest.fail("downloaded unconfigured"))
+    assert static.fetch_protected() == []
+    assert not (raw / "manifest.json").exists()
