@@ -48,6 +48,13 @@
   /* charts: palette slots 1 and 2 in their fixed order (a documented passing pair), chart chrome, tooltip */
   --chart-1: #257de0; --chart-2: #f47230; --chart-grid: #eef0f2; --chart-axis: #d5d8dd;
   --md-inverse-surface: #1d2127; --md-inverse-on-surface: #f0f1f3;
+  /* 3D view (#409): the pastel scene of the coastal view, drawn by scene3d.js */
+  --s3-bg: #f3f5f1; --s3-land-lo: #c3d1b2; --s3-land-hi: #6f8a5f; --s3-coast: #4f86b8; --s3-seabed: #c9d8e3; --s3-water: #8fb9dd;
+  --s3-col-lo: #d5e0f7; --s3-col-hi: #4f7fe0; --s3-hot: #e8590c; --s3-site: #ff7a1a; --s3-known: #8b7fd1; --s3-known-edge: #6d5fc1;
+  --s3-lane: #94a3b8; --s3-outlier: #dc2626; --s3-slow: #475569; --s3-scan: #4f80e0; --s3-sat: #1f4fd1; --s3-ship: #6d28d9; --s3-air: #db2777;
+  --s3-pier: #ffffff; --s3-act-dropoff: #d9480f; --s3-act-fishing: #0f8a8a; --s3-act-routine: #8b7fd1; --s3-act-unexplained: #b7791f;
+  --s3-panel: rgba(255, 255, 255, 0.9); --s3-lbl-bg: #fff3e8; --s3-lbl-line: #f39a5b; --s3-lbl-ink: #7a2e06;
+  --s3-known-bg: #f1efff; --s3-known-ink: #3f3478; --s3-out-bg: #fff1f1; --s3-out-ink: #991b1b;
 
   /* the data label never changes with the theme: a simulated demo must never look real */
   --label-on: #ffffff; --label-simulated: #7a4a00; --label-real: #1e6b35; --label-mixed: #5b3fc4; --label-none: #5f6368;
@@ -75,6 +82,12 @@
   --map-bg: #161a1e; --cell-gap: #161a1e; --land: #24272b; --coast: #6b7077;
   --chart-1: #338ced; --chart-2: #e76624; --chart-grid: #262a2f; --chart-axis: #3a3f45;
   --md-inverse-surface: #e6e8eb; --md-inverse-on-surface: #1d2127;
+  --s3-bg: #0f1316; --s3-land-lo: #2c3a2a; --s3-land-hi: #7f9c6e; --s3-coast: #6aa3d6; --s3-seabed: #24323d; --s3-water: #3b5f80;
+  --s3-col-lo: #1d2a44; --s3-col-hi: #5b8cf0; --s3-hot: #f07a2e; --s3-site: #ff8a3a; --s3-known: #9d92e0; --s3-known-edge: #b3a9f0;
+  --s3-lane: #5b6676; --s3-outlier: #f05252; --s3-slow: #a3b1c2; --s3-scan: #6d9cf0; --s3-sat: #8fb0ff; --s3-ship: #a78bfa; --s3-air: #f472b6;
+  --s3-pier: #e6e8eb; --s3-act-dropoff: #ff6a2a; --s3-act-fishing: #2cc4c4; --s3-act-routine: #9d92e0; --s3-act-unexplained: #e0a84a;
+  --s3-panel: rgba(27, 30, 34, 0.9); --s3-lbl-bg: #3a2416; --s3-lbl-line: #c2622a; --s3-lbl-ink: #ffd9c2;
+  --s3-known-bg: #2a2540; --s3-known-ink: #d9d3ff; --s3-out-bg: #3a1a1a; --s3-out-ink: #ffc9c9;
 
   --label-on: #ffffff; --label-simulated: #7a4a00; --label-real: #1e6b35; --label-mixed: #5b3fc4; --label-none: #5f6368;
 }
@@ -404,6 +417,37 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 /* screens and navigation (#318) */
 .screen { animation: fade-in var(--dur-medium) var(--ease-decel); }
 .screen-title { font: 600 20px/28px var(--font); letter-spacing: -0.2px; margin: var(--sp-4) var(--sp-5) 0; }
+/* 3D view (#409) */
+.scene3d { position: relative; height: calc(100vh - 150px); min-height: 520px; margin: var(--sp-4) var(--sp-5); padding: 0; overflow: hidden; background: var(--s3-bg); }
+.scene3d > .empty { margin: var(--sp-6); }
+.s3-stage, .s3-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.s3-hud { position: absolute; z-index: 2; display: flex; gap: var(--sp-2); }
+.s3-top { top: var(--sp-3); left: var(--sp-3); right: var(--sp-3); justify-content: space-between; flex-wrap: wrap; }
+.s3-phases, .s3-ctrl { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+.s3-left { top: 64px; left: var(--sp-3); width: 240px; flex-direction: column; }
+.s3-right { top: 64px; right: var(--sp-3); width: 300px; flex-direction: column; }
+.s3-legend { bottom: var(--sp-3); left: var(--sp-3); right: var(--sp-3); flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font: var(--t-body-small); color: var(--md-on-surface-variant); pointer-events: none; }
+.s3-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: var(--sp-1); vertical-align: middle; }
+.s3-panel { background: var(--s3-panel); border: 1px solid var(--md-outline-variant); border-radius: var(--shape-md); padding: var(--sp-2) var(--sp-3); box-shadow: var(--elev-1); font: var(--t-body-small); }
+.s3-panel h3 { margin: 0 0 var(--sp-1); font: var(--t-label-large); }
+.s3-panel p { margin: 0 0 var(--sp-2); }
+.s3-stat { display: flex; justify-content: space-between; gap: var(--sp-2); padding: 2px 0; border-bottom: 1px solid var(--md-outline-variant); }
+.s3-stat:last-child { border: 0; } .s3-stat span { color: var(--md-on-surface-variant); } .s3-stat b { font: var(--t-title-small); font-variant-numeric: tabular-nums; }
+.s3-phase strong, .s3-alert strong { display: block; font: var(--t-label-medium); }
+.s3-alert { border-color: var(--s3-lbl-line); background: var(--s3-lbl-bg); color: var(--s3-lbl-ink); transition: opacity var(--dur-medium) var(--ease); }
+.s3-watch { margin: 0; padding: 0; list-style: none; } .s3-watch li { padding: 2px 0; }
+.s3-hexdot { display: inline-block; width: 10px; height: 10px; margin-right: var(--sp-1); background: var(--s3-outlier); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.s3-chart { display: none; } .scene3d.charts .s3-chart { display: block; } .s3-chart canvas { width: 100%; height: 72px; display: block; }
+.s3-labels { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.s3-lbl { position: absolute; transform: translate(-50%, -120%); font: var(--t-label-medium); white-space: nowrap; padding: 2px var(--sp-2); border-radius: var(--shape-sm);
+  background: var(--s3-lbl-bg); border: 1px solid var(--s3-lbl-line); color: var(--s3-lbl-ink); transition: opacity var(--dur-medium) var(--ease); }
+.s3-lbl.hot { border-width: 2px; } .s3-lbl.known { background: var(--s3-known-bg); border-color: var(--s3-known); color: var(--s3-known-ink); }
+.s3-lbl.out { background: var(--s3-out-bg); border-color: var(--s3-outlier); color: var(--s3-out-ink); }
+.s3-card { position: absolute; z-index: 3; max-width: 290px; padding: var(--sp-2) var(--sp-3); border-radius: var(--shape-md); font: var(--t-body-small);
+  background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); box-shadow: var(--elev-3); pointer-events: none; display: grid; gap: 2px; }
+.s3-card .act { font: var(--t-label-medium); } .s3-card .muted { color: inherit; opacity: 0.75; }
+@media (max-width: 900px) { .s3-right { display: none; } .s3-left { width: 200px; } }
+@media (max-width: 600px) { .s3-left, .s3-legend { display: none; } .scene3d { margin: var(--sp-2); } }
 .screen .figures { padding: var(--sp-4) var(--sp-5) 0; }
 .layout.single { grid-template-columns: minmax(0, 1fr); }
 
@@ -490,6 +534,7 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
   <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Drop-off watch</span></a>
   <a href="#fisheries" data-screen="fisheries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-5 11-3l4-3v12l-4-3c-4 2-8 1-11-3zM8 11.5h.01"/></svg><span>Fisheries watch</span></a>
   <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
+  <a href="#scene3d" data-screen="scene3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zm0 2.3L5.5 7.9 12 11.5l6.5-3.6zM5 9.6v6.2l6 3.4v-6.3zm14 0l-6 3.3v6.3l6-3.4z"/></svg><span>3D view</span></a>
   <a href="#limits" data-screen="limits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>What we couldn't see</span></a>
   <div class="side-foot">Places, not people</div>
 </nav>
@@ -551,6 +596,10 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
   <section class="screen" data-screen="plan" aria-labelledby="h-plan" hidden>
     <h2 class="screen-title" id="h-plan">What route, in what order, and why?</h2>
     <div class="layout single"><section class="card"><h2>Patrol plan</h2><div id="plan"><div class="skeleton"></div></div></section></div>
+  </section>
+  <section class="screen" data-screen="scene3d" aria-labelledby="h-3d" hidden>
+    <h2 class="screen-title" id="h-3d">What happened at sea in the last three weeks?</h2>
+    <div id="scene3dBox" class="card scene3d" role="region" aria-label="3D view of the coast: forecast columns, unusual cells, sites, vessel events with their labels, and patrol routes"><div class="skeleton"></div></div>
   </section>
   <section class="screen" data-screen="limits" aria-labelledby="h-limits" hidden>
     <h2 class="screen-title" id="h-limits">How much should we trust this week?</h2>
@@ -662,6 +711,10 @@ const PHRASES = {
   plan_on_station: "{h} h on station", plan_why: "Why here: {reason}",
   plan_explore_why: "An exploration visit: a lower-ranked site we check so the plan does not only confirm itself.",
   plan_stand_in: "The base port and start time are stand-ins on simulated data until they are set in config.yaml.",
+  // 3D view (#409)
+  s3_none: "This snapshot has no 3D scene yet. Run make all again to add it.",
+  s3_no_webgl: "The 3D view needs WebGL, which this browser or computer has turned off. Every other screen works without it.",
+  s3_failed: "The 3D view could not load its files from the dashboard folder. Every other screen still works.",
 };
 // phrases:end
 const t = (key, vars = {}) => String(PHRASES[key]).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
@@ -678,12 +731,35 @@ view.lens = initialLens();
 const inLens = s => view.lens === "both" || (s.lens ?? "dropoff") === view.lens;
 
 // Screens (#318): one question each, one link each.
-const SCREENS = ["this-week", "dropoff", "fisheries", "plan", "limits"];
+const SCREENS = ["this-week", "dropoff", "fisheries", "plan", "scene3d", "limits"];
 function route() {
   const want = location.hash.slice(1).split("&")[0], name = SCREENS.includes(want) ? want : "this-week";
   for (const sec of document.querySelectorAll(".screen")) sec.hidden = sec.dataset.screen !== name;
   for (const a of document.querySelectorAll("#nav a")) a.setAttribute("aria-current", a.dataset.screen === name ? "page" : "false");
   if (name === "this-week" && ext) drawScale();
+  if (name === "scene3d") openScene3d();
+}
+
+// 3D view (#409): three.js r128 (MIT, vendored in dashboard/vendor, nothing from the internet) and scene3d.js
+// load only when the screen first opens, so the briefing stays light. Without WebGL a plain message shows.
+const SCENE_FILES = ["vendor/three.min.js", "vendor/OrbitControls.js", "vendor/CopyShader.js", "vendor/LuminosityHighPassShader.js",
+  "vendor/EffectComposer.js", "vendor/RenderPass.js", "vendor/ShaderPass.js", "vendor/UnrealBloomPass.js", "scene3d.js"];
+let scene3d = null;
+function hasWebGL() {
+  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl") || c.getContext("experimental-webgl")); } catch (e) { return false; }
+}
+async function openScene3d() {
+  if (scene3d || !snap) return;
+  const box = document.getElementById("scene3dBox");
+  if (!snap.cells.scene3d) { scene3d = "none"; box.replaceChildren(empty(t("s3_none"), "info")); return; }
+  if (!hasWebGL()) { scene3d = "none"; box.replaceChildren(empty(t("s3_no_webgl"), "info")); return; }
+  scene3d = "loading";
+  try {
+    for (const f of SCENE_FILES) {
+      await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = fail; document.head.append(s); });
+    }
+    scene3d = window.NP3D.start(box, snap, { lens: view.lens });
+  } catch (e) { scene3d = "none"; box.replaceChildren(empty(t("s3_failed"), "warning")); }
 }
 function go(name) { if (location.hash.slice(1).split("&")[0] === name) route(); else location.hash = name; }
 addEventListener("hashchange", route);
@@ -1215,6 +1291,7 @@ function setLens(l) {
   try { localStorage.setItem("np-lens", l); } catch (e) { /* this visit only */ }
   if (!snap) return;
   drawOverlays(); drawSiteList(); drawTop3();
+  if (scene3d?.setLens) scene3d.setLens(l);
 }
 
 function drawSiteList() {
