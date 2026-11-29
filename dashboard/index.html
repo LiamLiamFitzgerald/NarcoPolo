@@ -648,6 +648,7 @@ const PHRASES = {
   // "we checked" (#317): kept in patrol/outcomes, which patrol learns from (#339); a draft file before contract 329
   outcome_q: "We checked this site this week:", outcome_found_something: "Found something",
   outcome_found_nothing: "Found nothing", outcome_not_visited: "Not visited",
+  outcome_hint: "Your answer changes the plan for the weeks after this one.",
   outcome_saved: "Saved. Plans for the weeks after this one will learn from it.",
   outcome_saved_draft: "Saved to a draft file. Plans will learn from it once the outcomes file is agreed (issue 329).",
   outcome_failed: "Not saved: open the dashboard window or the local server to record answers.",
@@ -656,6 +657,11 @@ const PHRASES = {
   mix_na: "Only the 0 % fisheries plan exists until fisheries data arrives (issue 321).",
   mix_ready: "Each mix is a plan the pipeline made: switching shows it, nothing is recomputed here.",
   reason_exploit: "best bet", reason_explore: "exploration visit",
+  plan_ship: "Ship (sea route)", plan_aircraft: "Aircraft", plan_none: "Nothing worth the trip within the time budget.",
+  plan_all_stops: "All {n} stops", plan_base: "Base", plan_base_stand_in: "base · simulated stand-in",
+  plan_on_station: "{h} h on station", plan_why: "Why here: {reason}",
+  plan_explore_why: "An exploration visit: a lower-ranked site we check so the plan does not only confirm itself.",
+  plan_stand_in: "The base port and start time are stand-ins on simulated data until they are set in config.yaml.",
 };
 // phrases:end
 const t = (key, vars = {}) => String(PHRASES[key]).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
@@ -1153,7 +1159,7 @@ async function loadOutcomes() {
 }
 
 function outcomeButtons(s) {
-  const note = h("p", { className: "muted outcome-note", "aria-live": "polite" });
+  const note = h("p", { className: "muted outcome-note", "aria-live": "polite" }, t("outcome_hint"));
   const group = h("div", { className: "outcome", role: "group", "aria-label": t("outcome_q") });
   const paint = () => group.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(view.outcomes?.[s.id] === b.dataset.v)));
   for (const v of ["found_something", "found_nothing", "not_visited"]) {
@@ -1476,24 +1482,27 @@ function scheduleChart(asset, stops, budget) {
 function drawPlan() {
   const box = document.getElementById("plan"), fig = snap.meta.figures ?? {};
   const parts = Object.entries(currentPlan()).flatMap(([asset, stops]) => {
-    if (stops.length <= 2) return [h("h3", {}, asset === "ship" ? "Ship (sea route)" : "Aircraft"), empty("Nothing worth the trip within the time budget.")];
-    const card = stops.every(s => s.at_h !== undefined) ? scheduleChart(asset, stops, fig[`${asset}_budget_h`]) : h("h3", {}, asset);
+    if (stops.length <= 2) return [h("h3", {}, t(`plan_${asset}`)), empty(t("plan_none"))];
+    const card = stops.every(s => s.at_h !== undefined) ? scheduleChart(asset, stops, fig[`${asset}_budget_h`]) : h("h3", {}, t(`plan_${asset}`));
+    // Each stop names the lens that put it there and the site's first reason (the plan's "every stop is tagged").
     const list = h("ol", { className: "timeline" }, ...stops.map(s => {
-      const tags = [];
-      if (s.id === "base") tags.push(h("span", { className: "tag" }, s.stand_in ? "base · simulated stand-in" : "base"));
-      if (isExplore(s)) tags.push(h("span", { className: "tag explore" }, "exploration visit"));
-      if (s.not_significant) tags.push(h("span", { className: "tag" }, "not significant"));
-      if (s.lens) tags.push(h("span", { className: `lens-chip ${s.lens}` }, t(`lens_${s.lens}`)));
+      const base = s.id === "base", lens = base ? null : (s.lens ?? "dropoff"), tags = [];
+      if (base) tags.push(h("span", { className: "tag" }, t(s.stand_in ? "plan_base_stand_in" : "plan_base")));
+      if (lens) tags.push(h("span", { className: `lens-chip ${lens}` }, t(`lens_${lens}`)));
+      if (isExplore(s)) tags.push(h("span", { className: "tag explore" }, t("reason_explore")));
       if (s.reason === "exploit") tags.push(h("span", { className: "tag" }, t("reason_exploit")));
+      if (s.not_significant) tags.push(h("span", { className: "tag" }, t("not_significant")));
+      const site = base ? null : snap.sites.find(q => q.id === s.id && (q.lens ?? "dropoff") === lens) ?? snap.sites.find(q => q.id === s.id);
+      const why = isExplore(s) ? t("plan_explore_why") : site?.reasons?.[0] ? t("plan_why", { reason: site.reasons[0] }) : "";
       return h("li", {}, h("div", { className: "time" }, `${s.arrival_utc.slice(5, 10)} ${s.arrival_utc.slice(11, 16)} UTC`),
-        h("div", { className: "headline" }, h("span", {}, s.id === "base" ? "Base" : s.id), ...tags),
-        s.id === "base" ? "" : h("div", { className: "supporting" }, `${s.dwell_h} h on station`));
+        h("div", { className: "headline" }, h("span", {}, base ? t("plan_base") : s.id), ...tags),
+        base ? "" : h("div", { className: "supporting" }, t("plan_on_station", { h: s.dwell_h })),
+        why ? h("div", { className: "supporting why" }, why) : "");
     }));
-    return [card, h("details", {}, h("summary", { className: "state" }, `All ${stops.length} stops`), list)];
+    return [card, h("details", { open: asset === "ship" }, h("summary", { className: "state" }, t("plan_all_stops", { n: stops.length })), list)];
   });
   box.replaceChildren(missionMix(), ...parts);
-  if (Object.values(snap.plan).some(st => st[0]?.stand_in))
-    box.append(h("p", { className: "muted" }, "The base port and start time are stand-ins on simulated data until they are set in config.yaml."));
+  if (Object.values(snap.plan).some(st => st[0]?.stand_in)) box.append(h("p", { className: "muted" }, t("plan_stand_in")));
 }
 
 // Mission mix (#316, #338): the slider only switches between plans export made (meta.mission_mix.plans; 0 % is
