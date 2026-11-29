@@ -24,15 +24,19 @@
    overlay pair passes CVD and normal-vision separation in both modes. */
 :root {
   color-scheme: light;
-  --md-primary: #006a6a; --md-on-primary: #ffffff;
-  --md-primary-container: #9cf1f0; --md-on-primary-container: #002020;
-  --md-secondary-container: #cce8e7; --md-on-secondary-container: #051f1f;
-  --md-tertiary-container: #d3e4ff; --md-on-tertiary-container: #041c35;
+  /* #390: near-monochrome chrome (greys, near-black, white); colour is kept for data marks and the data label */
+  --md-primary: #1d2127; --md-on-primary: #ffffff;
+  --md-primary-container: #e8eaed; --md-on-primary-container: #1d2127;
+  --md-secondary-container: #eceef1; --md-on-secondary-container: #1d2127;
+  --md-tertiary-container: #e6e9f2; --md-on-tertiary-container: #1f2a44;
   --md-error: #ba1a1a; --md-error-container: #ffdad6; --md-on-error-container: #410002;
-  --md-surface: #f4fbfa; --md-surface-container-lowest: #ffffff; --md-surface-container-low: #eff5f4;
-  --md-surface-container: #e9efee; --md-surface-container-high: #e3e9e8; --md-surface-container-highest: #dde4e3;
-  --md-on-surface: #161d1d; --md-on-surface-variant: #3f4948; --md-outline: #6f7979; --md-outline-variant: #bec9c8;
-  --md-shadow: rgba(0, 0, 0, 0.3); --md-shadow-soft: rgba(0, 0, 0, 0.15); --md-scrim: rgba(0, 0, 0, 0.32);
+  --md-surface: #f5f6f8; --md-surface-container-lowest: #ffffff; --md-surface-container-low: #f8f9fa;
+  --md-surface-container: #f0f1f3; --md-surface-container-high: #eaebee; --md-surface-container-highest: #e3e5e8;
+  --md-on-surface: #16181c; --md-on-surface-variant: #5a6068; --md-outline: #868b93; --md-outline-variant: #e1e3e7;
+  --md-shadow: rgba(17, 24, 39, 0.05); --md-shadow-soft: rgba(17, 24, 39, 0.04); --md-scrim: rgba(0, 0, 0, 0.32);
+  /* #387: a third, wide ambient shadow layer and the page's soft background glows (light: tinted with the primary hue) */
+  --md-shadow-ambient: rgba(17, 24, 39, 0.07); --card-bg: #ffffff; --canvas: #e9ebee; --frame-shadow: rgba(17, 24, 39, 0.10);
+  --bg-glow-1: rgba(255, 255, 255, 0.8); --bg-glow-2: rgba(255, 255, 255, 0.5);
 
   /* data: sequential (one hue, light to dark), diverging (blue - grey - red), unobserved hatching */
   --seq-0: #cce3fd; --seq-1: #84b9f3; --seq-2: #338ced; --seq-3: #1b64be; --seq-4: #0e3d7e;
@@ -40,25 +44,27 @@
   --div-p1: #f5c9c5; --div-p2: #f6a29b; --div-p3: #f37872; --div-p4: #ec4647;
   --hatch-bg: #f6f6f6; --hatch-line: #8c8c8c; --lane-line: #16355c;
   --site: #f47230; --explore: #6a4ce2; --ink: #161d1d; --ring: #ffffff;
-  --map-bg: #e9efee; --cell-gap: #e9efee; --land: #e2ddd1; --coast: #857f72;
+  --map-bg: #e7edf2; --cell-gap: #e7edf2; --land: #f7f6f2; --coast: #a9a59b;
   /* charts: palette slots 1 and 2 in their fixed order (a documented passing pair), chart chrome, tooltip */
-  --chart-1: #257de0; --chart-2: #f47230; --chart-grid: #e7e7e7; --chart-axis: #c2c2c2;
-  --md-inverse-surface: #2b3231; --md-inverse-on-surface: #ecf2f1;
+  --chart-1: #257de0; --chart-2: #f47230; --chart-grid: #eef0f2; --chart-axis: #d5d8dd;
+  --md-inverse-surface: #1d2127; --md-inverse-on-surface: #f0f1f3;
 
   /* the data label never changes with the theme: a simulated demo must never look real */
   --label-on: #ffffff; --label-simulated: #7a4a00; --label-real: #1e6b35; --label-mixed: #5b3fc4; --label-none: #5f6368;
 }
 :root[data-mode="dark"] {
   color-scheme: dark;
-  --md-primary: #80d5d4; --md-on-primary: #003737;
-  --md-primary-container: #004f4f; --md-on-primary-container: #9cf1f0;
-  --md-secondary-container: #324b4b; --md-on-secondary-container: #cce8e7;
-  --md-tertiary-container: #334863; --md-on-tertiary-container: #d3e4ff;
+  --md-primary: #eceef1; --md-on-primary: #15171a;
+  --md-primary-container: #2c3036; --md-on-primary-container: #eceef1;
+  --md-secondary-container: #2a2e34; --md-on-secondary-container: #eceef1;
+  --md-tertiary-container: #2b3344; --md-on-tertiary-container: #d6def0;
   --md-error: #ffb4ab; --md-error-container: #93000a; --md-on-error-container: #ffdad6;
-  --md-surface: #0e1514; --md-surface-container-lowest: #090f0f; --md-surface-container-low: #161d1d;
-  --md-surface-container: #1a2121; --md-surface-container-high: #252b2b; --md-surface-container-highest: #303636;
-  --md-on-surface: #dde4e3; --md-on-surface-variant: #bec9c8; --md-outline: #899392; --md-outline-variant: #3f4948;
-  --md-shadow: rgba(0, 0, 0, 0.6); --md-shadow-soft: rgba(0, 0, 0, 0.3); --md-scrim: rgba(0, 0, 0, 0.5);
+  --md-surface: #131518; --md-surface-container-lowest: #1b1e22; --md-surface-container-low: #181b1f;
+  --md-surface-container: #1f2226; --md-surface-container-high: #262a2f; --md-surface-container-highest: #2e3238;
+  --md-on-surface: #e6e8eb; --md-on-surface-variant: #a3a9b1; --md-outline: #737981; --md-outline-variant: #2e3237;
+  --md-shadow: rgba(0, 0, 0, 0.35); --md-shadow-soft: rgba(0, 0, 0, 0.25); --md-scrim: rgba(0, 0, 0, 0.5);
+  --md-shadow-ambient: rgba(0, 0, 0, 0.35); --card-bg: #1b1e22; --canvas: #0b0c0e; --frame-shadow: rgba(0, 0, 0, 0.5);
+  --bg-glow-1: rgba(255, 255, 255, 0.03); --bg-glow-2: rgba(255, 255, 255, 0.02);
 
   /* dark mode is selected, not flipped: low values recede into the dark surface */
   --seq-0: #0e3d7e; --seq-1: #1b64be; --seq-2: #338ced; --seq-3: #84b9f3; --seq-4: #cce3fd;
@@ -66,9 +72,9 @@
   --div-p1: #634543; --div-p2: #8f504e; --div-p3: #bc5a59; --div-p4: #eb6263;
   --hatch-bg: #1f1f1f; --hatch-line: #8a8a8a; --lane-line: #b3c8e8;
   --site: #e76624; --explore: #9887ef; --ink: #dde4e3; --ring: #090f0f;
-  --map-bg: #1a2121; --cell-gap: #1a2121; --land: #2c2a25; --coast: #8f897b;
-  --chart-1: #338ced; --chart-2: #e76624; --chart-grid: #303030; --chart-axis: #474747;
-  --md-inverse-surface: #dde4e3; --md-inverse-on-surface: #2b3231;
+  --map-bg: #161a1e; --cell-gap: #161a1e; --land: #24272b; --coast: #6b7077;
+  --chart-1: #338ced; --chart-2: #e76624; --chart-grid: #262a2f; --chart-axis: #3a3f45;
+  --md-inverse-surface: #e6e8eb; --md-inverse-on-surface: #1d2127;
 
   --label-on: #ffffff; --label-simulated: #7a4a00; --label-real: #1e6b35; --label-mixed: #5b3fc4; --label-none: #5f6368;
 }
@@ -89,15 +95,15 @@
   --t-label-medium: 500 12px/16px var(--font);
   --t-label-small: 500 11px/16px var(--font);
   /* shape and spacing (4 dp grid) */
-  --shape-xs: 4px; --shape-sm: 8px; --shape-md: 12px; --shape-lg: 16px; --shape-xl: 28px; --shape-full: 999px;
+  --shape-xs: 4px; --shape-sm: 8px; --shape-md: 10px; --shape-lg: 12px; --shape-xl: 28px; --shape-full: 999px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
-  /* elevation (#277): two layers each, a tight key shadow and a soft ambient one */
+  /* elevation (#277, deeper in #387): three layers each, a tight key shadow, a soft drop and a wide ambient one */
   --elev-0: none;
-  --elev-1: 0 1px 2px var(--md-shadow), 0 1px 3px 1px var(--md-shadow-soft);
-  --elev-2: 0 1px 2px var(--md-shadow), 0 2px 6px 2px var(--md-shadow-soft);
-  --elev-3: 0 1px 3px var(--md-shadow), 0 4px 8px 3px var(--md-shadow-soft);
-  --elev-4: 0 2px 3px var(--md-shadow), 0 6px 10px 4px var(--md-shadow-soft);
-  --elev-5: 0 4px 4px var(--md-shadow), 0 8px 12px 6px var(--md-shadow-soft);
+  --elev-1: 0 1px 2px var(--md-shadow), 0 4px 12px -2px var(--md-shadow-soft), 0 12px 28px -12px var(--md-shadow-ambient);
+  --elev-2: 0 1px 3px var(--md-shadow), 0 8px 20px -4px var(--md-shadow-soft), 0 20px 44px -16px var(--md-shadow-ambient);
+  --elev-3: 0 2px 4px var(--md-shadow), 0 12px 28px -6px var(--md-shadow-soft), 0 28px 60px -20px var(--md-shadow-ambient);
+  --elev-4: 0 3px 6px var(--md-shadow), 0 16px 36px -8px var(--md-shadow-soft), 0 36px 72px -24px var(--md-shadow-ambient);
+  --elev-5: 0 4px 8px var(--md-shadow), 0 24px 48px -10px var(--md-shadow-soft), 0 48px 96px -28px var(--md-shadow-ambient);
   /* motion (#278): durations and Material easings */
   --dur-short: 150ms; --dur-medium: 280ms; --dur-long: 450ms; --dur: var(--dur-short);
   --ease: cubic-bezier(0.2, 0, 0, 1); --ease-decel: cubic-bezier(0.05, 0.7, 0.1, 1); --ease-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
@@ -106,7 +112,30 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; } /* component rules set display, which would otherwise beat the attribute */
 html { scroll-behavior: smooth; }
-body { margin: 0; font: var(--t-body-medium); background: var(--md-surface); color: var(--md-on-surface); -webkit-font-smoothing: antialiased; }
+body { margin: 0; font: var(--t-body-medium); color: var(--md-on-surface); -webkit-font-smoothing: antialiased; min-height: 100vh;
+  background: radial-gradient(1400px 700px at 50% -20%, var(--bg-glow-1), transparent 70%), var(--canvas); background-attachment: fixed; }
+/* #390: one framed app shell: a sidebar for the screens, the briefing beside it */
+.shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); max-width: 1680px; margin: var(--sp-5) auto; min-height: calc(100vh - 40px);
+  background: linear-gradient(to right, var(--card-bg) 223px, var(--md-outline-variant) 223px 224px, var(--md-surface) 224px);
+  border-radius: 20px; box-shadow: 0 2px 6px var(--md-shadow), 0 30px 80px -20px var(--frame-shadow); }
+.main-col { min-width: 0; }
+.side { position: sticky; top: 0; align-self: start; height: 100vh; max-height: calc(100vh - 40px); display: flex; flex-direction: column; gap: 2px;
+  padding: var(--sp-5) var(--sp-3); }
+.side .brand { padding: 0 var(--sp-3) var(--sp-5); }
+.side a { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); min-height: 40px; border-radius: var(--shape-md);
+  font: var(--t-label-large); color: var(--md-on-surface-variant); text-decoration: none; transition: background-color var(--dur-short) var(--ease), color var(--dur-short) var(--ease); }
+.side a svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.side a:hover { background: var(--md-surface-container); color: var(--md-on-surface); }
+.side a[aria-current="page"] { background: var(--md-secondary-container); color: var(--md-on-surface); }
+.side .side-foot { margin-top: auto; padding: var(--sp-3); font: var(--t-body-small); color: var(--md-on-surface-variant); }
+@media (max-width: 899px) {
+  .shell { display: block; margin: 0; border-radius: 0; box-shadow: none; padding-bottom: 72px; background: var(--md-surface); }
+  .side { position: fixed; z-index: 10; inset: auto 0 0 0; height: auto; max-height: none; flex-direction: row; justify-content: space-around;
+    padding: var(--sp-1); background: var(--card-bg); border-top: 1px solid var(--md-outline-variant); box-shadow: 0 -8px 24px var(--md-shadow-soft); }
+  .side .brand, .side .side-foot { display: none; }
+  .side a { flex: 1 1 0; flex-direction: column; gap: 2px; padding: var(--sp-1); min-width: 0; font: var(--t-label-small); text-align: center; }
+  .side a span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 h2 { font: var(--t-title-medium); margin: 0 0 var(--sp-3); }
 h3 { font: var(--t-title-small); margin: var(--sp-4) 0 var(--sp-2); }
 button { font: inherit; color: inherit; }
@@ -130,11 +159,11 @@ button { font: inherit; color: inherit; }
 
 /* top app bar: flat at rest, rises once the page scrolls */
 .appbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
-  padding: var(--sp-2) var(--sp-4); background: var(--md-surface); box-shadow: var(--elev-0);
+  padding: var(--sp-3) var(--sp-5); background: var(--md-surface); box-shadow: var(--elev-0); border-radius: 0 20px 0 0;
   transition: box-shadow var(--dur-medium) var(--ease), background-color var(--dur-medium) var(--ease); }
-.appbar.scrolled { background: var(--md-surface-container); box-shadow: var(--elev-2); }
-.brand { margin: 0; font: var(--t-title-large); display: flex; align-items: center; gap: var(--sp-2); letter-spacing: 0.2px; }
-.brand svg { width: 28px; height: 28px; fill: var(--md-primary); }
+.appbar.scrolled { box-shadow: 0 1px 0 var(--md-outline-variant); }
+.brand { margin: 0; font: 600 17px/24px var(--font); display: flex; align-items: center; gap: var(--sp-2); letter-spacing: -0.2px; }
+.brand svg { width: 26px; height: 26px; fill: var(--md-primary); }
 .spacer { flex: 1; }
 #banner { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-radius: var(--shape-sm);
   font: var(--t-label-large); color: var(--label-on); background: var(--label-none); box-shadow: var(--elev-1); }
@@ -145,27 +174,33 @@ button { font: inherit; color: inherit; }
 .icon-btn { width: 40px; height: 40px; border-radius: var(--shape-full); display: inline-grid; place-items: center; color: var(--md-on-surface-variant); }
 
 /* headline figures (#279) */
-.figures { display: grid; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) 0; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-.figure { background: var(--md-surface-container-lowest); border-radius: var(--shape-lg); padding: var(--sp-4) var(--sp-5); box-shadow: var(--elev-1);
+.figures { display: grid; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5) 0; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.figure { background: var(--card-bg); border-radius: var(--shape-lg); padding: var(--sp-4) var(--sp-5); box-shadow: var(--elev-1);
   transition: box-shadow var(--dur-medium) var(--ease), transform var(--dur-medium) var(--ease); }
-.figure:hover { box-shadow: var(--elev-3); transform: translateY(-1px); }
-.figure .label { font: var(--t-label-medium); color: var(--md-on-surface-variant); text-transform: uppercase; letter-spacing: 0.6px; }
-.figure .value { font: var(--t-display-small); color: var(--md-on-surface); margin-top: var(--sp-1); font-variant-numeric: tabular-nums; }
+.figure:hover { box-shadow: var(--elev-2); transform: translateY(-1px); }
+.figure { position: relative; }
+.figure .label { font: var(--t-label-medium); color: var(--md-on-surface-variant); }
+.figure .value { font: 600 30px/38px var(--font); letter-spacing: -0.5px; color: var(--md-on-surface); margin-top: var(--sp-2); font-variant-numeric: tabular-nums; }
+.figure.gauge { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); }
+.ring { width: 72px; height: 72px; }
+.ring circle { fill: none; stroke-width: 7; }
+.ring .track { stroke: var(--md-surface-container-high); }
+.ring .arc { stroke: var(--md-on-surface); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
 .figure .value small { font: var(--t-title-medium); color: var(--md-on-surface-variant); }
 .figure .sub { font: var(--t-body-small); color: var(--md-on-surface-variant); margin-top: var(--sp-1); }
 .figure.na .value { font: var(--t-title-medium); color: var(--md-on-surface-variant); }
 .figure .value.date { font: var(--t-headline-small); white-space: nowrap; margin-top: var(--sp-3); }
 
 /* segmented buttons (heat map, theme, chart or table) and chips (weeks, overlays) */
-.seg { display: inline-flex; border: 1px solid var(--md-outline); border-radius: var(--shape-full); overflow: hidden; max-width: 100%; flex-wrap: wrap; }
-.seg button { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: 0 var(--sp-4); font: var(--t-label-large);
-  color: var(--md-on-surface); border-left: 1px solid var(--md-outline); transition: background-color var(--dur-medium) var(--ease); }
+.seg { display: inline-flex; border: 1px solid var(--md-outline-variant); border-radius: var(--shape-full); background: var(--card-bg); overflow: hidden; max-width: 100%; flex-wrap: wrap; }
+.seg button { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 34px; padding: 0 var(--sp-4); font: var(--t-label-large);
+  color: var(--md-on-surface); border-left: 1px solid var(--md-outline-variant); transition: background-color var(--dur-medium) var(--ease); }
 .seg button:first-child { border-left: 0; }
 .seg button[aria-checked="true"], .seg button[aria-pressed="true"] { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
 .seg.compact button { padding: 0 var(--sp-3); min-height: 32px; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-.chip { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-3); border-radius: var(--shape-sm);
-  border: 1px solid var(--md-outline); font: var(--t-label-large); color: var(--md-on-surface-variant);
+.chip { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-3); border-radius: var(--shape-full);
+  border: 1px solid var(--md-outline-variant); background: var(--card-bg); font: var(--t-label-large); color: var(--md-on-surface-variant);
   transition: background-color var(--dur-medium) var(--ease), color var(--dur-medium) var(--ease), box-shadow var(--dur-short) var(--ease); }
 .chip:hover { box-shadow: var(--elev-1); }
 .chip[aria-checked="true"], .chip[aria-pressed="true"] { background: var(--md-secondary-container); color: var(--md-on-secondary-container); border-color: transparent; }
@@ -173,25 +208,24 @@ button { font: inherit; color: inherit; }
 .tag { display: inline-flex; align-items: center; padding: 0 var(--sp-2); min-height: 20px; border-radius: var(--shape-xs);
   font: var(--t-label-medium); background: var(--md-surface-container-highest); color: var(--md-on-surface-variant); }
 .tag.explore { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
-.tonal-btn { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: 0 var(--sp-6) 0 var(--sp-4);
+.tonal-btn { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 34px; padding: 0 var(--sp-6) 0 var(--sp-4);
   border-radius: var(--shape-full); font: var(--t-label-large); background: var(--md-secondary-container); color: var(--md-on-secondary-container);
   transition: box-shadow var(--dur-short) var(--ease); }
 .tonal-btn:hover { box-shadow: var(--elev-1); }
 
 /* layout by window size class: compact < 600, medium 600 to 839, expanded >= 840 */
-.layout { display: grid; gap: var(--sp-4); padding: var(--sp-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.layout { display: grid; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); grid-template-columns: minmax(0, 1fr); align-items: start; }
 .col-main { display: grid; gap: var(--sp-4); min-width: 0; }
 .panels { display: grid; gap: var(--sp-4); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 600px) { .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } .panels .wide { grid-column: 1 / -1; } }
 @media (min-width: 840px) { .layout { grid-template-columns: minmax(0, 1fr) 400px; } .panels { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 599px) { .layout, .figures { padding: var(--sp-2); gap: var(--sp-2); } .appbar { padding: var(--sp-2); } .figure .value { font: var(--t-headline-small); } }
+@media (max-width: 599px) { .layout, .figures { padding: var(--sp-2); gap: var(--sp-2); } .appbar { padding: var(--sp-2); } .figure .value { font: 600 22px/28px var(--font); } .ring { width: 56px; height: 56px; } }
 
 /* cards (#277): page 0, cards 1, the map card 2; cards lift a level on hover or focus */
-.card { background: var(--md-surface-container-low); border-radius: var(--shape-lg); padding: var(--sp-5); box-shadow: var(--elev-1); min-width: 0;
+.card { background: var(--card-bg); border-radius: var(--shape-lg); padding: var(--sp-5); box-shadow: var(--elev-1); min-width: 0;
   transition: box-shadow var(--dur-medium) var(--ease); }
 .card:hover, .card:focus-within { box-shadow: var(--elev-2); }
-.card.map-card { box-shadow: var(--elev-2); }
-.card.map-card:hover, .card.map-card:focus-within { box-shadow: var(--elev-3); }
+.card h2 { font: 600 14px/20px var(--font); }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-3); }
 .card-head h2 { margin: 0; }
 .outlined { background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); border-radius: var(--shape-md); box-shadow: none; }
@@ -201,7 +235,7 @@ button { font: inherit; color: inherit; }
 .map-wrap { position: relative; border-radius: var(--shape-md); overflow: hidden; background: var(--map-bg); touch-action: none; cursor: grab; }
 .map-wrap:active { cursor: grabbing; }
 .map-wrap::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  box-shadow: inset 0 1px 4px var(--md-shadow-soft), inset 0 0 0 1px var(--md-outline-variant); }
+  box-shadow: inset 0 0 48px var(--md-shadow-ambient), inset 0 0 0 1px var(--md-outline-variant); } /* a soft vignette (#390) */
 svg#svg { width: 100%; height: auto; display: block; }
 .map-tools { position: absolute; right: var(--sp-2); top: var(--sp-2); z-index: 1; display: grid; gap: 2px; border-radius: var(--shape-md);
   background: var(--md-surface-container-high); box-shadow: var(--elev-2); overflow: hidden; }
@@ -216,7 +250,7 @@ svg#svg { width: 100%; height: auto; display: block; }
 #legend .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-2); }
 #legend .key { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .sw { width: 28px; height: 14px; border-radius: 2px; display: inline-block; }
-.sw.hatch, .hatch-bg { background: repeating-linear-gradient(45deg, var(--hatch-bg) 0 3px, var(--hatch-line) 3px 4.5px); }
+.sw.hatch, .hatch-bg { background: repeating-linear-gradient(45deg, var(--hatch-bg) 0 2px, var(--hatch-line) 2px 3px); }
 #toggles { margin-top: var(--sp-3); }
 
 /* hover cards (#280): one tooltip for map and charts */
@@ -262,7 +296,7 @@ caption { caption-side: bottom; text-align: left; padding-top: var(--sp-2); colo
 @media (min-width: 1100px) { .chart-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .chart-card { background: var(--md-surface-container-lowest); border-radius: var(--shape-md); padding: var(--sp-4); border: 1px solid var(--md-outline-variant);
   transition: box-shadow var(--dur-medium) var(--ease); min-width: 0; margin-bottom: var(--sp-3); }
-.chart-card:hover { box-shadow: var(--elev-1); }
+.chart-card { box-shadow: none; }
 .chart-card .head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-2); }
 .chart-card h3 { margin: 0; }
 .chart-card .seg { flex-wrap: nowrap; flex: none; }
@@ -277,7 +311,9 @@ svg.chart { width: 100%; height: auto; display: block; margin-top: var(--sp-2); 
 .chart text { font: var(--t-label-small); fill: var(--md-on-surface-variant); }
 .chart .s1 { fill: var(--chart-1); stroke: var(--chart-1); }
 .chart .s2 { fill: var(--chart-2); stroke: var(--chart-2); }
-.chart .line { fill: none; stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .line { fill: none; stroke: var(--chart-1); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area-top { stop-color: var(--chart-1); stop-opacity: 0.28; } .chart .area-bottom { stop-color: var(--chart-1); stop-opacity: 0.02; }
+.chart .area { stroke: none; }
 .chart .whisker { stroke-width: 2; stroke-linecap: round; fill: none; }
 .chart .ref { stroke: var(--md-outline); stroke-width: 1; stroke-dasharray: 4 3; fill: none; }
 .chart .band { fill: var(--md-secondary-container); opacity: 0.6; }
@@ -320,64 +356,64 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 #heat.fading { opacity: 0; }
 #over g { transition: opacity var(--dur-medium) var(--ease); }
 .route.draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1200ms var(--ease) 300ms forwards; }
-.sel-ring { fill: none; stroke: var(--md-primary); stroke-width: 3; animation: ring 1200ms var(--ease-decel) 2; }
+
 @keyframes fade-up { from { opacity: 0; transform: translateY(8px); } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.96); } }
 @keyframes draw { to { stroke-dashoffset: 0; } }
-@keyframes ring { 50% { stroke-opacity: 0.25; } }
+@keyframes ring { 50% { fill-opacity: 0.32; } }
 @keyframes pulse { 50% { opacity: 0.5; } }
 
 /* map marks read their colours from the tokens, so a theme change needs no redraw */
-.cell { stroke: var(--cell-gap); stroke-width: 0.5; }
+.cell { stroke-width: 0.8; } /* #390: no grid lines: each edge in its cell's own colour */
+.cell.hatched { stroke: none; }
 .cell.hatched { fill: url(#hatch); }
-#svg.see-through .cell:not(.hatched) { fill-opacity: 0.6; } /* unobserved stays opaque hatching */
+#svg.see-through .heat-cells { opacity: 0.6; } /* unobserved stays opaque hatching */
 .backdrop-sym { fill: var(--md-on-surface-variant); opacity: 0.5; }
-.basemap { fill: none; stroke: var(--md-outline); stroke-width: 1; }
-.land { fill: var(--land); stroke: var(--coast); stroke-width: 1.2; stroke-linejoin: round; }
-.inshore { fill: none; stroke: var(--md-primary); stroke-width: 0.8; }
-.lane { fill: url(#lane); opacity: 0.5; }
-.exclusion { fill: url(#lane); stroke: var(--md-on-surface-variant); stroke-dasharray: 3 2; opacity: 0.8; }
+.basemap { fill: none; stroke: var(--md-outline); stroke-width: 0.6; stroke-opacity: 0.6; vector-effect: non-scaling-stroke; }
+.land { fill: var(--land); stroke: var(--coast); stroke-width: 1; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+/* #390: overlays are soft fills with no per-cell outline, so no grid shows */
+.inshore { fill: var(--md-on-surface); fill-opacity: 0.07; stroke: none; }
+.lane { fill: url(#lane); opacity: 0.35; }
+.exclusion { fill: url(#lane); opacity: 0.6; }
 .closed { fill: none; stroke: var(--explore); stroke-width: 1.6; stroke-dasharray: 6 3; }
 .closed.protected_area { stroke-dasharray: 2 3; }
-.site.fisheries { stroke: var(--explore); }
-.site.fisheries.flagged { fill: var(--explore); fill-opacity: 0.6; }
-.route { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.route.aircraft { stroke-dasharray: 7 5; }
-.stop { fill: none; stroke: var(--ink); stroke-width: 1.5; }
-.stop.explore { stroke: var(--explore); stroke-width: 3; stroke-dasharray: 3 2; }
-.site { fill: none; stroke: var(--site); stroke-width: 2.5; paint-order: stroke; }
-.site.flagged { fill: var(--site); fill-opacity: 0.8; }
-.site-ring { fill: none; stroke: var(--ring); stroke-width: 5; }
-.site-edge { fill: none; stroke: var(--ink); stroke-width: 0.8; }
+.site.fisheries { fill: var(--explore); stroke: var(--explore); }
+.site.fisheries.flagged { stroke: var(--ring); }
+.sel-ring.fisheries { fill: var(--explore); }
+.route { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-opacity: 0.7; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.route.aircraft { stroke-dasharray: 2 5; stroke-opacity: 0.55; }
+/* #390: every point is a dot with a thin surface ring */
+.stop { fill: var(--ink); stroke: var(--ring); stroke-width: 1.2; }
+.stop.explore { fill: var(--explore); }
+.stop-num { font: 600 6.5px/1 var(--font); fill: var(--ring); pointer-events: none; }
+.base-dot { fill: var(--ink); stroke: var(--ring); stroke-width: 2.5; }
+.site { fill: var(--site); fill-opacity: 0.5; stroke: var(--site); stroke-width: 1.5; }
+.site.flagged { fill-opacity: 1; stroke: var(--ring); stroke-width: 1.3; }
+.sel-ring { fill: var(--site); fill-opacity: 0.18; stroke: none; animation: ring 1200ms var(--ease-decel) 2; }
 .site-g { cursor: pointer; }
 .site-g:focus { outline: none; }
-.site-g:focus .site-edge, .site-g.selected .site-edge { stroke: var(--md-primary); stroke-width: 3; }
-.pier { fill: var(--ink); stroke: var(--ring); stroke-width: 1.5; }
+.site-g:focus .site { stroke: var(--md-primary); stroke-width: 2.5; }
+.pier { fill: var(--ink); stroke: var(--ring); stroke-width: 1; }
 .pier.hl { fill: var(--md-primary); }
-.diamond { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.diamond { fill: var(--ring); stroke: var(--ink); stroke-width: 1; }
 .dot { fill: var(--ink); }
 .hatch-bg-svg { fill: var(--hatch-bg); } .hatch-line-svg { stroke: var(--hatch-line); } .lane-line-svg { stroke: var(--lane-line); }
 
 
 /* screens and navigation (#318) */
-.tabs { display: flex; gap: var(--sp-1); padding: 0 var(--sp-4); overflow-x: auto; border-bottom: 1px solid var(--md-outline-variant); scrollbar-width: none; }
-.tabs a { position: relative; flex: none; padding: var(--sp-3) var(--sp-4); font: var(--t-title-small); color: var(--md-on-surface-variant); text-decoration: none;
-  border-radius: var(--shape-sm) var(--shape-sm) 0 0; transition: color var(--dur-medium) var(--ease), background-color var(--dur-medium) var(--ease); }
-.tabs a:hover { background: var(--md-surface-container); color: var(--md-on-surface); }
-.tabs a[aria-current="page"] { color: var(--md-primary); }
-.tabs a[aria-current="page"]::after { content: ""; position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--md-primary); }
 .screen { animation: fade-in var(--dur-medium) var(--ease-decel); }
-.screen-title { font: var(--t-headline-small); margin: var(--sp-6) var(--sp-4) 0; }
-.screen .figures { padding: var(--sp-4) var(--sp-4) 0; }
+.screen-title { font: 600 20px/28px var(--font); letter-spacing: -0.2px; margin: var(--sp-4) var(--sp-5) 0; }
+.screen .figures { padding: var(--sp-4) var(--sp-5) 0; }
 .layout.single { grid-template-columns: minmax(0, 1fr); }
 
 /* site cards on This week (#313) */
 .top3 { display: grid; gap: var(--sp-3); }
+@media (min-width: 1100px) { #fisheries .top3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* #390: a grid of cards */
 .site-card { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--shape-lg);
-  background: var(--md-surface-container-lowest); box-shadow: var(--elev-1); transition: box-shadow var(--dur-medium) var(--ease), transform var(--dur-medium) var(--ease);
+  background: var(--card-bg); box-shadow: var(--elev-2); transition: box-shadow var(--dur-medium) var(--ease), transform var(--dur-medium) var(--ease);
   animation: fade-up var(--dur-medium) var(--ease-decel) both; }
-.site-card:hover { box-shadow: var(--elev-3); transform: translateY(-1px); }
+.site-card:hover { box-shadow: var(--elev-4); transform: translateY(-2px); }
 .site-card.selected { outline: 2px solid var(--md-primary); }
 .site-card .why { font: var(--t-body-medium); margin-top: var(--sp-1); }
 .site-card .facts { font: var(--t-body-small); color: var(--md-on-surface-variant); margin-top: var(--sp-2); }
@@ -418,7 +454,7 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 @page { size: A4; margin: 12mm; }
 @media print {
   body { background: none; font-size: 11px; }
-  .appbar, .tabs, .skip, .footer, .map-tools, #toggles, .tip, dialog, .screen:not([data-screen="this-week"]), .site-card .actions, .site-card .outcomes, .site-card .card-more, .site-card .meter, #play, #prev, #next, .toolbar, .chart-card .seg { display: none !important; }
+  .shell { display: block; margin: 0; box-shadow: none; border-radius: 0; background: none; } .appbar, .side, .skip, .footer, .map-tools, #toggles, .tip, dialog, .screen:not([data-screen="this-week"]), .site-card .actions, .site-card .outcomes, .site-card .card-more, .site-card .meter, #play, #prev, #next, .toolbar, .chart-card .seg { display: none !important; }
   .screen[data-screen="this-week"] { display: block !important; }
   .print-head, .print-only { display: block; margin: 0 0 var(--sp-2); }
   .card, .figure, .site-card, .chart-card { box-shadow: none !important; border: 1px solid var(--md-outline-variant); break-inside: avoid; }
@@ -447,8 +483,18 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 </head>
 <body>
 <a class="skip" href="#main">Skip to the briefing</a>
-<header class="appbar" id="appbar">
+<div class="shell">
+<nav id="nav" class="side" aria-label="Screens">
   <h1 class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>NarcoPolo</h1>
+  <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>This week</span></a>
+  <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Drop-off watch</span></a>
+  <a href="#fisheries" data-screen="fisheries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-5 11-3l4-3v12l-4-3c-4 2-8 1-11-3zM8 11.5h.01"/></svg><span>Fisheries watch</span></a>
+  <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
+  <a href="#limits" data-screen="limits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>What we couldn't see</span></a>
+  <div class="side-foot">Places, not people</div>
+</nav>
+<div class="main-col">
+<header class="appbar" id="appbar">
   <span id="banner" data-label="none" role="status">Loading snapshot…</span>
   <span class="spacer"></span>
   <div id="lens" class="seg compact" role="radiogroup" aria-label="Lens"></div>
@@ -456,13 +502,6 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
   <button id="about" class="icon-btn state" type="button" aria-label="About this snapshot" disabled></button>
   <div id="theme" class="seg compact" role="radiogroup" aria-label="Theme"></div>
 </header>
-<nav id="nav" class="tabs page" aria-label="Screens">
-  <a href="#this-week" data-screen="this-week">This week</a>
-  <a href="#dropoff" data-screen="dropoff">Drop-off watch</a>
-  <a href="#fisheries" data-screen="fisheries">Fisheries watch</a>
-  <a href="#plan" data-screen="plan">Patrol plan</a>
-  <a href="#limits" data-screen="limits">What we couldn't see</a>
-</nav>
 <div id="alert" class="alert" role="alert" hidden></div>
 <div class="print-head" aria-hidden="true"><strong>NarcoPolo weekly briefing</strong> <span id="printMeta"></span></div>
 <main id="main" class="page">
@@ -528,6 +567,8 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
   </section>
 </main>
 <footer id="footer" class="footer page"></footer>
+</div>
+</div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
 <dialog id="aboutDlg" aria-labelledby="aboutTitle">
   <h2 id="aboutTitle">About this snapshot</h2>
@@ -844,11 +885,11 @@ function hatchUnobserved() {
   const defs = document.querySelector("#svg defs");
   if (defs.querySelector("#hatch")) return;
   const pat = (id, bgClass, lineClass, w, rot) => {
-    const p = el("pattern", { id, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: `rotate(${rot})` }, defs);
-    if (bgClass) el("rect", { width: 6, height: 6, class: bgClass }, p);
-    el("line", { x1: 0, y1: 0, x2: 0, y2: 6, class: lineClass, "stroke-width": w }, p);
+    const p = el("pattern", { id, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: `rotate(${rot})` }, defs);
+    if (bgClass) el("rect", { width: 4, height: 4, class: bgClass }, p);
+    el("line", { x1: 0, y1: 0, x2: 0, y2: 4, class: lineClass, "stroke-width": w }, p);
   };
-  pat("hatch", "hatch-bg-svg", "hatch-line-svg", 2, 45); // not observed: grey, diagonal
+  pat("hatch", "hatch-bg-svg", "hatch-line-svg", 1, 45); // not observed: grey, diagonal, fine (#390)
   pat("lane", "", "lane-line-svg", 0.8, 90); // lanes and exclusion zones: thin, horizontal
 }
 
@@ -883,7 +924,7 @@ function drawLegend(name, week) {
   box.replaceChildren(head, unit, row);
   const bd = backdrop();
   if (bd && isOn("backdrop")) box.append(h("div", { className: "muted" },
-    `Radar image: ${bd.attribution}${bd.from ? `, median of the passes from ${bd.from} to ${bd.to}` : ""}. ` +
+    `Radar image: ${bd.attribution}${bd.from ? `, ${bd.method === "latest" ? "the latest pass at each point" : "median of the passes"} from ${bd.from} to ${bd.to}` : ""}. ` +
     "Colours are see-through while it is on; turn it off for exact colours."));
 }
 
@@ -896,12 +937,14 @@ function cellTip(name, c) {
 
 function drawHeatmap(name, week) {
   hatchUnobserved();
-  const g = group("heat");
+  // #390: coloured cells in one group, so the radar see-through fades them as a whole (their edges, painted in
+  // their own colour to close the seams, never double up into a grid); unobserved hatching stays opaque on top
+  const g = group("heat"), filled = el("g", { class: "heat-cells" }, g), unseen = el("g", {}, g);
   for (const c of snap.cells.weeks[week]) {
     const hatched = hatchedValue(name, c);
-    const r = el("rect", { ...cellRect(c.cell_id), class: hatched ? "cell hatched" : "cell" }, g,
+    const r = el("rect", { ...cellRect(c.cell_id), class: hatched ? "cell hatched" : "cell" }, hatched ? unseen : filled,
       hatched ? t("not_observed") : cellTip(name, c));
-    if (!hatched) r.style.fill = colour(name, c[name]);
+    if (!hatched) r.style.fill = r.style.stroke = colour(name, c[name]);
   }
   drawLegend(name, week);
 }
@@ -938,33 +981,37 @@ function drawOverlays(first = false) {
     el("polyline", { points: stops.map(s => project(s.lon, s.lat).join(",")).join(" "), class: `route ${asset}${first && asset === "ship" ? " draw" : ""}`, pathLength: 1 }, routes,
       asset === "ship" ? "Ship route (by sea)" : "Aircraft sweep (straight lines)");
     if (asset !== "ship") continue;
+    // #390: the ship's stops as small numbered dots in visiting order; the base as its own dark dot
     stops.forEach((s, i) => {
-      if (i === 0 || i === stops.length - 1) return;
-      const [x, y] = project(s.lon, s.lat), explore = isExplore(s);
-      el("circle", { cx: x, cy: y, r: 9, class: explore ? "stop explore" : "stop" }, routes,
-        `${explore ? "Exploration visit" : "Ship stop"}: ${s.id}, ${s.arrival_utc.slice(11, 16)} UTC, ${s.dwell_h} h on station`);
+      const [x, y] = project(s.lon, s.lat);
+      if (i === 0) { el("circle", { cx: x, cy: y, r: 5, class: "base-dot" }, routes, s.stand_in ? "Base (simulated stand-in)" : "Base"); return; }
+      if (i === stops.length - 1) return;
+      const explore = isExplore(s);
+      // a badge just up and right of the stop, so the site's own dot under it stays visible and clickable
+      el("circle", { cx: x + 7, cy: y - 7, r: 5.5, class: explore ? "stop explore" : "stop" }, routes,
+        `Stop ${i}${explore ? " (exploration visit)" : ""}: ${s.id}, ${s.arrival_utc.slice(11, 16)} UTC, ${s.dwell_h} h on station`);
+      el("text", { x: x + 7, y: y - 4.6, class: "stop-num", "text-anchor": "middle", "aria-hidden": "true" }, routes).textContent = String(i);
     });
   }
 
   const piers = layer("piers"), maxP = Math.max(0, ...snap.piers.map(p => p.P_j ?? 0));
   for (const p of snap.piers) {
-    const [x, y] = project(p.lon, p.lat), r = p.P_j === null || !maxP ? 4 : 3 + 6 * p.P_j / maxP;
-    const sq = el("rect", { x: x - r, y: y - r, width: 2 * r, height: 2 * r, class: "pier" }, piers, `${p.name ?? p.id}${p.P_j === null ? "" : `: pier score ${p.P_j.toFixed(2)}`}`);
+    const [x, y] = project(p.lon, p.lat), r = p.P_j === null || !maxP ? 2.5 : 2.5 + 2.5 * p.P_j / maxP;
+    const sq = el("circle", { cx: x, cy: y, r, class: "pier" }, piers, `${p.name ?? p.id}${p.P_j === null ? "" : `: pier score ${p.P_j.toFixed(2)}`}`);
     sq.dataset.id = p.id;
   }
 
   const sites = layer("sites"), follow = layer("followup"), agree = layer("agreement"), maxS = Math.max(...candidates().map(s => s.S ?? 0), 1e-9);
   for (const s of candidates()) { // not all sites: a map of everything is not a plan
-    const fish = s.lens === "fisheries", [x, y] = project(s.lon, s.lat), r = fish ? 8 : Math.max(5, 20 * s.S / maxS);
+    const fish = s.lens === "fisheries", [x, y] = project(s.lon, s.lat), r = fish ? 5 : 4 + 5 * Math.max(0, s.S) / maxS;
     const tip = fish ? `${s.id}: ${fishLevel(s)}${s.flag ? "" : ", not significant"}`
       : `${s.id}: score ${s.S.toFixed(2)}, p ${s.p_perm.toFixed(3)}${s.bh_flag ? "" : ", not significant"}`;
     const g = el("g", { class: "site-g", tabindex: 0, role: "button", "aria-label": `${tip}. Show in the list` }, sites, tip);
     g.dataset.id = s.id;
-    // ring, mark, thin edge: the orange stays visible over every heat-map colour (contrast relief)
-    el("circle", { cx: x, cy: y, r, class: "site-ring" }, g);
-    el("circle", { cx: x, cy: y, r, class: `site${fish ? " fisheries" : ""}${(fish ? s.flag : s.bh_flag) ? " flagged" : ""}` }, g);
-    el("circle", { cx: x, cy: y, r: r + 1.6, class: "site-edge" }, g);
-    if (s.id === selected) { g.classList.add("selected"); el("circle", { cx: x, cy: y, r: r + 6, class: "sel-ring" }, g); }
+    // #390: one filled dot with a thin surface ring, sized by score, coloured by lens; a not-significant site is
+    // a pale dot with a coloured rim (the spec's solid/hollow rule). Selected: a soft halo behind a larger dot.
+    if (s.id === selected) { g.classList.add("selected"); el("circle", { cx: x, cy: y, r: r + 7, class: `sel-ring${fish ? " fisheries" : ""}` }, g); }
+    el("circle", { cx: x, cy: y, r: s.id === selected ? r + 1.5 : r, class: `site${fish ? " fisheries" : ""}${(fish ? s.flag : s.bh_flag) ? " flagged" : ""}` }, g);
     g.onclick = () => selectSite(s.id, { fromMap: true });
     g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectSite(s.id, { fromMap: true }); } };
     if (s.followup_unobserved > 0) {
@@ -1224,6 +1271,7 @@ function yAxis(svg, y, vals, x0, x1, label = v => v) {
 const mark = (svg, tag, attrs, tip) => el(tag, { ...attrs, class: `mark ${attrs.class ?? ""}`, tabindex: 0, role: "img", "aria-label": tip }, svg, tip);
 function legendRow(items) {
   return h("div", { className: "legend" }, ...items.map(([shape, cls, label]) => {
+    if (shape === "hatch") return h("span", {}, h("span", { className: "sw hatch", style: "width: 12px; height: 12px" }), label);
     const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 14 14"); s.setAttribute("aria-hidden", "true");
     s.innerHTML = shape === "square" ? `<rect x="2" y="2" width="10" height="10" class="${cls}"/>` : shape === "hatch" ? `<rect x="1" y="1" width="12" height="12" fill="url(#hatch)"/>`
       : shape === "line" ? `<path d="M1 7h12" class="${cls}" stroke-width="2"/>` : `<circle cx="7" cy="7" r="5" class="${cls}"/>`;
@@ -1316,6 +1364,22 @@ function gapLine(svg, pts, cls) {
   for (const p of pts) { if (p === null) { open = false; continue; } d += `${open ? "L" : "M"}${p[0]},${p[1]}`; open = true; }
   if (d) el("path", { d, class: cls }, svg);
 }
+// #390: a soft area under a line, split at unknown days exactly like gapLine: a gap is never drawn as 0
+let areaN = 0;
+function gapArea(svg, pts, y0, cls) {
+  const id = `area${++areaN}`;
+  if (cls === "area") {
+    const lg = el("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 }, el("defs", {}, svg));
+    el("stop", { offset: 0, class: "area-top" }, lg); el("stop", { offset: 1, class: "area-bottom" }, lg);
+  }
+  let seg = [];
+  const flush = () => {
+    if (seg.length) el("path", { d: `M${seg[0][0]},${y0}${seg.map(p => `L${p[0]},${p[1]}`).join("")}L${seg[seg.length - 1][0]},${y0}Z`, class: cls, ...(cls === "area" ? { fill: `url(#${id})` } : {}) }, svg);
+    seg = [];
+  };
+  for (const p of pts) { if (p === null) flush(); else seg.push(p); }
+  flush();
+}
 function weekBand(svg, daily, x, top, bottom) {
   const first = daily.findIndex(d => isoWeek(d.date) === view.week);
   if (first < 0) return;
@@ -1338,10 +1402,12 @@ function trendChart(daily) {
   weekBand(svg, daily, x, m.t, hgt - m.b);
   yAxis(svg, y, yt, m.l, w - m.r);
   dateAxis(svg, daily, x, hgt - m.b);
-  gapLine(svg, daily.map((d, i) => (d.unusual_cells === null ? null : [x(i), y(d.unusual_cells)])), "line");
+  const pts = daily.map((d, i) => (d.unusual_cells === null ? null : [x(i), y(d.unusual_cells)]));
+  gapArea(svg, pts, y(0), "area");
+  gapLine(svg, pts, "line");
   daily.forEach((d, i) => {
     if (d.unusual_cells === null) { el("text", { x: x(i), y: y(0) - 4, "text-anchor": "middle" }, svg, `${d.date}: no scored cells (not observed)`).textContent = "·"; return; }
-    mark(svg, "circle", { cx: x(i), cy: y(d.unusual_cells), r: 3, class: "s1" }, `${d.date}: ${d.unusual_cells} cells rated unusual (U ≥ ${AGREE_U})`);
+    mark(svg, "circle", { cx: x(i), cy: y(d.unusual_cells), r: 2.2, class: "s1" }, `${d.date}: ${d.unusual_cells} cells rated unusual (U ≥ ${AGREE_U})`);
     if (d.flagged_cells) mark(svg, "rect", { x: x(i) - 3.5, y: y(d.flagged_cells) - 3.5, width: 7, height: 7, class: "s2" }, `${d.date}: ${d.flagged_cells} cells flagged after correcting for many tests`);
   });
   return chartCard("Unusual cells per day", `Cells the detectors rate U ≥ ${AGREE_U}, and cells flagged · ${daily[0].date} to ${daily[daily.length - 1].date}`,
@@ -1356,12 +1422,13 @@ function coverageChart(daily) {
   weekBand(svg, daily, x, m.t, hgt - m.b);
   yAxis(svg, y, [0, 0.25, 0.5, 0.75, 1], m.l, w - m.r, v => pct(v));
   dateAxis(svg, daily, x, hgt - m.b);
+  // bars, not an area (#390): passes come every one to three days, so an area would break into slivers
   daily.forEach((d, i) => {
     if (!d.passes) { el("text", { x: x(i), y: y(0) - 3, "text-anchor": "middle" }, svg, `${d.date}: no radar pass`).textContent = "×"; return; }
     // the whole covered share hatched, the calm (usable) part drawn over it: the hatched rest is rough-only coverage
-    mark(svg, "rect", { x: x(i) - bw / 2, y: y(d.covered_share), width: bw, height: y(0) - y(d.covered_share), rx: 1.5, class: "bar rough" },
+    mark(svg, "rect", { x: x(i) - bw / 2, y: y(d.covered_share), width: bw, height: y(0) - y(d.covered_share), rx: 2, class: "bar rough" },
       `${d.date}: ${d.passes} pass(es), ${pct(d.covered_share)} of the sea covered, ${pct(d.calm_share)} on calm passes`);
-    if (d.calm_share) el("rect", { x: x(i) - bw / 2, y: y(d.calm_share), width: bw, height: y(0) - y(d.calm_share), rx: 1.5, class: "bar" }, svg);
+    if (d.calm_share) el("rect", { x: x(i) - bw / 2, y: y(d.calm_share), width: bw, height: y(0) - y(d.calm_share), rx: 2, class: "bar" }, svg);
   });
   return chartCard("When we could see small boats", "Share of the 2 km sea cells covered by radar each day",
     "Solid: covered on a calm pass, so small boats could be seen. Hatched: covered only on rough passes, which count as unobserved for small boats. × : no pass that day.",
@@ -1387,7 +1454,8 @@ function siteTimeline(s) {
 }
 
 function scheduleChart(asset, stops, budget) {
-  const w = 360, hgt = 80, m = { l: 12, r: 12, t: 14, b: 26 }, svg = chartSvg(w, hgt);
+  // drawn 720 wide (#390), so on the full-width plan card its labels stay as small as the other charts'
+  const w = 720, hgt = 110, m = { l: 14, r: 14, t: 16, b: 26 }, svg = chartSvg(w, hgt);
   const span = Math.max(budget ?? 0, ...stops.map(s => s.at_h + (s.dwell_h || 0))), x = lin(0, span, m.l, w - m.r), mid = (m.t + hgt - m.b) / 2;
   for (const t of ticks(0, span, 6)) {
     el("line", { x1: x(t), x2: x(t), y1: m.t, y2: hgt - m.b, class: "grid" }, svg);
@@ -1452,7 +1520,7 @@ function drawPiers() {
     el("text", { x: m.l - 8, y: y0 + row / 2 + 4, "text-anchor": "end" }, svg).textContent = name.length > 16 ? `${name.slice(0, 15)}…` : name;
     const bar = mark(svg, "rect", { x: m.l, y: y0 + 5, width: Math.max(2, x(p.P_j) - m.l), height: row - 10, rx: 4, class: "bar" }, `${name}: pier score ${p.P_j.toFixed(2)}. Click to show on the map`);
     el("text", { x: x(p.P_j) + 6, y: y0 + row / 2 + 4 }, svg).textContent = p.P_j.toFixed(2);
-    const hl = on => document.querySelector(`#ov-piers rect[data-id="${CSS.escape(p.id)}"]`)?.classList.toggle("hl", on);
+    const hl = on => document.querySelector(`#ov-piers [data-id="${CSS.escape(p.id)}"]`)?.classList.toggle("hl", on);
     bar.addEventListener("pointerenter", () => hl(true)); bar.addEventListener("pointerleave", () => hl(false));
     bar.addEventListener("focus", () => hl(true)); bar.addEventListener("blur", () => hl(false));
     bar.addEventListener("click", () => panTo(p.lon, p.lat, 4));
@@ -1513,12 +1581,23 @@ function drawFigures() {
     d.tabIndex = 0;
     return d;
   };
+  // #390: a ring for the one proportion; its arc is the snapshot's share drawn on a 100-unit path (formatting only)
+  const gauge = (d, share) => {
+    if (share == null) return d;
+    d.classList.add("gauge");
+    const ring = document.createElementNS(NS, "svg");
+    ring.setAttribute("viewBox", "0 0 80 80"); ring.setAttribute("class", "ring"); ring.setAttribute("aria-hidden", "true");
+    ring.innerHTML = `<circle class="track" cx="40" cy="40" r="32"/><circle class="arc" cx="40" cy="40" r="32" pathLength="100" stroke-dasharray="${(100 * share).toFixed(1)} 100"/>`;
+    const text = h("div", {}, ...d.childNodes);
+    d.replaceChildren(text, ring);
+    return d;
+  };
   const hrs = (used, budget) => (used == null ? null : `${used.toFixed(1)}<small> h</small>`);
   box.replaceChildren(
     tile("Sites worth checking", String(f.candidates), `of ${f.sites} sites scored · ${f.flagged} flagged`, "The patrol candidates: the top sites by the site model, or by score where it has none."),
     tile("Ship plan", hrs(f.ship_h, f.ship_budget_h), `of the ${f.ship_budget_h} h budget`, "Hours from leaving the base to returning, by sea."),
     tile("Aircraft sweep", hrs(f.aircraft_h, f.aircraft_budget_h), `of the ${f.aircraft_budget_h} h budget`, "Hours of the straight-line sweep over the candidates."),
-    tile("Sea observed", f.observed_share == null ? null : `${(100 * f.observed_share).toFixed(0)}<small>%</small>`, `of 2 km cells, week ${snap.meta.week}`, "Cells with at least one calm radar pass this week; the rest are blind spots."),
+    gauge(tile("Sea observed", f.observed_share == null ? null : `${(100 * f.observed_share).toFixed(0)}<small>%</small>`, `of 2 km cells, week ${snap.meta.week}`, "Cells with at least one calm radar pass this week; the rest are blind spots."), f.observed_share),
     tile("Data as of", snap.meta.T, snap.meta.data_label, "The last full day with radar data; the system runs about five days behind real time.", "date"),
   );
 }
@@ -1615,13 +1694,13 @@ function setupControls() {
   for (const b of document.querySelectorAll("#map button")) { b.title = MAPS[b.dataset.value].unit; b.disabled = true; }
   const symbols = {
     backdrop: '<rect x="3" y="5" width="18" height="14" rx="2" class="backdrop-sym"/>',
-    inshore: '<rect x="3" y="5" width="18" height="14" fill="none" class="inshore" stroke-width="2"/>',
+    inshore: '<rect x="3" y="5" width="18" height="14" rx="2" class="inshore"/>',
     lane: '<rect x="3" y="5" width="18" height="14" fill="url(#lane)" class="lane-line-svg" stroke-width="0"/><path d="M3 8h18M3 12h18M3 16h18" class="lane-line-svg" stroke-width="1.2"/>',
-    sites: '<circle cx="12" cy="12" r="7" class="site flagged"/>',
+    sites: '<circle cx="12" cy="12" r="5" class="site flagged"/>',
     closed: '<rect x="3" y="5" width="18" height="14" class="closed"/>',
     followup: '<path d="M12 4l8 8-8 8-8-8z" class="diamond" stroke-width="2"/>',
     agreement: '<circle cx="6" cy="12" r="2.5" class="dot"/><circle cx="12" cy="12" r="2.5" class="dot"/><circle cx="18" cy="12" r="2.5" class="dot"/>',
-    piers: '<rect x="7" y="7" width="10" height="10" class="pier"/>',
+    piers: '<circle cx="12" cy="12" r="3.5" class="pier"/>',
     routes: '<path d="M2 8h20" class="route"/><path d="M2 16h20" class="route aircraft"/>',
   };
   const tg = document.getElementById("toggles");

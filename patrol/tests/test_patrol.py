@@ -408,13 +408,14 @@ def test_simulator_mix_plans_exist_only_with_fisheries_data_and_stay_in_budget(w
 
     root, _plan = world
     path = root / "data" / "patrol" / "plan_mixes.json"
+    # a mix file needs fisheries data and a non-zero mix in config (patrol.mission_mixes, #372)
+    want = [m for m in load(io.CONFIG_PATH)[0]["patrol"].get("mission_mixes", [0]) if m]
     has_fish = "fuse/fisheries" in SCHEMAS and io.stage_path("fuse/fisheries").exists()
-    assert path.exists() == has_fish
-    if not has_fish:
+    assert path.exists() == (has_fish and bool(want))
+    if not path.exists():
         return
     mixes = json.loads(path.read_text())
     assert mixes["T"] == io.read_snapshot()["T"].isoformat()
-    want = [m for m in load(io.CONFIG_PATH)[0]["patrol"]["mission_mixes"] if m]
     assert sorted(int(m) for m in mixes["plans"]) == sorted(want)
     for p in mixes["plans"].values():
         assert set(p) == {"ship", "aircraft"}

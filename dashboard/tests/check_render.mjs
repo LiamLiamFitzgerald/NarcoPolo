@@ -82,6 +82,13 @@ for (const mode of ["light", "dark"]) {
     check(await page.locator("#trends .chart-card").nth(1).locator("text", { hasText: "×" }).count() === gaps, "coverage chart: one × per day with no pass");
   }
   if (base.meta.figures) check(await page.locator("#figures .figure").count() === 5, "figures: five tiles");
+  // #390: the sidebar holds the five screens with icons; the proportion tile carries a ring; every map point is a dot
+  check(await page.locator("#nav.side a[data-screen] svg").count() === 5, "sidebar: five screens, each with an icon");
+  if (base.meta.figures) check(await page.locator("#figures .ring").count() === (base.meta.figures.observed_share == null ? 0 : 1), "figures: one ring, for sea observed");
+  check(await page.locator("#ov-piers circle.pier").count() === base.piers.length && await page.locator("#ov-piers rect, #ov-sites rect").count() === 0, "map: piers and sites are dots");
+  const nStops = (base.plan.ship ?? []).length;
+  check(await page.locator("#ov-routes text.stop-num").count() === Math.max(0, nStops - 2), "map: ship stops are numbered dots");
+  check(await page.locator("#ov-routes circle.base-dot").count() === (nStops >= 2 ? 1 : 0), "map: the base is its own dot");
   const scored = base.piers.filter(p => p.P_j !== null).length;
   if (scored) check(await page.locator("#piers svg.chart rect.bar").count() === scored, "pier chart: one bar per scored pier");
   const shipStops = base.plan.ship?.length ?? 0;
