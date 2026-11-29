@@ -1,0 +1,117 @@
+{
+ "form": [
+  "log_length_m",
+  "wind_ms",
+  "incidence_deg"
+ ],
+ "dropped": [
+  "incidence_deg"
+ ],
+ "n": 3264,
+ "cutoff": "2026-10-10",
+ "coef": {
+  "const": {
+   "b": -9.166027815135688,
+   "se": 0.8182375819349489,
+   "lo": -10.769744006525329,
+   "hi": -7.562311623746047
+  },
+  "log_length_m": {
+   "b": 4.103406450956037,
+   "se": 0.34831005528367515,
+   "lo": 3.4207312871468782,
+   "hi": 4.7860816147651954
+  },
+  "wind_ms": {
+   "b": -0.5260467889857563,
+   "se": 0.03571793732871806,
+   "lo": -0.5960526597521025,
+   "hi": -0.4560409182194101
+  }
+ },
+ "recall_by_length": [
+  {
+   "length_lo": 0,
+   "length_hi": 8,
+   "n": 232,
+   "detected": 12,
+   "recall": 0.05172413793103448,
+   "lo": 0.02983242534007995,
+   "hi": 0.08821969099563014
+  },
+  {
+   "length_lo": 8,
+   "length_hi": 12,
+   "n": 2709,
+   "detected": 344,
+   "recall": 0.12698412698412698,
+   "lo": 0.114971835896069,
+   "hi": 0.14005285850555033
+  },
+  {
+   "length_lo": 12,
+   "length_hi": 15,
+   "n": 323,
+   "detected": 91,
+   "recall": 0.28173374613003094,
+   "lo": 0.2354621123303534,
+   "hi": 0.3331362545849963
+  },
+  {
+   "length_lo": 15,
+   "length_hi": 24,
+   "n": 0,
+   "detected": 0,
+   "recall": null,
+   "lo": 0.0,
+   "hi": 1.0
+  }
+ ],
+ "realism_anchor": {
+  "anchor": 0.6,
+  "length_m": [
+   15,
+   20
+  ],
+  "n": 0,
+  "status": "no_data",
+  "recall": null,
+  "lo": null,
+  "hi": null
+ },
+ "mean_p_detect": {
+  "pass_000": null,
+  "pass_001": null,
+  "pass_002": null,
+  "pass_003": null,
+  "pass_004": null,
+  "pass_005": null,
+  "pass_007": null,
+  "pass_008": null,
+  "pass_009": null,
+  "pass_010": null,
+  "pass_011": null,
+  "pass_012": null,
+  "pass_013": null,
+  "pass_014": null,
+  "pass_015": null,
+  "pass_016": null,
+  "pass_017": null,
+  "pass_018": null,
+  "pass_019": null,
+  "pass_021": null,
+  "pass_022": null,
+  "pass_025": null,
+  "pass_026": null,
+  "pass_027": null,
+  "pass_029": null,
+  "pass_030": null,
+  "pass_031": null,
+  "pass_032": null,
+  "pass_033": null,
+  "pass_034": null,
+  "pass_035": null,
+  "pass_036": null,
+  "pass_037": null
+ }
+}
