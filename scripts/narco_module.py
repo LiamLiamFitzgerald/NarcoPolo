@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The module (P1..P7) is the branch name: mod/p<n>/<issue>. guard.py, check_paths.py and the
-commit-msg hook all use this, so they can't disagree (#182). Run as a script it prints the module."""
+"""The area tag (P1..P7) comes from the branch name mod/p<n>/<issue>. Only the commit-msg hook and CI's
+tag check use it; it grants no permissions since #450. Run as a script it prints the area."""
 
 import re
 import subprocess
