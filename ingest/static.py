@@ -17,15 +17,16 @@ import numpy as np
 import pyogrio
 import rasterio.shutil
 
+from core.config import section
 from core.io import raw_root
 from ingest import _stub
 from ingest.cache import cached, record
 
-_PX = 10.0  # m, the fixed region grid (issue 5)
+_PX = float(section(_stub.config(), "p4")["pixel_m"])  # m, the fixed region grid (issue 5)
 
 
 def _settings() -> Mapping[str, Any]:
-    return _stub.config().get("ingest") or {}
+    return section(_stub.config(), "ingest")
 
 
 def _download(url: str, dest: Path) -> None:

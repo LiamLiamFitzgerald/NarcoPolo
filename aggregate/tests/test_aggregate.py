@@ -201,6 +201,7 @@ def test_stage_reads_inputs_and_writes_a_valid_observed_file(tmp_path, monkeypat
                 "duration_min": [None],
                 "ship_key": [None],
                 "matched": [False],
+                "ais_checked": [True],
             }
         ),
         "simulated",
