@@ -164,6 +164,19 @@ def test_empirical_bayes_without_extra_variation_is_one():
     assert (empirical_bayes(M.copy(), M) == 1).all()
 
 
+def test_missing_parent_theta_is_one_and_the_rows_are_counted(caplog):
+    from forecast import predict_glm
+
+    rows = pd.DataFrame(
+        {"cell_id": ["2000_0_0", "2000_5_0"], "exposure": [2.0, 2.0], "intercept": 1.0}
+    )
+    theta = pd.Series({"10000_0_0": 3.0})  # 10000_1_0 had no fitted rows
+    with caplog.at_level("WARNING", logger="forecast"):
+        mu = predict_glm(pd.Series({"intercept": 0.0}), theta, rows)
+    assert list(mu) == [6.0, 2.0]
+    assert "1 rows have no fitted 10 km parent" in caplog.text
+
+
 def test_empirical_bayes_pulls_thin_cells_towards_one():
     O = pd.Series([0.0, 30.0, 200.0])
     M = pd.Series([1.0, 10.0, 100.0])
@@ -316,7 +329,7 @@ def test_stage_run_writes_window_and_fold_rows_with_a_report(tmp_path):
     print(report.round(3).to_string())
 
 
-def test_undefined_skill_falls_back_to_ewma_and_records_nothing(tmp_path):
+def test_undefined_skill_falls_back_to_ewma_logs_why_and_records_nothing(tmp_path, caplog):
     from forecast import _choose_or_default
 
     decisions = tmp_path / "D.md"
@@ -324,7 +337,10 @@ def test_undefined_skill_falls_back_to_ewma_and_records_nothing(tmp_path):
         "ewma": pd.DataFrame({"fold": [1], "skill": [np.nan]}),
         "glm": pd.DataFrame({"fold": [1], "skill": [0.2]}),
     }
-    assert _choose_or_default("dark_small", skills, str(decisions), "x") == "ewma"
+    with caplog.at_level("WARNING", logger="forecast"):
+        chosen, why = _choose_or_default("dark_small", skills, str(decisions), "x")
+    assert chosen == "ewma" and "non-finite or no backtest skill" in why
+    assert "using ewma for dark_small" in caplog.text
     assert not decisions.exists()
 
 
@@ -354,6 +370,7 @@ def test_p1_simulator_runs_through_both_p5_run_entry_points(tmp_path, monkeypatc
     chosen = {r["event_type"]: r["model"] for r in choice["models"] if r["chosen"]}
     assert chosen == {"slowdown": "ewma", "dark_small": "glm"}, choice
     assert all(r["select_folds"] > 0 and r["select_mean"] is not None for r in choice["models"])
+    assert all(r["fallback_reason"] is None for r in choice["models"])  # chosen on skill
     assert {et: set(g.model) for et, g in expected.groupby("event_type")} == {
         et: {m} for et, m in chosen.items()
     }

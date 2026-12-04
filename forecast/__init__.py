@@ -19,7 +19,7 @@ import statsmodels.api as sm
 from scipy import stats
 
 from core.config import load
-from core.grid import parent
+from core.grid import COARSE, FINE, parent
 from core.io import (
     CONFIG_PATH,
     ROOT,
@@ -150,16 +150,12 @@ def _fit_rows(
     return rows, [c for c in cols if c == "intercept" or rows[c].nunique() > 1]
 
 
-def fit_glm(split: Split, train2: pd.DataFrame, X2: pd.DataFrame) -> tuple[pd.Series, float]:
-    """Quasi-Poisson GLM on 2 km rows with E > 0, offset log E (#58). Returns (beta, phi)."""
-    beta, phi, _ = _fit(split, train2, X2)
-    return beta, phi
-
-
 def _fit(
     split: Split, train2: pd.DataFrame, X2: pd.DataFrame
 ) -> tuple[pd.Series, float, pd.DataFrame]:
-    """fit_glm plus the rows it was fitted on, which empirical Bayes needs again.
+    """Quasi-Poisson GLM on 2 km rows with E > 0, offset log E (#58).
+
+    Returns (beta, phi) plus the rows it was fitted on, which empirical Bayes needs again.
 
     Always a cold start: warm-starting from the previous fold changed mu by up to 21% on the
     simulator (some fits are sensitive to the starting point), so it was tried and dropped.
@@ -215,7 +211,7 @@ def empirical_bayes(O: pd.Series, M: pd.Series) -> pd.Series:
 
 
 def nb2_alpha(split: Split, train2: pd.DataFrame, X2: pd.DataFrame) -> float:
-    """NB2 fit on the same rows as fit_glm, as a check: variance = mu + alpha x mu^2.
+    """NB2 fit on the same rows as the GLM, as a check: variance = mu + alpha x mu^2.
 
     alpha near 0 agrees with phi near 1; a large alpha alongside phi near 1 means they disagree.
     """
@@ -236,7 +232,10 @@ def predict_glm(beta: pd.Series, theta: pd.Series, rows2: pd.DataFrame) -> pd.Se
 
     A row with a missing covariate gets mu = NaN: unknown, never filled with zero.
     """
-    t = _parents(rows2["cell_id"]).map(theta).fillna(1.0)
+    t = _parents(rows2["cell_id"]).map(theta)
+    if (n := int(t.isna().sum())) > 0:  # parent had no fitted rows: no shrinkage (theta = 1)
+        log.warning("GLM: %d rows have no fitted 10 km parent; theta 1 (no shrinkage) used", n)
+    t = t.fillna(1.0)
     return rows2["exposure"] * np.exp(_xb(beta, rows2)) * t
 
 
@@ -530,9 +529,9 @@ def forecast_all(
     observed = observed.assign(date=pd.to_datetime(observed["date"]))  # core may give plain dates
     for event_type, k in n_folds.items():
         f = observed[observed["event_type"] == event_type]
-        f2, f10 = f[f["level"] == 2000], f[f["level"] == 10000]
+        f2, f10 = f[f["level"] == FINE], f[f["level"] == COARSE]
         dates = pd.DatetimeIndex(sorted(f2["date"].unique()))
-        X2 = design_matrix(cells[cells["level"] == 2000], dates, event_type)
+        X2 = design_matrix(cells[cells["level"] == FINE], dates, event_type)
         f2 = f2.merge(X2, on=_ID, how="left")  # covariates joined once, not in every fold
         frames = (f2, f10, X2)
         fs = folds(T.date(), k)  # core fixes the 7-day embargo and 7-day test window
@@ -550,11 +549,11 @@ def forecast_all(
         for i in sel:  # raises if a chosen-on test day is inside the evaluation window
             evaluation_split(T).assert_train(fs[i - 1].test(f2))
         picked = {n: t[t["fold"].isin(sel)] for n, t in skills.items()}
-        chosen = (
-            (baseline or {}).get(event_type)
-            or _fixed_model(cfg, event_type)
-            or _choose_or_default(event_type, picked, decisions, when, _select_margin(cfg))
-        )
+        chosen, fallback = (baseline or {}).get(event_type) or _fixed_model(cfg, event_type), None
+        if not chosen:
+            chosen, fallback = _choose_or_default(
+                event_type, picked, decisions, when, _select_margin(cfg)
+            )
         window = forecast_window(chosen, T, frames, *params)
         # fold 0 covers the radar history, not just the evaluation window (#269): older blocks
         # are each fitted on the days before them
@@ -565,14 +564,21 @@ def forecast_all(
         alpha = nb2_alpha(prod, prod.train(f2), X2)
         # interval coverage of the chosen model's backtest rows with E > 0 (D7, #175)
         seen = f2.loc[f2["exposure"] > 0, [*_ID, "count"]]
-        hits, n = 0.0, 0
+        hits, n, unknown = 0.0, 0, 0
         for i in range(1, k + 1):  # each fold has its own phi
             r = fold_rows[(chosen, i)].merge(seen, on=_ID)
+            unknown += int(r["mu"].isna().sum())
             r = r[r["mu"].notna()]  # unknown covariate: mu NaN, not scored (never as zero)
             if r.empty:  # no calm pass that week, as backtest skips
                 continue
             hits += _pit_coverage(r["count"], r["mu"], r["phi"].iloc[0], params[2]) * len(r)
             n += len(r)
+        if unknown:
+            log.warning(
+                "%s coverage: %d backtest rows with E > 0 have unknown mu, not scored",
+                event_type,
+                unknown,
+            )
         coverage = hits / n if n else np.nan
         for name, table in skills.items():
             report.append(
@@ -591,6 +597,8 @@ def forecast_all(
                     "phi": window["phi"].iloc[0],
                     "nb2_alpha": alpha,
                     "coverage": coverage if name == chosen else np.nan,
+                    # why the choice fell back to EWMA instead of comparing skill, if it did
+                    "fallback_reason": fallback,
                 }
             )
     return pd.concat(expected, ignore_index=True), pd.DataFrame(report)
@@ -672,16 +680,17 @@ def _choose_or_default(
     decisions: str | None,
     when: str,
     margin: float = 0.0,
-) -> str:
+) -> tuple[str, str | None]:
     """choose_baseline, or EWMA (the spec's "build first" baseline) while skill is undefined (#58).
 
-    Nothing is written to DECISIONS.md in the fallback: no comparison was made.
+    Returns (model, why it fell back or None). Nothing is written to DECISIONS.md in the fallback:
+    no comparison was made.
     """
     try:
-        return choose_baseline(event_type, skills, decisions, when, margin)
+        return choose_baseline(event_type, skills, decisions, when, margin), None
     except ValueError as e:
-        print(f"forecast: {e}; using ewma for {event_type} until #58 is fixed")
-        return "ewma"
+        log.warning("forecast: %s; using ewma for %s until #58 is fixed", e, event_type)
+        return "ewma", str(e)
 
 
 def run() -> None:

@@ -3,6 +3,7 @@
 Dates are tz-naive pandas Timestamps at midnight, meaning the UTC date.
 """
 
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -10,12 +11,12 @@ from typing import Any, Literal
 import pandas as pd
 
 from core.config import load
-from core.grid import parent
+from core.grid import COARSE, FINE, parent
 from core.io import CONFIG_PATH, read_cells, read_provenance, read_snapshot, read_stage, write_stage
 from core.observed import Observed
 
-EVENT_TYPES = ("dark_small", "slowdown")
 _KEYS = ["cell_id", "date", "event_type"]
+log = logging.getLogger(__name__)
 
 
 def _utc_date(times: pd.Series) -> pd.Series:
@@ -49,7 +50,7 @@ def exposure_rows(
     dark_small: sum of exposure_small over that day's passes (rough passes already carry 0).
     slowdown: the cell's sea_frac per day, and 0 after GFW presence's latest date (A11).
     """
-    fine = cells.loc[cells["level"] == 2000, ["cell_id", "sea_frac"]]
+    fine = cells.loc[cells["level"] == FINE, ["cell_id", "sea_frac"]]
 
     small = fine[["cell_id"]].merge(pd.DataFrame({"date": dates["dark_small"]}), how="cross")
     passes = exposure.assign(date=_utc_date(exposure["time_utc"]))
@@ -72,8 +73,11 @@ def build_observed(counts: pd.DataFrame, exposure: pd.DataFrame) -> Observed:
     Events outside a type's history window are dropped; one inside it where E = 0 raises.
     """
     frame = exposure.merge(counts, on=_KEYS, how="left")
+    outside = counts.merge(exposure[_KEYS], on=_KEYS, how="left", indicator=True)
+    if (n := int((outside["_merge"] == "left_only").sum())) > 0:
+        log.warning("aggregate: %d count rows outside the exposure grid dropped", n)
     frame["count"] = frame["count"].fillna(0.0)
-    frame["level"] = 2000
+    frame["level"] = FINE
     return Observed(frame)
 
 
@@ -81,7 +85,7 @@ def to_coarse(observed: Observed) -> Observed:
     """10 km cells: sum C and E over the 25 children."""
     f = observed.frame.assign(cell_id=observed.frame["cell_id"].map(parent))
     coarse = f.groupby(_KEYS, as_index=False)[["count", "exposure"]].sum()
-    return Observed(coarse.assign(level=10000))
+    return Observed(coarse.assign(level=COARSE))
 
 
 def build(

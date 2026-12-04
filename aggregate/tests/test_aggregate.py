@@ -78,6 +78,24 @@ def test_build_observed_keeps_unobserved_rows_as_exposure_zero():
     assert f.loc[D2, "count"] == 0 and f.loc[D2, "exposure"] == 0
 
 
+def test_counts_outside_the_exposure_grid_are_dropped_with_a_logged_number(caplog):
+    expo = pd.DataFrame(
+        {"cell_id": ["2000_0_0"], "date": [D1], "event_type": "dark_small", "exposure": [1.0]}
+    )
+    counts = pd.DataFrame(
+        {
+            "cell_id": ["2000_0_0", "2000_9_9", "2000_0_0"],
+            "date": [D1, D1, D2],  # unknown cell, and a day outside the history window
+            "event_type": "dark_small",
+            "count": [0.7, 1.0, 1.0],
+        }
+    )
+    with caplog.at_level("WARNING", logger="aggregate"):
+        f = build_observed(counts, expo).frame
+    assert len(f) == 1 and f["count"].item() == pytest.approx(0.7)
+    assert "2 count rows outside the exposure grid" in caplog.text
+
+
 def test_event_where_we_never_looked_is_rejected():
     expo = pd.DataFrame(
         {
