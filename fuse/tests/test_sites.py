@@ -222,7 +222,9 @@ def test_site_flags_off_gives_no_flags_and_says_why(monkeypatch):
     """#269: while the shift test is replaced, no site is flagged and every reason says so."""
     from fuse import link
 
-    monkeypatch.setitem(link.PARAMS, "site_flags", False)
+    monkeypatch.setattr(
+        link.PARAMS, "_block", {**link.PARAMS, "site_flags": False}
+    )  # read-only (#425)
     site = pd.Series(
         {
             "site_id": "a",

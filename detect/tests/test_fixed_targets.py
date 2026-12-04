@@ -46,7 +46,9 @@ def _near(c, rc, px=3):
 
 
 def _run(raw, pass_id, history, monkeypatch):
-    monkeypatch.setitem(CFG, "fixed_target_history", history)
+    monkeypatch.setattr(
+        CFG, "_block", {**CFG, "fixed_target_history": history}
+    )  # CFG is read-only (#425)
     z = np.zeros(SHAPE, np.uint8)
     return run_pass(pass_id, root=raw, masks=(z, z))
 
