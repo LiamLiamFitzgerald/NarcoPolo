@@ -9,7 +9,7 @@ from core.config import load
 
 # TODO(P1): add these keys to config.yaml under `p6` (#123). Values are docs/specs/P6.md, Parameters, plus rho from A1.
 # TODO(P6): cusum_h is not in the spec (#124). D2: the smallest h with <= cusum_alarms_per_quarter alarms per
-# observed cell-quarter on null-regime simulator runs (scores._calibrate_h): 0.50 on seed 1, 0.53 on seed 2, so 0.5
+# observed cell-quarter on null-regime simulator runs (tests/test_scores._calibrate_h): 0.50 on seed 1, 0.53 on seed 2, so 0.5
 # stays. test_cusum_h_is_calibrated_on_a_null_simulator_run checks it.
 _SPEC = {
     "fdr_q": 0.1,

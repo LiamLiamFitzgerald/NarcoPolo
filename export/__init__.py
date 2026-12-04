@@ -100,7 +100,8 @@ def heatmap_values(
 
     dates = pd.to_datetime(cells["date"]).dt.date
     week_rows = cells[in_week(dates)]
-    top = week_rows.loc[week_rows.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
+    scored = week_rows[week_rows["U"].notna()]  # NaN U: unscored row (#439), not a low score
+    top = scored.loc[scored.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
     small_rows = week_rows[week_rows["event_type"] == "dark_small"]
     # y_week is the same on every observed day of a cell's week (P6); a cell with no dark_small row has none
     y_week = (
@@ -836,7 +837,9 @@ def _scene3d(
     ]  # fmt: skip
     lanes = [grid.km(centre[c].x, centre[c].y) for c in fine.loc[fine["lane"], "cell_id"]]
 
-    flagged = fc[fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U)]
+    flagged = fc[
+        fc["U"].notna() & (fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U))
+    ]  # NaN U: unscored (#439)
     outliers = []
     for c, g in flagged.groupby("cell_id"):
         top = g.loc[g["U"].idxmax()]
