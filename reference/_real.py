@@ -8,6 +8,7 @@ from typing import NamedTuple
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyogrio
 import shapely
 from numpy.typing import NDArray
 from shapely.geometry import box
@@ -52,9 +53,17 @@ def _inshore(raw: Path, cells: gpd.GeoDataFrame) -> pd.Series:
     layers = [p for p in sorted(folder.glob("*.gpkg")) if p != extent]
     if not (layers and extent.exists()):
         return pd.Series(np.nan, index=cells.index, name="inshore_frac")
-    ext = gpd.read_file(extent).to_crs(32629).union_all()
-    grounds = pd.concat([gpd.read_file(p).to_crs(32629) for p in layers], ignore_index=True)
+    ext = _layers(extent).union_all()
+    grounds = pd.concat([_layers(p) for p in layers], ignore_index=True)
     return rc.inshore_frac(cells, gpd.GeoDataFrame(grounds, crs=32629), ext)
+
+
+def _layers(path: Path) -> gpd.GeoDataFrame:
+    """Every layer of a GeoPackage in UTM: ingest keeps all layers of a multi-layer source in one file (#434), and
+    gpd.read_file alone reads only the first."""
+    names = [str(n) for n, _ in pyogrio.list_layers(path)]
+    frames = [gpd.read_file(path, layer=n).to_crs(32629) for n in names]
+    return gpd.GeoDataFrame(pd.concat(frames, ignore_index=True), crs=32629)
 
 
 def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:

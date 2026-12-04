@@ -183,11 +183,13 @@ def _fine_cells() -> gpd.GeoDataFrame:
     )
 
 
-def test_no_pass_at_all_gives_an_empty_exposure_not_a_crash(tmp_path):
-    """#434: an empty raw/s1 (e.g. ingest had no ERA5 to pick passes with) writes no rows."""
+def test_no_pass_at_all_gives_an_empty_exposure_not_a_crash(tmp_path, caplog):
+    """#434: an empty raw/s1 (e.g. ingest had no ERA5 to pick passes with) writes no rows, and says so."""
     passes = cv._read_passes(tmp_path / "s1")
-    out = check("coverage/exposure", cv.build_exposure(passes, _fine_cells(), None))
+    with caplog.at_level("WARNING", logger="coverage"):
+        out = check("coverage/exposure", cv.build_exposure(passes, _fine_cells(), None))
     assert out.empty
+    assert "no Sentinel-1 passes" in caplog.text
 
 
 def test_a_listed_pass_never_downloaded_is_observed_with_zero_exposure(tmp_path):
