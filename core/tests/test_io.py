@@ -56,6 +56,26 @@ def test_only_the_keys_a_stage_reads_make_it_stale(sandbox):
         io.read_stage("forecast/expected")
 
 
+def test_producer_blocks_make_downstream_files_stale(sandbox):  # #426
+    io.write_stage("detect/detections", frame("detect/detections"), "real")
+    io.write_json_stage("patrol/plan", {"ship": []}, "real")
+    text = sandbox.read_text()
+    sandbox.write_text(text.replace("  p_fa: 1.0e-7", "  p_fa: 1.0e-6"))
+    with pytest.raises(ValueError, match="stale"):
+        io.read_stage("detect/detections")
+    io.read_json_stage("patrol/plan")  # patrol does not read p4: still fresh
+    sandbox.write_text(text.replace("prior_strength: 5", "prior_strength: 6"))
+    with pytest.raises(ValueError, match="stale"):
+        io.read_json_stage("patrol/plan")
+
+
+def test_every_stamped_stage_lists_its_reads(sandbox):  # #426: no silent fallback to geometry keys
+    from core.config import load
+    from core.schemas import JSON_CHECKS
+
+    assert set(io.SCHEMAS) | set(JSON_CHECKS) <= set(load(sandbox)[0]["reads"])
+
+
 def test_sim_change_stales_simulated_files_only(sandbox):
     io.write_stage("aggregate/observed", frame("aggregate/observed"), "simulated")
     io.write_stage("fuse/cells", frame("fuse/cells"), "real")

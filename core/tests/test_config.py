@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from core.config import load, snapshot_date
+from core.config import load, section, snapshot_date
 
 
 def test_load_is_frozen_and_hashes_the_file(tmp_path):
@@ -22,6 +22,22 @@ def test_repo_config_loads_and_origin_nests_cells():
     cfg, _ = load("config.yaml")
     assert cfg["x0"] % 10_000 == 0 and cfg["y0"] % 10_000 == 0
     assert cfg["split"]["embargo_days"] == 7
+
+
+def test_section_is_frozen_and_names_a_missing_key(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text("p4: {pixel_m: 10, band: [1, 2]}\n")
+    s = section(load(p)[0], "p4")
+    assert s["pixel_m"] == 10 and s["band"] == (1, 2) and dict(s) == {"pixel_m": 10, "band": (1, 2)}
+    with pytest.raises(KeyError, match="p4.enl"):
+        s["enl"]
+    with pytest.raises(KeyError, match="p4.enl"):
+        s.get("enl")  # no silent default: a key config.yaml lacks is an error
+    with pytest.raises(TypeError):
+        s["pixel_m"] = 20  # type: ignore[index]
+    missing = "p5"  # a variable, so test_config_keys' scan does not flag this deliberate miss
+    with pytest.raises(KeyError, match="p5"):
+        section(load(p)[0], missing)
 
 
 def test_snapshot_date_is_the_earliest_feed():

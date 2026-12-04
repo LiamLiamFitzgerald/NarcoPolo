@@ -58,8 +58,8 @@ def test_real_match_writes_dark_small_and_presence_slowdowns(tmp_path, monkeypat
 
     _sim(tmp_path, monkeypatch)
     # the simulator labels the slow bin "0-2" and types cargo/tanker; real GFW is "<2" and cargo/carrier (#239)
-    monkeypatch.setitem(CFG, "presence_slow_bins", ["0-2"])
-    monkeypatch.setitem(CFG, "presence_vessel_types", ["cargo", "tanker"])
+    over = {"presence_slow_bins": ["0-2"], "presence_vessel_types": ["cargo", "tanker"]}
+    monkeypatch.setattr(CFG, "_block", {**CFG, **over})  # CFG is read-only (#425)
     _real(monkeypatch)
     match.run()
     ev = io.read_stage("match/events")
