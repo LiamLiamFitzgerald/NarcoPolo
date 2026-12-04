@@ -5,7 +5,7 @@ on:
     branches: [integration, main]
   push:
     branches: [integration]
-  workflow_dispatch:  # Actions tab → CI → Run workflow: the full test suite, on demand only
+  workflow_dispatch:  # Actions tab → CI → Run workflow: everything, slow tests included
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -56,8 +56,8 @@ jobs:
         run: uvx tach check
 
   tests:
-    name: Types and tests (manual)
-    if: github.event_name == 'workflow_dispatch'
+    # Every PR and every push (#423). Slow tests are in their own job below.
+    name: Types and tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,10 +68,22 @@ jobs:
       - run: uv sync --frozen
       - name: Types
         run: uv run basedpyright
-      - name: Tests (simulator only, no network)
+      - name: Tests (simulator only, no network; slow tests excluded by pyproject addopts)
         run: uv run pytest -q --tb=short
         env:
           NARCO_NO_NETWORK: "1"
+
+  slow-tests:
+    name: Slow tests
+    if: github.event_name != 'pull_request'  # push to integration, or Actions → CI → Run workflow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv sync --frozen
       - name: Slow tests
         run: uv run pytest -q --tb=short -m slow
         env:

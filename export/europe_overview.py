@@ -54,7 +54,11 @@ cells = [
     for b in range(NY)
     if allh[a, b] > 0 or dark[a, b] or mat[a, b]
 ]
-monthly = {m: [[int(c), int(n)] for c, n in g.c.value_counts().items()] for m, g in dk.groupby("m")}
+monthly = {
+    m: [[int(c), int(n)] for c, n in zip(vc.index.tolist(), vc.tolist(), strict=True)]
+    for m, g in dk.groupby("m")
+    for vc in [g.c.value_counts()]
+}
 tot = {m: len(g) for m, g in dk.groupby("m")}
 # hotspots: most dark vessels, where most radar vessels there are dark (busy ports with AIS score low)
 hs = sorted(
