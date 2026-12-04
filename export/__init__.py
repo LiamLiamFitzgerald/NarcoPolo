@@ -100,7 +100,8 @@ def heatmap_values(
 
     dates = pd.to_datetime(cells["date"]).dt.date
     week_rows = cells[in_week(dates)]
-    top = week_rows.loc[week_rows.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
+    scored = week_rows[week_rows["U"].notna()]  # NaN U: unscored row (#439), not a low score
+    top = scored.loc[scored.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
     small_rows = week_rows[week_rows["event_type"] == "dark_small"]
     # y_week is the same on every observed day of a cell's week (P6); a cell with no dark_small row has none
     y_week = (
@@ -742,14 +743,15 @@ def _event_activity(
     if kind in ("small", "slowdown") and len(sites):
         dist = np.hypot(sites["x_m"].to_numpy() - e["x_m"], sites["y_m"].to_numpy() - e["y_m"])
         for k in np.flatnonzero(dist <= radius):
-            sid = sites["site_id"].iat[k]
+            sid = str(sites["site_id"].iat[int(k)])
             ls = links[links["site_id"] == sid]
             lag = np.array([(day - (t - timedelta(days=int(a)))).days for a in ls["age_days"]])
             ok = (lag == 0) if kind == "slowdown" else (lag >= 0) & (lag <= lag_max)
             if ok.any():
-                j = int(np.argmax(np.where(ok, ls["L"].to_numpy(), -1)))
-                if best is None or ls["L"].iat[j] > best[2]:
-                    best = (sid, dist[k], float(ls["L"].iat[j]), int(lag[j]))
+                L = ls["L"].to_numpy(float)
+                j = int(np.argmax(np.where(ok, L, -1)))
+                if best is None or L[j] > best[2]:
+                    best = (sid, dist[k], float(L[j]), int(lag[j]))
         if best and grid.ij(e["x_m"], e["y_m"]) not in known:
             sid, d, link, lag = best
             if kind == "slowdown":
@@ -838,7 +840,9 @@ def _scene3d(
     ]  # fmt: skip
     lanes = [grid.km(centre[c].x, centre[c].y) for c in fine.loc[fine["lane"], "cell_id"]]
 
-    flagged = fc[fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U)]
+    flagged = fc[
+        fc["U"].notna() & (fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U))
+    ]  # NaN U: unscored (#439)
     outliers = []
     for c, g in flagged.groupby("cell_id"):
         top = g.loc[g["U"].idxmax()]

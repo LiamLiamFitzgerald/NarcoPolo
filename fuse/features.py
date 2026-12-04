@@ -5,10 +5,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
+from core import io
+from core.config import load, section
 from core.observed import Observed
 
 AGENTS = ("oe", "midp", "gi", "cusum")  # R3: `link` is site-level only and enters through p_comb
-_RHO = 2.0  # Poisson CUSUM shift, A1
+_RHO = float(section(load(io.CONFIG_PATH)[0], "p6")["cusum_rho"])  # Poisson CUSUM shift, A1
 
 
 def _midp(c: np.ndarray, mu: np.ndarray) -> np.ndarray:

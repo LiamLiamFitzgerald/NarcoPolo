@@ -27,6 +27,7 @@ from pyproj import Geod, Transformer
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
+from core.config import section
 from core.io import raw_root
 from ingest import _stub
 from ingest.cache import cached, record, request_key
@@ -39,7 +40,7 @@ LICENCE = (  # TODO(P2): #261
     "Service Information); attribution 'Contains modified Copernicus Sentinel data <year>'"
 )
 _NODATA = -32768  # int16 minimum: no backscatter (no pass, or outside the swath)
-_PX = 10.0  # m, the fixed region grid (issue 5)
+_PX = float(section(_stub.config(), "p4")["pixel_m"])  # m, the fixed region grid (issue 5)
 _EPSG = 32629
 _conn: Any = None
 _conn_lock = threading.Lock()  # ingest/run fetches passes in parallel (#33): one login, not N
@@ -97,7 +98,7 @@ def select_passes(passes: pd.DataFrame, era5: Path) -> pd.DataFrame:
     time. A pass that can't be scored is never chosen; its reason goes to raw/s1_passes.json and stderr (#347)."""
     passes = passes.sort_values("time", kind="stable", ignore_index=True)
     cfg = _stub.config()
-    cov, ing = cfg["coverage"], cfg["ingest"]
+    cov, ing = section(cfg, "coverage"), section(cfg, "ingest")
     lon0, lat0, lon1, lat1 = _stub.region(cfg)
     with netCDF4.Dataset(era5) as nc:
         t = nc.variables["valid_time" if "valid_time" in nc.variables else "time"]
@@ -183,12 +184,8 @@ def fetch_scene(pass_: Mapping[str, Any]) -> Path:
         "relative_orbit": int(pass_["rel_orbit"]),
         "footprint": str(pass_["footprint"]),
         "footprint_crs": "EPSG:4326",
-        # openEO gives no annotation metadata (issue 6); heading is measured from the pass instead
-        "incidence_min": None,
-        "incidence_max": None,
-        "prf_hz": None,
-        "slant_range_m": None,
-        "satellite_speed_ms": None,
+        # openEO gives no annotation metadata and the catalogue no incidence, PRF, slant range or speed
+        # (issue 6), so those keys are left out (#432); heading is measured from the pass instead
         "heading_deg": _float_or_none(pass_.get("heading_deg")),  # measured from the slices (#291)
     }
     meta_path = path.with_suffix(".json")
@@ -221,7 +218,7 @@ def _products(bbox: _stub.Bbox, start: date, end: date) -> list[dict]:
     lon0, lat0, lon1, lat1 = (float(v) for v in bbox)
     ring = f"{lon0} {lat0},{lon1} {lat0},{lon1} {lat1},{lon0} {lat1},{lon0} {lat0}"
     stop = end + timedelta(days=1)  # our windows are inclusive
-    ing = _stub.config()["ingest"]
+    ing = section(_stub.config(), "ingest")
     catalogue, product_type = ing["s1_catalogue_url"], ing["s1_product_type"]
     flt = (
         "Collection/Name eq 'SENTINEL-1' and Attributes/OData.CSC.StringAttribute/any("
@@ -292,9 +289,9 @@ def _connection() -> Any:
         if _conn is None:
             import openeo
 
-            _conn = openeo.connect(_stub.config()["ingest"]["s1_openeo_url"]).authenticate_oidc(
-                store_refresh_token=False
-            )
+            _conn = openeo.connect(
+                section(_stub.config(), "ingest")["s1_openeo_url"]
+            ).authenticate_oidc(store_refresh_token=False)
         return _conn
 
 
