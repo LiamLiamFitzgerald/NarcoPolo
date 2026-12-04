@@ -87,3 +87,30 @@ def test_injection_writes_labelled_training_candidates(pass_ids, monkeypatch):  
     assert tr["label"].sum() >= round(
         t["recall"].iloc[0] * 10 * len(pass_ids)
     )  # every recovered spot
+
+
+def test_run_keeps_the_simulators_training_file(pass_ids):  # #430: make all's step on the simulator
+    from validate import injection
+
+    before = io.read_stage("validate/pboat_training")
+    injection.run()
+    pd.testing.assert_frame_equal(io.read_stage("validate/pboat_training"), before)
+
+
+def test_run_on_real_data_runs_the_injection_test_from_config(tmp_path, monkeypatch):  # #430
+    from validate import injection
+
+    monkeypatch.setenv("NARCO_RAW", str(tmp_path))
+    (tmp_path / "s1").mkdir()
+    for p in ("b", "a", "c"):
+        (tmp_path / "s1" / f"{p}.json").write_text("{}")
+    monkeypatch.setattr(io, "read_provenance", lambda name: "real")
+    seen = []
+    monkeypatch.setattr(injection, "injection_test", lambda *a: seen.append(a))
+    injection.run()
+    cfg = load(io.CONFIG_PATH)[0]
+    v = cfg["validate"]
+    want = ["a", "b", "c"][: v["injection_passes"]]
+    assert seen == [
+        (want, list(v["injection_brightness_db"]), v["injection_n_per_pass"], cfg["seed"])
+    ]
