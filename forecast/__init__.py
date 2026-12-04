@@ -526,9 +526,7 @@ def forecast_all(
         elif fixed := _fixed_model(cfg, event_type):
             chosen, why = fixed, "config forecast.model_by_type"
         else:
-            chosen, why = _choose_or_default(
-                event_type, picked, _select_margin(cfg)
-            )
+            chosen, why = _choose_or_default(event_type, picked, _select_margin(cfg))
         window = forecast_window(chosen, T, frames, *params)
         # fold 0 covers the radar history, not just the evaluation window (#269): older blocks
         # are each fitted on the days before them
