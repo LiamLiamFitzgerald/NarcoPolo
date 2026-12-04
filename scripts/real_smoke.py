@@ -288,13 +288,8 @@ def main() -> int:
     if "--stand-in" in sys.argv:
         _stand_ins()
 
-    decisions = io.ROOT / "DECISIONS.md"  # forecast appends its baseline choice there on real data
-    kept = decisions.read_text()
-    try:
-        for name in STEPS:
-            _step(name, lambda name=name: importlib.import_module(name).run(), table)
-    finally:
-        decisions.write_text(kept)
+    for name in STEPS:
+        _step(name, lambda name=name: importlib.import_module(name).run(), table)
     print("\nstage                 result  detail")
     for name, res, detail in table:
         print(f"{name:<21} {res:<7} {detail}")
