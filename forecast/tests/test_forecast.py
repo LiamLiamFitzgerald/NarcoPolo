@@ -34,6 +34,7 @@ def _setup(event_type, fine_frame=None):
     dates = pd.DatetimeIndex(f2.date.unique())
     X2 = design_matrix(cells[cells.level == 2000], dates, event_type)
     X10 = design_matrix(cells[cells.level == 10000], dates, event_type)
+    f2 = f2.merge(X2, on=["cell_id", "date"], how="left")  # as forecast_all joins them
     return f2, f10, X2, X10, cells
 
 
@@ -305,18 +306,49 @@ def test_stage_run_writes_window_and_fold_rows_with_a_report(tmp_path):
     assert (expected.fold == 0).sum() == len(live)
     assert not expected[expected.fold == 0].duplicated(["cell_id", "date", "event_type"]).any()
     assert report.chosen.sum() == 2
+    assert (report.choice == "forced by caller").all()
     assert (report.nb2_alpha < 0.1).all()  # the fake simulator is Poisson: NB2 agrees with phi ~ 1
     print(report.round(3).to_string())
 
 
-def test_undefined_skill_falls_back_to_ewma():
+def test_undefined_skill_falls_back_to_ewma_and_logs_why(caplog):
     from forecast import _choose_or_default
 
     skills = {
         "ewma": pd.DataFrame({"fold": [1], "skill": [np.nan]}),
         "glm": pd.DataFrame({"fold": [1], "skill": [0.2]}),
     }
-    assert _choose_or_default("dark_small", skills) == "ewma"
+    with caplog.at_level("WARNING", logger="forecast"):
+        model, why = _choose_or_default("dark_small", skills)
+    assert model == "ewma" and why.startswith("fallback to ewma: non-finite")
+    assert "using ewma for dark_small (fallback)" in caplog.text
+    ok = {"ewma": skills["glm"], "glm": skills["glm"]}
+    assert _choose_or_default("dark_small", ok) == ("ewma", "backtest skill")
+
+
+def test_a_target_cell_with_no_theta_gets_the_glm_mu_and_a_logged_count(caplog):
+    from forecast import predict_glm
+
+    rows = pd.DataFrame(
+        {"cell_id": ["2000_0_0", "2000_5_0"], "exposure": [2.0, 2.0], "intercept": 1.0}
+    )
+    theta = pd.Series({"10000_0_0": 3.0})  # 2000_5_0's parent 10000_1_0 was never seen
+    with caplog.at_level("WARNING", logger="forecast"):
+        mu = predict_glm(pd.Series({"intercept": np.log(0.5)}), theta, rows)
+    assert mu.tolist() == pytest.approx([3.0, 1.0])  # E x 0.5 x theta, theta 1 when unknown
+    assert "1 target rows have no 10 km theta" in caplog.text
+
+
+def test_coverage_leaves_out_unknown_mu_and_logs_how_many(caplog):
+    from forecast import _fold_coverage
+
+    d = pd.Timestamp("2026-10-01")
+    seen = pd.DataFrame({"cell_id": ["a", "b"], "date": d, "count": [0.0, 1.0]})
+    rows = pd.DataFrame({"cell_id": ["a", "b"], "date": d, "mu": [0.5, np.nan], "phi": 1.0})
+    with caplog.at_level("WARNING", logger="forecast"):
+        cov = _fold_coverage([rows], seen, LEVEL, "slowdown")
+    assert cov == pytest.approx(_pit_coverage([0.0], [0.5], 1.0, LEVEL))
+    assert "1 observed slowdown fold rows have unknown mu" in caplog.text
 
 
 @pytest.mark.slow
@@ -401,6 +433,7 @@ def test_unknown_covariate_does_not_inflate_its_neighbours_mu():
         X2.cell_id.str.split("_").str[1].astype(int) % 2 == 0
     )
     X2 = X2.assign(log_dist_coast=X2.log_dist_coast.where(~unknown))
+    f2 = f2.drop(columns="log_dist_coast").merge(X2[["cell_id", "date", "log_dist_coast"]])
     mu, _ = _glm(f2, f10, X2, X10)
     test = SPLIT.test(f2)
     known = ~test.cell_id.isin(X2.cell_id[unknown])

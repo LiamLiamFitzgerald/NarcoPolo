@@ -212,3 +212,21 @@ def test_stage_reads_inputs_and_writes_a_valid_observed_file(tmp_path, monkeypat
     fine = out[out.level == 2000]
     assert len(fine) == 6 * (3 + 2)  # every cell on every day of each type's window
     assert out["count"].sum() == pytest.approx(2 * 0.6)  # the event counted at 2 km and at 10 km
+
+
+def test_counts_outside_the_exposure_grid_are_dropped_with_a_logged_number(caplog):
+    expo = pd.DataFrame(
+        {"cell_id": ["2000_0_0"], "date": [D1], "event_type": "slowdown", "exposure": [1.0]}
+    )
+    counts = pd.DataFrame(
+        {
+            "cell_id": ["2000_0_0", "2000_0_0", "2000_9_9"],
+            "date": [D1, D2, D1],  # D2: outside the history; 2000_9_9: not in the grid
+            "event_type": "slowdown",
+            "count": [1.0, 2.0, 3.0],
+        }
+    )
+    with caplog.at_level("WARNING", logger="aggregate"):
+        frame = build_observed(counts, expo).frame
+    assert frame["count"].tolist() == [1.0]
+    assert "2 count rows fall outside the exposure grid" in caplog.text
