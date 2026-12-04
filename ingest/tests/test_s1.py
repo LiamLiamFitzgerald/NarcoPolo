@@ -265,9 +265,10 @@ def test_fetch_scene_recovers_simulator_chip(simraw, raw, monkeypatch):
     }
     assert fmt == "GTiff"
     meta = json.loads(tif.with_suffix(".json").read_text())
-    assert (
-        set(meta) == set(sim_meta) and meta["prf_hz"] is None and meta["heading_deg"] is None
-    )  # no heading given
+    unknown = {"incidence_min", "incidence_max", "prf_hz", "slant_range_m", "satellite_speed_ms"}
+    # openEO and the catalogue give none of them, so the keys are dropped (#432)
+    assert set(meta) == set(sim_meta) - unknown
+    assert meta["heading_deg"] is None  # no heading given
     assert meta["start_time"] == row["time"].isoformat()
     files = json.loads((raw / "manifest.json").read_text())["files"]
     for p in (tif, tif.with_suffix(".json")):

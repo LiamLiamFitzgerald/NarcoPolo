@@ -6,8 +6,8 @@ fetch:  ## the only command that uses the network
 sim:  ## synthetic region with known truth, every stage file
 	uv run python -m sim
 
-all:  ## reference -> coverage -> detect -> match -> aggregate -> forecast -> detectors -> fuse -> patrol -> export
-	uv run python -m scripts.run_all
+all:  ## reference -> coverage -> validate.injection (p_boat training) -> detect -> match -> aggregate -> forecast -> detectors -> fuse -> patrol -> export
+	uv run python -m scripts.run_all  # one step or a few: uv run python -m scripts.run_all --steps detect,match
 
 validate:  ## reports/validation.json (~35 min on the simulator)
 	uv run python -m validate

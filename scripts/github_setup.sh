@@ -28,7 +28,7 @@ protect() {
   gh api -X PUT "repos/$repo/branches/$1/protection" --input - >/dev/null <<JSON && echo "  protected $1" \
     || echo "  could not protect $1 (private repos on GitHub Free can't use branch protection; make the repo public or rely on CI + convention)"
 {
-  "required_status_checks": {"strict": false, "contexts": ["Path ownership", "Identity scan", "Lint, types, boundaries, tests"]},
+  "required_status_checks": {"strict": false, "contexts": ["Commit checks", "Identity scan", "Lint and boundaries", "Types and tests"]},
   "enforce_admins": false,
   "required_pull_request_reviews": {"required_approving_review_count": 0, "require_code_owner_reviews": false},
   "restrictions": null,
@@ -46,5 +46,4 @@ echo
 echo "Still to do by hand:"
 echo "  1. Install the Claude GitHub App: https://github.com/apps/claude  (or run /install-github-app in Claude Code)"
 echo "  2. Add secret ANTHROPIC_API_KEY:   gh secret set ANTHROPIC_API_KEY"
-echo "  3. Fill github_users in .github/owners.json, then: python3 scripts/make_codeowners.py"
-echo "  4. Seed issues:                    python3 scripts/seed_issues.py --apply"
+echo "  3. Seed issues:                    python3 scripts/seed_issues.py --apply"

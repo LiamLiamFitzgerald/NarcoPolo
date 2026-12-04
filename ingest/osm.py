@@ -13,12 +13,14 @@ import geopandas as gpd
 import pyogrio
 from shapely.geometry import LineString
 
+from core import io
+from core.config import load, section
 from core.io import raw_root
 from ingest.cache import cached, record
 
-# TODO(P2): move to config.yaml `ingest:` (issues #215, #216)
-_OVERPASS = "https://overpass-api.de/api/interpreter"
-_ROAD_M = 200  # docs/specs/P2.md step 8: highway=* within 200 m
+_ING = section(load(io.CONFIG_PATH)[0], "ingest")
+_OVERPASS = _ING["overpass_url"]
+_ROAD_M = _ING["road_buffer_m"]  # docs/specs/P2.md step 8: highway=* within this many metres
 _LICENCE = "Open Database License (ODbL) 1.0; © OpenStreetMap contributors"
 _SITE_TAGS = ("man_made", "leisure", "harbour")
 

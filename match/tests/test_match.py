@@ -12,7 +12,7 @@ def _dets():
         "time_utc": [T] * 4 + [T + pd.Timedelta(days=6)],
         "x_m": [0.0, 300.0, 5000.0, 10_000.0, 0.0], "y_m": [0.0] * 5,
         "size_class": ["large", "large", "small", "medium", "small"], "p_boat": [0.9, 0.8, 0.6, 0.3, 0.5],
-        "cell_id": ["c0"] * 5, "ghost": [False] * 5,
+        "cell_id": ["c0"] * 5, "ghost": [False] * 5, "ais_checked": True,
     })  # fmt: skip
 
 
@@ -47,6 +47,33 @@ def test_dark_small_events_keep_unmatched_small_and_medium():
         and (ev["event_type"] == "dark_small").all()
         and not ev["matched"].any()
     )
+
+
+def _gridded_gfw(lon, lat):
+    """raw/gfw_sar as ingest.gfw writes the real 4Wings report: no scene_id, hourly cell positions, no length."""
+    return pd.DataFrame({
+        "scene_id": None, "timestamp": T.floor("h"), "lon": lon, "lat": lat, "matched": True,
+        "length_m": np.nan,
+    })  # fmt: skip
+
+
+def test_gridded_gfw_marks_dark_events_ais_not_checked(caplog):  # #435
+    """Real GFW SAR is gridded: matching can't run, so every dark event says "AIS not checked", never "no AIS"."""
+    from match import _matched
+
+    gfw = _gridded_gfw([-10.0, -10.01], [52.0, 52.0])
+    m, checked = _matched(_dets(), gfw)
+    assert not m.any() and checked is False and "gridded" in caplog.text
+    ev = dark_small_events(_dets().assign(matched=m, ais_checked=checked))
+    assert len(ev) == 3 and not ev["ais_checked"].any() and not ev["matched"].any()
+
+
+def test_per_scene_gfw_marks_dark_events_ais_checked():  # #435
+    from match import _matched
+
+    gfw = _gridded_gfw([-10.0], [52.0]).assign(scene_id="s1")
+    _, checked = _matched(_dets(), gfw)
+    assert checked is True
 
 
 def test_dark_medium_is_every_unmatched_medium_and_it_stays_in_dark_small():  # #344
@@ -87,7 +114,8 @@ def test_simulated_ship_ghost_is_dropped_and_real_boats_survive():
         c = run_pass(
             f"sim{seed}", (to_linear(s.vv), to_linear(s.vh), s.meta), masks=(s.land, s.static)
         )
-        ev = set(dark_small_events(c.assign(matched=False, p_boat=0.5))["event_id"])
+        ev = c.assign(matched=False, ais_checked=True, p_boat=0.5)
+        ev = set(dark_small_events(ev)["event_id"])
         g, b = _on(c, s.ghosts), _on(c, s.boats)
         n_ghosts, n_boats = n_ghosts + len(g), n_boats + len(b)
         dropped += int((~g.isin(ev)).sum())

@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import pandera.pandas as pa
 
+from core.config import PATH, load, section
+
 
 def _id() -> pa.Column:
     """A string key (#171): a numeric pass_id would validate, then never join with the string ones."""
@@ -134,7 +136,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "exclusion": _flag(),
             "dist_coast_m": _num(ge=0),
             "static_frac": _prob(),
-            "sea_frac": _num(ge=0.2, le=1),
+            "sea_frac": _num(ge=section(load(PATH)[0], "reference")["min_sea_frac"], le=1),
         }
     ),
     "reference/piers": _schema(
@@ -251,6 +253,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "duration_min": _num(nullable=True, ge=0),
             "ship_key": pa.Column(str, nullable=True),  # salted hash, internal to match/ and fuse/
             "matched": _flag(),
+            "ais_checked": _flag(),  # False: matched was never tested (gridded GFW SAR, #435), not "no AIS"
         }
     ),
     "aggregate/observed": _schema(

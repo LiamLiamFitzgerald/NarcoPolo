@@ -149,6 +149,29 @@ def injection_test(
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
+def from_config() -> pd.DataFrame:
+    """injection_test on the first chips in raw/s1, with the levels and counts from config `validate:`."""
+    cfg, _ = load(io.CONFIG_PATH)
+    v = cfg["validate"]
+    ids = sorted(p.stem for p in (io.raw_root() / "s1").glob("*.json"))[: v["injection_passes"]]
+    return injection_test(
+        ids, list(v["injection_brightness_db"]), v["injection_n_per_pass"], cfg["seed"]
+    )
+
+
+def run() -> None:
+    """make all step before detect (#430): write validate/pboat_training, which detect.run() fits p_boat on.
+
+    Simulator: `make sim` already wrote it from its own labelled detections; it is re-validated and kept, as
+    detect.run() keeps detect/detections. Real data: the injection test runs on the config's chips.
+    """
+    name = "validate/pboat_training"
+    if io.read_provenance("reference/cells") == "simulated":
+        io.write_stage(name, io.read_stage(name), "simulated")
+        return
+    from_config()
+
+
 def _write_training(train: list[pd.DataFrame]) -> None:
     """validate/pboat_training, keeping candidates in a reference cell (others have no exposure to join)."""
     train = [f for f in train if len(f)]  # an empty chip's frame has no dtypes to keep

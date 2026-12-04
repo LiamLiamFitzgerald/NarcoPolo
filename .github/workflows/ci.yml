@@ -5,7 +5,7 @@ on:
     branches: [integration, main]
   push:
     branches: [integration]
-  workflow_dispatch:  # Actions tab → CI → Run workflow: the full test suite, on demand only
+  workflow_dispatch:  # Actions tab → CI → Run workflow: everything, slow tests included
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,23 +15,22 @@ permissions:
   contents: read
 
 jobs:
-  ownership:
-    name: Path ownership
+  commits:
+    # Module path ownership was removed on 4 Dec 2026 (#450): any branch may change any folder.
+    name: Commit checks
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Changed files must belong to the branch's module
-        run: python3 scripts/check_paths.py "${{ github.head_ref }}" "origin/${{ github.base_ref }}"
       - name: Commits are credited to humans only
         run: |
           bad=$(git log --no-merges --format='%H %an <%ae>%n%b' "origin/${{ github.base_ref }}..HEAD" \
             | grep -iE 'noreply@anthropic\.com|^[0-9a-f]{40} Claude |Co-Authored-By: .*Claude|Generated with .*Claude' || true)
           if [ -n "$bad" ]; then echo "AI attribution found in commits:"; echo "$bad"; exit 1; fi
           echo "All commits credited to humans."
-      - name: Module branch commits carry the module tag
+      - name: Area branch commits carry the area tag (mod/p<n>/ branches only)
         run: |
           n=$(echo "${{ github.head_ref }}" | sed -nE 's#^mod/[pP]([1-7])/.*#\1#p')
           [ -z "$n" ] && { echo "Not a module branch; skipped."; exit 0; }
@@ -57,8 +56,8 @@ jobs:
         run: uvx tach check
 
   tests:
-    name: Types and tests (manual)
-    if: github.event_name == 'workflow_dispatch'
+    # Every PR and every push (#423). Slow tests are in their own job below.
+    name: Types and tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,10 +68,22 @@ jobs:
       - run: uv sync --frozen
       - name: Types
         run: uv run basedpyright
-      - name: Tests (simulator only, no network)
+      - name: Tests (simulator only, no network; slow tests excluded by pyproject addopts)
         run: uv run pytest -q --tb=short
         env:
           NARCO_NO_NETWORK: "1"
+
+  slow-tests:
+    name: Slow tests
+    if: github.event_name != 'pull_request'  # push to integration, or Actions → CI → Run workflow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv sync --frozen
       - name: Slow tests
         run: uv run pytest -q --tb=short -m slow
         env:
