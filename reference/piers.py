@@ -3,7 +3,7 @@
 Travel times are shortest paths over sea pixels, 8 directions, diagonal steps sqrt(2) x res: the same cost surface as
 skimage's MCP_Geometric, computed with scipy's Dijkstra (scikit-image is not a project dependency). A diagonal step is
 allowed only when both pixels it passes between are sea, so a path never slips between two land pixels at a headland.
-Thresholds are keyword arguments with the spec's defaults until P3's config keys land (#85)."""
+Thresholds are keyword arguments; piers() reads road_m from config reference.pier_road_m when not given."""
 
 from pathlib import Path
 
@@ -40,9 +40,20 @@ def _utm(g: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return g if g.crs is None or g.crs.to_epsg() == 32629 else g.to_crs(32629)
 
 
-def piers(osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float = 200) -> gpd.GeoDataFrame:
+def _road_m() -> float:
+    """config reference.pier_road_m."""
+    cfg, _ = load(Path(__file__).resolve().parent.parent / "config.yaml")
+    return float(cfg["reference"]["pier_road_m"])
+
+
+def piers(
+    osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float | None = None
+) -> gpd.GeoDataFrame:
     """One row per OSM pier (man_made=pier), slipway (leisure=slipway) or harbour (harbour=*); OSM name kept, never
-    invented. road_access = a road within road_m. Lines and areas become a point on them."""
+    invented. road_access = a road within road_m (default config reference.pier_road_m), or ingest's own
+    road_access "yes" on that row (#433: carried by row, since pier_id is renamed pier_N here). Lines and areas
+    become a point on them."""
+    road_m = _road_m() if road_m is None else road_m
     osm = _utm(osm)
     tagged = [c for c in (*_TAGS, "harbour") if c in osm]
     if tagged:
@@ -59,6 +70,8 @@ def piers(osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float = 200) -
         near = (geom.distance(roads.union_all()) <= road_m).to_numpy()
     else:
         near = np.zeros(len(osm), bool)  # no road data: no road access, never assumed
+    if "road_access" in osm:  # ingest already checked roads within pier_road_m (P2's "yes"/"no")
+        near = near | osm["road_access"].astype(str).str.lower().eq("yes").to_numpy()
     return gpd.GeoDataFrame(
         {
             "pier_id": [f"pier_{i}" for i in range(len(osm))],

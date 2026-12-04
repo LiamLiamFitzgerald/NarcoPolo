@@ -9,6 +9,7 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.grid import FINE, _origin
+from reference import _real
 from reference import piers as rp
 from sim.simulate import simulate
 
@@ -117,3 +118,37 @@ def test_pier_on_land_starts_from_the_nearest_sea_pixel():
     )
     th = rp.travel_hours(rp.sea_raster(land), p)
     assert len(th) > 0 and np.isfinite(th["hours"]).all()
+
+
+def test_ingest_road_access_survives_the_renamed_ids(tmp_path):
+    """#433: ingest's ids are "<type>/<osm id>"; piers() renames them pier_N, so road access must follow the row."""
+    x0, y0 = _x0y0()
+    osm = gpd.GeoDataFrame(
+        {
+            "pier_id": ["node/1", "way/2", "node/3"],
+            "man_made": ["pier", None, "lighthouse"],
+            "leisure": [None, "slipway", None],
+            "road_access": ["no", "yes", "yes"],
+        },
+        geometry=[Point(x0 + 5000, y0 + 5000), Point(x0 + 9000, y0 + 5000), Point(x0, y0)],
+        crs=32629,
+    )
+    p = rp.piers(osm, gpd.GeoDataFrame(geometry=[], crs=32629))
+    assert list(p["pier_id"]) == ["pier_0", "pier_1"] and list(p["road_access"]) == [False, True]
+    osm.to_file(tmp_path / "osm_piers.geojson", driver="GeoJSON")
+    real = _real._piers(tmp_path)
+    assert list(real["road_access"]) == [False, True]  # the slipway way/2 keeps its road
+
+
+def test_road_m_comes_from_config(monkeypatch):
+    x0, y0 = _x0y0()
+    osm = gpd.GeoDataFrame(
+        {"man_made": ["pier"]}, geometry=[Point(x0 + 5000, y0 + 5000)], crs=32629
+    )
+    roads = gpd.GeoDataFrame(geometry=[Point(x0 + 5000, y0 + 5150)], crs=32629)  # 150 m away
+    cfg, _ = load(io.CONFIG_PATH)
+    assert bool(rp.piers(osm, roads)["road_access"].iloc[0]) == (
+        150 <= cfg["reference"]["pier_road_m"]
+    )
+    monkeypatch.setattr(rp, "_road_m", lambda: 100.0)
+    assert not rp.piers(osm, roads)["road_access"].iloc[0]
