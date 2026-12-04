@@ -3,9 +3,7 @@
 Travel times are shortest paths over sea pixels, 8 directions, diagonal steps sqrt(2) x res: the same cost surface as
 skimage's MCP_Geometric, computed with scipy's Dijkstra (scikit-image is not a project dependency). A diagonal step is
 allowed only when both pixels it passes between are sea, so a path never slips between two land pixels at a headland.
-Thresholds are keyword arguments with the spec's defaults until P3's config keys land (#85)."""
-
-from pathlib import Path
+Thresholds are keyword arguments defaulting to config.yaml's `reference` block (#85, #425)."""
 
 import geopandas as gpd
 import numpy as np
@@ -17,17 +15,18 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from shapely.geometry.base import BaseGeometry
 
-from core.config import load
+from core.config import PATH, load, section
 from core.crs import to_utm
 from core.grid import FINE, _origin, cell_id, cell_index
 
 KN = 0.514444  # m/s per knot (shared.md, Units)
 _TAGS = {"man_made": "pier", "leisure": "slipway"}  # plus any harbour=* (spec step 1)
+_REF = section(load(PATH)[0], "reference")
 
 
 def _corner() -> tuple[float, float]:
     """Top-right corner of region_bbox in UTM (the grid starts at x0, y0)."""
-    cfg, _ = load(Path(__file__).resolve().parent.parent / "config.yaml")
+    cfg, _ = load(PATH)
     b = cfg["region_bbox"]
     lon, lat = [b["lon_min"], b["lon_max"]] * 2, [b["lat_min"]] * 2 + [b["lat_max"]] * 2
     x, y = to_utm(
@@ -40,7 +39,9 @@ def _utm(g: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return g if g.crs is None or g.crs.to_epsg() == 32629 else g.to_crs(32629)
 
 
-def piers(osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float = 200) -> gpd.GeoDataFrame:
+def piers(
+    osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float = _REF["pier_road_m"]
+) -> gpd.GeoDataFrame:
     """One row per OSM pier (man_made=pier), slipway (leisure=slipway) or harbour (harbour=*); OSM name kept, never
     invented. road_access = a road within road_m. Lines and areas become a point on them."""
     osm = _utm(osm)
@@ -70,7 +71,7 @@ def piers(osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float = 200) -
     )
 
 
-def sea_raster(coastline: BaseGeometry, res_m: float = 250) -> NDArray[np.uint8]:
+def sea_raster(coastline: BaseGeometry, res_m: float = _REF["sea_raster_m"]) -> NDArray[np.uint8]:
     """1 = sea, 0 = land, over region_bbox; pixel (r, c) has centre (x0 + (c + .5) res, y0 + (r + .5) res)."""
     x0, y0 = _origin()
     xmax, ymax = _corner()
@@ -121,7 +122,10 @@ def _graph(sea: NDArray[np.uint8], res_m: float) -> tuple[coo_matrix, NDArray[np
 
 
 def travel_hours(
-    sea: NDArray[np.uint8], piers: gpd.GeoDataFrame, kn: float = 15, res_m: float = 250
+    sea: NDArray[np.uint8],
+    piers: gpd.GeoDataFrame,
+    kn: float = _REF["boat_speed_kn"],
+    res_m: float = _REF["sea_raster_m"],
 ) -> pd.DataFrame:
     """Hours by boat from each road-access pier to each 2 km cell with sea, along sea pixels. Each pier starts from
     its nearest sea pixel (a pier on a land pixel would otherwise start nowhere); each cell is reached at its sea pixel
