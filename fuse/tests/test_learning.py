@@ -1,4 +1,4 @@
-"""L3 + L4 apply (docs/learning.md): CCT, calibration, merged agreement, site_value and its rung-0 fallback."""
+"""L3 + L4 apply (docs/learning.md): CCT, merged agreement, site_value and its rung-0 fallback."""
 
 import json
 
@@ -44,21 +44,6 @@ def test_merged_group_counts_once():
     assert w["link"] == pytest.approx(0.5) and w[["oe", "midp", "cusum"]].sum() == pytest.approx(
         0.5
     )
-
-
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_calibration_on_uniform_nulls_hits_target(seed):
-    rng = np.random.default_rng(seed)
-    n_weeks, n_sites, target = 52, 40, 1.0
-    idx = pd.MultiIndex.from_product([range(n_weeks), range(n_sites)])
-    t = combine.calibrate(pd.Series(rng.uniform(size=len(idx)), index=idx), target)
-    assert t == pytest.approx(target / n_sites, rel=0.35)  # uniform: alerts/week = n_sites * t
-    fresh = rng.uniform(size=(n_weeks, n_sites))
-    assert (fresh <= t).sum() / n_weeks == pytest.approx(target, abs=0.5)
-
-
-def test_calibration_allows_no_alert_when_target_is_zero():
-    assert combine.calibrate(pd.Series([0.001, 0.5], index=[0, 1]), 0.0) == 0.0
 
 
 def test_agreement_counts_groups_that_flag():

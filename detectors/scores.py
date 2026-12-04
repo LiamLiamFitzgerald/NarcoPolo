@@ -15,11 +15,6 @@ from detectors._common import PARAMS, _provenance
 _KEY = ["cell_id", "date", "event_type"]
 
 
-def pearson_z(C, mu, phi) -> np.ndarray:
-    C, mu, phi = (np.asarray(a, float) for a in (C, mu, phi))
-    return (C - mu) / np.sqrt(np.maximum(phi, 1) * mu)
-
-
 def bh(p, q=PARAMS["fdr_q"]) -> np.ndarray:
     """Benjamini-Hochberg flags (core.stats.bh). Call it once over the whole evaluation window."""
     return stats.bh(p, q)
@@ -32,39 +27,9 @@ def gi_star(C_week, mu_week, cells, band_m=PARAMS["gi_band_m"]) -> np.ndarray:
 
 def cusum(C, mu, phi, rho=PARAMS["cusum_rho"], h=PARAMS["cusum_h"]) -> np.ndarray:
     """Poisson likelihood-ratio CUSUM over one cell's days in date order (core.stats.cusum, A1, D2). h is
-    calibrated on null runs (_calibrate_h)."""
+    calibrated on null runs
+    (detectors/tests/test_scores.py::_calibrate_h)."""
     return stats.cusum(C, mu, phi, rho, h)
-
-
-def _alarm_rate(series, h, rho=PARAMS["cusum_rho"]) -> float:
-    """CUSUM alarms per observed cell-quarter (91 days) over `series`, a list of one cell's (C, mu, phi) in date
-    order, NaN C = unobserved day."""
-    alarms = days = 0
-    for C, mu, phi in series:
-        alarms += int((cusum(C, mu, phi, rho, h) > h).sum())
-        days += int(np.isfinite(np.asarray(C, float)).sum())
-    return alarms / days * 91 if days else 0.0
-
-
-def _calibrate_h(
-    series, target=PARAMS["cusum_alarms_per_quarter"], rho=PARAMS["cusum_rho"]
-) -> float:
-    """Smallest h whose alarm rate on null-regime series is <= `target` alarms per cell-quarter (D2), the CUSUM
-    analogue of fuse.combine.calibrate. Candidates are the S values the series reach without resets; the rate
-    falls with h (not strictly, because of resets), so this is a bisection over them."""
-    S = [cusum(C, mu, phi, rho, np.inf) for C, mu, phi in series]
-    cand = np.unique(np.concatenate([s[s > 0] for s in S] + [np.zeros(1)]))
-    lo, hi = (
-        0,
-        len(cand) - 1,
-    )  # the largest S never alarms (alarm = S > h), so hi always meets the target
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if _alarm_rate(series, cand[mid], rho) <= target:
-            hi = mid
-        else:
-            lo = mid + 1
-    return float(cand[lo])
 
 
 def _fact(known, yes) -> np.ndarray:
@@ -109,19 +74,25 @@ _DETECTORS = ["p_mid", "gi_z", "cusum_s", "context"]
 
 
 def _ranks(scores: pd.DataFrame) -> pd.DataFrame:
-    """Percentile rank of each detector within its event type, over one identical row set (no NaN allowed).
+    """Percentile rank of each detector within its event type, over one identical row set: the rows where all
+    four are known. A row with any NaN detector is unscored: all its ranks stay NaN (never ranked as 0).
     p_mid is ranked as 1 - p so a small tail value ranks high."""
-    if scores[_DETECTORS].isna().any().any():
-        raise ValueError("a detector is NaN on some rows; the four ranks must share one row set")
     vals = scores[_DETECTORS].assign(p_mid=1 - scores["p_mid"])
-    return vals.groupby(scores["event_type"]).rank(pct=True)
+    ok = vals.notna().all(axis=1)
+    out = pd.DataFrame(np.nan, index=scores.index, columns=_DETECTORS)
+    out[ok] = vals[ok].groupby(scores.loc[ok, "event_type"]).rank(pct=True)
+    return out
 
 
-def fuse(scores: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+def fuse(scores: pd.DataFrame) -> tuple[np.ndarray, pd.arrays.IntegerArray]:
     """U = mean of the four percentile ranks; agreement = detectors placing the row in their own top top_frac.
-    Agreement counts angles that agree on the same counts, not independent proofs."""
+    Agreement counts angles that agree on the same counts, not independent proofs. An unscored row (_ranks) gets
+    U NaN and agreement NA."""
     r = _ranks(scores)
-    return r.mean(axis=1).to_numpy(), (r > 1 - PARAMS["top_frac"]).sum(axis=1).to_numpy()
+    ok = r.notna().all(axis=1).to_numpy()
+    agree = pd.array((r > 1 - PARAMS["top_frac"]).sum(axis=1).to_numpy(), dtype="Int64")
+    agree[~ok] = pd.NA
+    return r.mean(axis=1, skipna=False).to_numpy(), agree
 
 
 def _slow_hours(m: pd.DataFrame, events: pd.DataFrame) -> np.ndarray:

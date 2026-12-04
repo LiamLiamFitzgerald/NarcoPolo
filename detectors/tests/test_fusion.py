@@ -76,9 +76,20 @@ def test_all_four_ranks_share_one_row_set_per_event_type():
         assert np.allclose(
             g.sum(), (len(g) + 1) / 2
         )  # average ties keep the sum: every column saw n rows
+
+
+def test_nan_detector_leaves_that_row_unscored_and_the_rest_ranked():
+    """#439: one NaN context row no longer aborts the run; it gets U NaN and agreement NA, and the other rows
+    are ranked over the rows where all four detectors are known."""
+    s = _scores()
     s.loc[3, "context"] = NAN
-    with pytest.raises(ValueError):
-        _ranks(s)
+    r = _ranks(s)
+    assert r.loc[3].isna().all() and r.drop(index=3).notna().all().all()
+    g = r.iloc[:50].drop(index=3)
+    assert np.allclose(np.sort(g["gi_z"]) * len(g), np.arange(1, len(g) + 1))  # ranked over 49 rows
+    U, agreement = fuse(s)
+    assert np.isnan(U[3]) and agreement[3] is pd.NA
+    assert np.isfinite(np.delete(U, 3)).all() and not np.delete(agreement.isna(), 3).any()
 
 
 def test_fuse_ranks_small_p_high_and_counts_agreement():

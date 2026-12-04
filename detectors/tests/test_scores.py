@@ -10,12 +10,42 @@ import pytest
 from core import io
 from core.config import load
 from core.grid import cell_id
-from detectors import bh, cusum, gi_star, pearson_z, tail_pmid
+from detectors import bh, cusum, gi_star, tail_pmid
 from detectors._common import PARAMS
-from detectors.scores import _alarm_rate, _calibrate_h
 from sim.simulate import simulate
 
 KEY = ["cell_id", "date", "event_type"]
+
+
+def _alarm_rate(series, h, rho=PARAMS["cusum_rho"]) -> float:
+    """CUSUM alarms per observed cell-quarter (91 days) over `series`, a list of one cell's (C, mu, phi) in date
+    order, NaN C = unobserved day."""
+    alarms = days = 0
+    for C, mu, phi in series:
+        alarms += int((cusum(C, mu, phi, rho, h) > h).sum())
+        days += int(np.isfinite(np.asarray(C, float)).sum())
+    return alarms / days * 91 if days else 0.0
+
+
+def _calibrate_h(
+    series, target=PARAMS["cusum_alarms_per_quarter"], rho=PARAMS["cusum_rho"]
+) -> float:
+    """Smallest h whose alarm rate on null-regime series is <= `target` alarms per cell-quarter (D2).
+    Candidates are the S values the series reach without resets; the rate
+    falls with h (not strictly, because of resets), so this is a bisection over them."""
+    S = [cusum(C, mu, phi, rho, np.inf) for C, mu, phi in series]
+    cand = np.unique(np.concatenate([s[s > 0] for s in S] + [np.zeros(1)]))
+    lo, hi = (
+        0,
+        len(cand) - 1,
+    )  # the largest S never alarms (alarm = S > h), so hi always meets the target
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if _alarm_rate(series, cand[mid], rho) <= target:
+            hi = mid
+        else:
+            lo = mid + 1
+    return float(cand[lo])
 
 
 @pytest.fixture(scope="module")
@@ -29,10 +59,6 @@ def sim_data(tmp_path_factory):
     simulate(load(cfg)[0], 20261127)
     yield load(cfg)[0]
     mp.undo()
-
-
-def test_pearson_z():
-    assert pearson_z([3.0, 1.0], [1.0, 4.0], [0.5, 4.0]).tolist() == [2.0, -0.75]
 
 
 def test_wrappers_pass_the_p6_config_values_to_core_stats():

@@ -1,4 +1,4 @@
-"""L3 (docs/learning.md): Cauchy-combined p per site, calibrated on null runs, BH -> comb_flag, merged agreement."""
+"""L3 (docs/learning.md): Cauchy-combined p per site, BH (plus site_model.json's threshold) -> comb_flag, merged agreement."""
 
 import json
 import logging
@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 
 def _bh(p: np.ndarray, q: float) -> np.ndarray:
-    """Benjamini-Hochberg once over the whole set (fuse may not import detectors/, so not detectors.bh)."""
+    """Benjamini-Hochberg once over the whole set."""
     return multipletests(p, alpha=q, method="fdr_bh")[0] if len(p) else np.zeros(0, bool)
 
 
@@ -96,19 +96,6 @@ def cct(pvalues: pd.DataFrame, weights: pd.Series) -> pd.Series:
     T = np.where(ok, W * t, 0.0).sum(axis=1) / np.where(total > 0, total, 1.0)
     out = np.where(total > 0, 0.5 - np.arctan(T) / np.pi, np.nan)
     return pd.Series(np.clip(out, 0.0, 1.0), index=pvalues.index, name="p_comb")
-
-
-def calibrate(null_pcomb: pd.Series, target: float) -> float:
-    """Threshold t so that p_comb <= t gives `target` false alerts per week on null runs (CCT is
-    anti-conservative under positive correlation, so the nominal level is not trusted).
-    null_pcomb: p values from null runs; the first index level is the week (any label; run and week together
-    if several runs). Returns 0.0 when the target allows no alert at all."""
-    p = np.sort(null_pcomb.dropna().to_numpy(float))
-    n_weeks = null_pcomb.index.get_level_values(0).nunique()
-    k = int(np.floor(target * n_weeks))
-    if k <= 0 or not len(p):
-        return 0.0
-    return float(p[min(k, len(p)) - 1])
 
 
 def flags(p_comb: pd.Series, q: float, threshold: float | None = None) -> pd.Series:

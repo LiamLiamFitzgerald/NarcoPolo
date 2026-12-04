@@ -1,4 +1,4 @@
-"""Simulator tests for the lag link: follow-up exposure, link table, link score (issue 56)."""
+"""Simulator tests for the lag link: follow-up exposure and link score through the link table (issue 56)."""
 
 import math
 import shutil
@@ -11,9 +11,9 @@ import pytest
 from core import io
 from core.config import load
 from core.grid import FINE, centroid, neighbours
-from fuse import followup_exposure, link_score, link_table
+from fuse import link_table, sites
 from fuse._common import PARAMS
-from fuse.link import _exposure, _link_slowdowns, _lookup, _radar, _u_small
+from fuse.link import _exposure, _link_slowdowns, _lookup, _u_small
 from sim.simulate import simulate
 
 
@@ -65,8 +65,10 @@ def _frames(rows):
     return obs, cells
 
 
-def _slowdown(c, k=0, U=0.8):
-    return {"cell_id": c, "date": D0 + timedelta(days=k), "U": U}
+def _one(U, E, nbrs, c, k=0):
+    """(best decayed U_small, X) for one slowdown in cell c on day k, via the link table; L = U_slowdown x best."""
+    best, X = _lookup(link_table(U, E, nbrs), [c], pd.DatetimeIndex([D0 + timedelta(days=k)]))
+    return best[0], X[0]
 
 
 def test_planted_visit_two_days_later_within_4km_gets_the_hand_computed_L(grid):
@@ -80,13 +82,9 @@ def test_planted_visit_two_days_later_within_4km_gets_the_hand_computed_L(grid):
         ]
     )
     U, E = _u_small(cells, obs), _exposure(obs)
-    want = 0.8 * 0.9 * math.exp(-2 / 3)
-    assert link_score(_slowdown(c), U, nbrs) == pytest.approx(want)
-    assert (
-        followup_exposure(_slowdown(c), E, nbrs) == 2.0
-    )  # near day 2 + c day 5; far and day 9 left out
-    best, X = _lookup(link_table(U, E, nbrs), [c], pd.DatetimeIndex([D0]))
-    assert 0.8 * best[0] == pytest.approx(want) and X[0] == 2.0
+    best, X = _one(U, E, nbrs, c)
+    assert 0.8 * best == pytest.approx(0.8 * 0.9 * math.exp(-2 / 3))
+    assert X == 2.0  # near day 2 + c day 5; far and day 9 left out
 
 
 def test_zero_followup_exposure_gives_none_never_zero(grid):
@@ -95,8 +93,7 @@ def test_zero_followup_exposure_gives_none_never_zero(grid):
         [(near, 3, 0.0, 0.0, 0.0), (near, 10, 1.0, 1.0, 0.9)]
     )  # only seen after the window
     U, E = _u_small(cells, obs), _exposure(obs)
-    assert followup_exposure(_slowdown(c), E, nbrs) == 0.0
-    assert link_score(_slowdown(c), U, nbrs) is None
+    assert _one(U, E, nbrs, c) == (-np.inf, 0.0)  # no observed row in the window: no score
     links = _link_slowdowns(
         pd.concat([cells, _slow_cells([c])]), obs, _events([c]), D0 + timedelta(days=20)
     )
@@ -110,8 +107,8 @@ def test_followup_of_only_quiet_observed_days_gets_L_zero(grid):
     # observed, nothing seen; the tied-rank U of 0.45 must not count (A5)
     obs, cells = _frames([(near, 1, 0.0, 1.0, 0.45), (c, 4, 0.0, 0.6, 0.45)])
     U, E = _u_small(cells, obs), _exposure(obs)
-    assert followup_exposure(_slowdown(c), E, nbrs) == pytest.approx(1.6)
-    assert link_score(_slowdown(c), U, nbrs) == 0.0  # we looked and nothing came
+    best, X = _one(U, E, nbrs, c)
+    assert X == pytest.approx(1.6) and best == 0.0  # we looked and nothing came
 
 
 def test_same_day_pickup_is_linked_without_decay(grid):
@@ -120,8 +117,8 @@ def test_same_day_pickup_is_linked_without_decay(grid):
         [(near, 0, 1.0, 1.0, 0.7), (near, -1, 1.0, 1.0, 1.0)]
     )  # the day before is not a follow-up
     U, E = _u_small(cells, obs), _exposure(obs)
-    assert link_score(_slowdown(c), U, nbrs) == pytest.approx(0.8 * 0.7)
-    assert followup_exposure(_slowdown(c), E, nbrs) == 1.0
+    best, X = _one(U, E, nbrs, c)
+    assert 0.8 * best == pytest.approx(0.8 * 0.7) and X == 1.0
 
 
 def _events(cells, k=0):
@@ -142,26 +139,33 @@ def _slow_cells(cells, k=0, U=0.8):
 
 
 @pytest.mark.slow
-def test_table_lookup_equals_direct_link_score_for_every_simulator_slowdown(sim):
+def test_every_simulator_slowdown_is_linked_unobserved_or_out_of_range(sim):
     cells, obs, ev, T = sim["fuse/cells"], sim["aggregate/observed"], sim["match/events"], sim["T"]
     links = _link_slowdowns(cells, obs, ev, T)
     slow = ev[ev["event_type"] == "slowdown"]
     assert len(links) == len(slow) > 0
     assert links["L"].notna().any() and (links["X"] == 0).any()  # both kinds occur on the simulator
-    ids = sorted(obs.loc[obs["level"] == FINE, "cell_id"].unique())
-    nbrs = neighbours(ids, PARAMS["link_radius_m"])
-    U, E = _radar(_u_small(cells, obs), T), _radar(_exposure(obs), T)
     assert (
         links["X"].isna().any()
     )  # the simulator's 120 days are longer than the 90-day radar history
-    for s in links[links["X"].notna()].to_dict("records"):
-        direct = link_score(s, U, nbrs)
-        assert followup_exposure(s, E, nbrs) == pytest.approx(s["X"])
-        if direct is None:
-            assert np.isnan(s["L"]) and s["X"] == 0
-        else:
-            assert s["L"] == pytest.approx(direct) and 0 <= s["L"] <= 1
+    assert links.loc[links["X"] == 0, "L"].isna().all()  # follow-up unobserved: never L = 0
+    assert links.loc[links["X"].isna(), "L"].isna().all()
+    assert links["L"].dropna().between(0, 1).all()
     assert (links["age_days"] >= 0).all()
+
+
+def test_exposure_with_no_scored_followup_counts_as_followup_unobserved(grid):
+    """#439: the follow-up cell-day was observed (X > 0) but is unscored (U NaN): no L, and sites() counts the
+    slowdown as follow-up unobserved instead of dropping it from every count."""
+    _, _, c, near, _ = grid
+    obs, cells = _frames([(near, 1, 1.0, 1.0, np.nan)])
+    assert _u_small(cells, obs).empty  # an unscored row never enters the link as a score
+    links = _link_slowdowns(
+        pd.concat([cells, _slow_cells([c])]), obs, _events([c]), D0 + timedelta(days=20)
+    )
+    assert links["X"].iloc[0] == 1.0 and np.isnan(links["L"].iloc[0])
+    site = sites(links).iloc[0]
+    assert site["n_slowdowns"] == 1 and site["followup_unobserved"] == 1 and site["S"] == 0.0
 
 
 def test_slowdown_whose_window_misses_the_radar_history_gets_no_X_and_no_L(grid):
