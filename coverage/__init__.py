@@ -5,6 +5,7 @@ swh as (time, lat, lon) arrays with NaN waves over land. era5=None means weather
 Thresholds come from config.yaml `coverage:`."""
 
 import json
+import logging
 import warnings
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,6 +21,8 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_utm, to_wgs84
+
+log = logging.getLogger(__name__)
 
 
 def _cfg() -> Mapping[str, Any]:
@@ -213,8 +216,13 @@ def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> 
             }
         )
         rows.append(frame)
-    # no pass at all (e.g. ingest had no ERA5 to pick passes with): no rows, never a crash
+    # no pass at all (e.g. ingest had no ERA5 to pick passes with): no rows, never a crash, but said loudly,
+    # since every cell then reads "no satellite look" and that may be an ingest failure, not the sky (#434)
     if not rows:
+        log.warning(
+            "coverage: no Sentinel-1 passes in raw/s1: exposure is empty, so every cell is unobserved. "
+            "Check that ingest's S1 and ERA5 steps ran"
+        )
         return pd.DataFrame(
             {
                 "cell_id": pd.Series([], dtype=str),
