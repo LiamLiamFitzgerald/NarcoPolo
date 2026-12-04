@@ -52,6 +52,17 @@ def test_real_detect_refits_pboat_from_training_before_the_cutoff(tmp_path, monk
     assert m.logit.nobs > 0 and len(io.read_stage("detect/detections"))
 
 
+def test_real_detect_without_pboat_training_names_the_step(tmp_path, monkeypatch):  # #430
+    import pytest
+
+    import detect
+
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path))
+    _real(monkeypatch)
+    with pytest.raises(FileNotFoundError, match="--steps validate.injection"):
+        detect.run()
+
+
 def test_real_match_writes_dark_small_and_presence_slowdowns(tmp_path, monkeypatch):
     import match
     from match._common import CFG
