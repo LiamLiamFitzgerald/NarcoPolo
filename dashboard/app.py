@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 HERE = Path(__file__).parent
+SHIPPED = HERE / "snapshot.json"  # simulated demo data (#440), never written by export
 
 
 def _data_root() -> Path:
@@ -18,9 +19,9 @@ def _data_root() -> Path:
 
 
 def _snapshot_path() -> Path:
-    # No local `make all` output: fall back to the real snapshot shipped beside the dashboard, so it boots anywhere.
+    # No local `make all` output: fall back to the demo snapshot shipped beside the dashboard, so it boots anywhere.
     local = _data_root() / "export" / "snapshot.json"
-    return local if local.exists() else HERE / "snapshot.json"
+    return local if local.exists() else SHIPPED
 
 
 # "We checked" patrol outcomes (#317). Places only: a site id, a week and one of three fixed answers; no free
@@ -120,7 +121,11 @@ class Api:
         self._outcomes = outcomes or _outcomes_path()
 
     def get_snapshot(self) -> dict:
-        return json.loads(self._snapshot.read_text())
+        """The snapshot; the shipped fallback gets meta.demo = true, so the page shows a "demo data" badge."""
+        snap = json.loads(self._snapshot.read_text())
+        if self._snapshot.resolve() == SHIPPED.resolve():
+            snap["meta"]["demo"] = True
+        return snap
 
     def get_outcomes(self) -> list[dict]:
         return _read_outcomes(self._outcomes)
@@ -147,7 +152,7 @@ def _handler(snapshot: Path, outcomes: Path | None = None):
         def do_GET(self):
             path = self.path.split("?")[0]
             if path == "/snapshot.json":
-                return self._json(200, snapshot.read_bytes())
+                return self._json(200, json.dumps(api.get_snapshot()).encode())
             if path == "/outcomes.json":
                 return self._json(200, json.dumps(api.get_outcomes()).encode())
             return super().do_GET()
