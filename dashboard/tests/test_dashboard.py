@@ -70,6 +70,24 @@ def test_api_serves_the_snapshot_file(tmp_path):
     assert Api(p).get_snapshot()["meta"]["data_label"] == "simulated"
 
 
+def test_only_the_shipped_snapshot_is_marked_as_demo_data(tmp_path):
+    p = tmp_path / "snapshot.json"
+    p.write_text(json.dumps({"meta": {"data_label": "real"}}))
+    assert "demo" not in Api(p).get_snapshot()["meta"]
+    shipped = Api(app.HERE / "snapshot.json").get_snapshot()["meta"]
+    assert shipped["demo"] is True and shipped["data_label"] == "simulated"  # #440
+
+
+def test_page_shows_a_demo_badge_for_the_shipped_snapshot():
+    assert "if (snap.meta.demo)" in HTML and '"Demo data"' in HTML and "#banner .demo" in HTML
+
+
+def test_shipped_snapshot_has_no_layer_that_export_does_not_write():
+    assert "radar" not in json.loads((app.HERE / "snapshot.json").read_text())["cells"]  # #440
+    for f in ("index.html", "ops.js", "map3d.js"):  # no page reads a layer export never writes
+        assert "cells.radar" not in (app.HERE / f).read_text(), f
+
+
 def test_snapshot_path_follows_the_data_root(monkeypatch, tmp_path):
     monkeypatch.setenv("NARCO_DATA", str(tmp_path))
     assert (
@@ -91,6 +109,16 @@ def test_fallback_server_serves_the_page_and_the_snapshot(tmp_path):
             == "real"
         )
         assert b"drawBanner" in urllib.request.urlopen(f"{base}/index.html").read()
+        srv.shutdown()
+
+
+def test_fallback_server_marks_the_shipped_snapshot_as_demo_data():
+    with http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), app._handler(app.HERE / "snapshot.json")
+    ) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_port}/snapshot.json"
+        assert json.load(urllib.request.urlopen(url))["meta"]["demo"] is True
         srv.shutdown()
 
 

@@ -186,6 +186,7 @@ button { font: inherit; color: inherit; }
 #banner[data-label="real"] { background: var(--label-real); }
 #banner[data-label="mixed"] { background: var(--label-mixed); }
 #banner .sub { font: var(--t-label-medium); opacity: 0.9; }
+#banner .demo { font: var(--t-label-medium); padding: 0 var(--sp-2); border: 1px solid currentColor; border-radius: var(--shape-sm); }
 .icon-btn { width: 40px; height: 40px; border-radius: var(--shape-full); display: inline-grid; place-items: center; color: var(--md-on-surface-variant); }
 
 /* headline figures (#279) */
@@ -895,7 +896,13 @@ async function loadSnapshot() {
     await new Promise(r => { addEventListener("pywebviewready", r, { once: true }); setTimeout(r, 300); });
   if (window.pywebview?.api) return window.pywebview.api.get_snapshot();
   for (const url of ["snapshot.json", "/snapshot.json", "../data/export/snapshot.json"]) {
-    try { const r = await fetch(url); if (r.ok) return r.json(); } catch (e) { /* try the next place */ }
+    try {
+      const r = await fetch(url);
+      if (!r.ok) continue;
+      const s = await r.json();
+      if (url === "snapshot.json" && location.protocol === "file:") s.meta.demo = true; // the file shipped beside the page (#440)
+      return s;
+    } catch (e) { /* try the next place */ }
   }
   throw new Error("no snapshot found");
 }
@@ -1817,6 +1824,8 @@ function drawBanner() {
   const b = document.getElementById("banner");
   b.dataset.label = snap.meta.data_label;
   b.replaceChildren(`Updated ${snap.meta.T}`, h("span", { className: "sub" }, snap.meta.data_label === "real" ? "" : ` · ${snap.meta.data_label} data`));
+  // #440: the app fell back to the snapshot shipped with the dashboard, not this machine's own run
+  if (snap.meta.demo) b.append(h("span", { className: "demo", title: "No local run found: showing the demo snapshot shipped with the dashboard." }, "Demo data"));
 }
 
 // A radio group with roving focus: arrow keys move, Enter or a click selects (WAI-ARIA radio pattern).

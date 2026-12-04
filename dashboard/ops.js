@@ -38,12 +38,9 @@ function start(host, snap, api, cfg = {}) {
   const coastPts = []; // every third coastline point is plenty for "how far from the coast"
   for (const f of (snap.basemap?.features ?? []).filter(f => f.properties?.kind === "land"))
     for (const p of (f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates])) for (let i = 0; i < p[0].length; i += 3) coastPts.push({ lon: p[0][i][0], lat: p[0][i][1] });
-  const radarAll = snap.cells.radar?.pts ?? [];
   if (!FISH) for (const s of sites) {
     const coast = Math.min(Infinity, ...coastPts.map(p => km(s, p))), harb = Math.min(Infinity, ...piers.map(p => km(s, p)));
     const obs = +((s.reasons?.[0] ?? "").match(/^(\d+)/)?.[1] ?? 0), exp = +((s.reasons?.[0] ?? "").match(/against ([\d.]+)/)?.[1] ?? 0);
-    s._small = radarAll.filter(p => !p[3] && km(s, { lon: p[0], lat: p[1] }) < GUESS.near_km).length;
-    s._ais = radarAll.filter(p => p[3] && km(s, { lon: p[0], lat: p[1] }) < GUESS.near_km).length;
     s._coast = coast;
     s._kind = /Inside the known/.test(s.reasons?.[2] ?? "") ? "routine"
       : coast < GUESS.coast_km || harb < GUESS.harbour_km ? "inshore"
@@ -52,22 +49,17 @@ function start(host, snap, api, cfg = {}) {
   let kindOn = new Set(Object.keys(KINDS));
   const ranked = [...sites].sort((a, b) => (b.S ?? 0) - (a.S ?? 0));
   ranked.forEach((s, i) => { s._rank = i + 1; });
-  const radar = snap.cells.radar?.pts ?? [];
   const week = snap.meta.week, cellsWk = (snap.cells.weeks?.[week] ?? []);
   const geom = snap.cells.geometry, legends = snap.cells.legends ?? {};
   const land = (snap.basemap?.features ?? []).filter(f => f.properties?.kind === "land").flatMap(f => (f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates]).map(p => p[0]));
   const passes = snap.cells?.scene3d?.passes ?? [];
   const TL = snap.cells?.timeline ?? null; let tSel = -1, tPlay = null; // -1: now (no week selected)
-  let lens = "all", heat = "normal", show = { radar: true, sites: true, route: true, harbours: true, reports: true }, selected = null, hoverKey = null, query = "";
+  let lens = "all", heat = "normal", show = { sites: true, route: true, harbours: true, reports: true }, selected = null, hoverKey = null, query = "";
 
   // ---------- layout ----------
-  const dark7 = radar.filter(p => !p[3] && p[2] <= 7).length, darkPrev = radar.filter(p => !p[3] && p[2] > 7).length / 3;
   const nextPass = passes.find(p => p.hours.length);
   const nDrop = sites.filter(s => (s.lens ?? "dropoff") === "dropoff").length, nFish = sites.filter(s => s.lens === "fisheries").length;
   // small charts for the figures strip
-  const byDay = Array.from({ length: 30 }, (_, d) => radar.filter(p => !p[3] && Math.floor(p[2]) === 29 - d).length);
-  const mxD = Math.max(1, ...byDay);
-  const dayBars = `<svg class="kpi-chart" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true">${byDay.map((n, i) => `<rect x="${i * 4}" y="${26 - 24 * n / mxD}" width="3" height="${24 * n / mxD}" class="${i >= 23 ? "hi" : ""}"/>`).join("")}</svg>`;
   const areaCount = new Map(); for (const s of sites) if ((s.lens ?? "dropoff") === "dropoff") areaCount.set(s._area, (areaCount.get(s._area) ?? 0) + 1);
   const areas = [...areaCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3), mxA = Math.max(1, ...areas.map(a => a[1]));
   const areaBars = `<div class="kpi-hbars">${areas.map(([a, n]) => `<div><span>${esc(a)}</span><i style="width:${100 * n / mxA}%"></i><b>${n}</b></div>`).join("")}</div>`;
@@ -82,7 +74,6 @@ function start(host, snap, api, cfg = {}) {
       : `<button class="kpi" data-go="dropoff"><span>Places worth checking</span><b>${nDrop}</b>${areaBars}</button>`}
     ${FISH ? `<button class="kpi" data-go="freports"><span>Your reports</span><b>${reps.length}</b><em>${repWeek} this week · shared with Coastal Security</em></button>`
       : `<div class="kpi"><span>Reports from Fisheries</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>`}
-    <div class="kpi"><span>Small craft with no AIS · 30 days</span><b>${dark7} <small>last 7 days ${darkPrev ? `${dark7 >= darkPrev ? "▲" : "▼"}${Math.round(Math.abs(dark7 - darkPrev) / darkPrev * 100)}%` : ""}</small></b>${dayBars}</div>
     <div class="kpi"><span>Next radar pass</span><b>${nextPass ? `${esc(nextPass.dow)} ${pad(nextPass.hours[0])}:00` : "–"}</b>${passStrip}</div>
     <button class="kpi" data-go="${FISH ? "fplan" : "plan"}"><span>Patrol plan · ship</span><b class="kpi-plan">–</b><div class="kpi-budget"><i></i></div><em class="kpi-plan-sub">open the planner</em></button>
   </div>
@@ -102,7 +93,7 @@ function start(host, snap, api, cfg = {}) {
       <div class="ops-layers"><button type="button" class="ops-layers-btn" aria-expanded="false">Layers</button>
         <div class="ops-layers-panel" hidden>
           <div class="ops-lh">Shading</div>${Object.entries(HEAT).map(([k, v]) => `<label><input type="radio" name="heat" value="${k}"${k === heat ? " checked" : ""}> ${v.label}</label>`).join("")}
-          <div class="ops-lh">On the map</div>${[["sites", FISH ? "Areas above normal" : "Places worth checking"], ["radar", "Radar vessels (30 days)"], ["route", "Ship patrol route"], ["harbours", "Harbours"]].map(([k, l]) => `<label><input type="checkbox" data-show="${k}" checked> ${l}</label>`).join("")}${FISH ? "" : '<label><input type="checkbox" data-show="reports" checked> Fisheries reports</label>'}
+          <div class="ops-lh">On the map</div>${[["sites", FISH ? "Areas above normal" : "Places worth checking"], ["route", "Ship patrol route"], ["harbours", "Harbours"]].map(([k, l]) => `<label><input type="checkbox" data-show="${k}" checked> ${l}</label>`).join("")}${FISH ? "" : '<label><input type="checkbox" data-show="reports" checked> Fisheries reports</label>'}
         </div></div>
       <div class="ops-legend"></div>
       <div class="ops-scale"><i></i><span></span></div>
@@ -184,26 +175,6 @@ function start(host, snap, api, cfg = {}) {
       g.fillStyle = "#5b6b86"; g.fillRect(x - 3, y - 3, 6, 6);
       if (view.s > 160) { g.font = "500 11px system-ui, sans-serif"; g.fillStyle = "#3d4a5f"; g.fillText(p.name, x + 6, y + 4); }
     }
-    // radar vessels, clustered on a screen grid
-    if (show.radar && tSel < 0) { // a selected week shows its own areas only
-      const cell = 72, buckets = new Map();
-      for (const p of radar) {
-        const [x, y] = toS(p[0], p[1]); if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
-        const kk = `${Math.floor(x / cell)},${Math.floor(y / cell)}`; let b = buckets.get(kk);
-        if (!b) buckets.set(kk, b = { n: 0, dark: 0, x: 0, y: 0, pts: [] });
-        b.n++; b.dark += p[3] ? 0 : 1; b.x += x; b.y += y; b.pts.push(p);
-      }
-      for (const b of buckets.values()) {
-        const x = b.x / b.n, y = b.y / b.n;
-        if (b.n === 1) { const p = b.pts[0]; g.beginPath(); g.arc(x, y, p[3] ? 2.4 : 4.2, 0, 7); g.fillStyle = p[3] ? "rgba(148,163,184,.6)" : "#b45309"; g.fill(); if (!p[3]) { g.lineWidth = 1.2; g.strokeStyle = "#fff"; g.stroke(); } hits.push({ kind: "pt", x, y, r: 6, p }); continue; }
-        const r = 7 + Math.min(11, Math.log2(b.n) * 2.2), share = b.dark / b.n;
-        g.globalAlpha = 0.85; g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = "#fff"; g.fill();
-        g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + share * 2 * Math.PI); g.closePath(); g.fillStyle = "rgba(183,121,31,.55)"; g.fill();
-        g.beginPath(); g.arc(x, y, r, 0, 7); g.lineWidth = 1; g.strokeStyle = "#b39b6b"; g.stroke(); g.globalAlpha = 1;
-        g.font = "600 10px system-ui, sans-serif"; g.fillStyle = "#5c4a22"; g.textAlign = "center"; g.fillText(String(b.n), x, y + 3.5); g.textAlign = "left";
-        hits.push({ kind: "rcl", x, y, r, b });
-      }
-    }
     // patrol route
     const plan = api.planRoute?.();
     if (show.route && plan && plan.pts.length > 1) {
@@ -284,7 +255,7 @@ function start(host, snap, api, cfg = {}) {
       ${ss.map(s => { const fish = s.lens === "fisheries", inPlan = api.planHas?.(s);
         return `<button type="button" class="ops-item${selected === s ? " sel" : ""}" data-id="${esc(s.lens ?? "dropoff")}:${esc(s.id)}">
           <span class="ops-rank ${fish ? "t" : "o"} ${s._kind ? `k-${s._kind}` : ""}">${s._rank}</span>
-          <span class="ops-it"><b>${esc(s._name)}</b>${s._kind ? `<small class="ops-kind">${KINDS[s._kind].sym} ${KINDS[s._kind].label} · <b>${s._small}</b> small craft</small>` : ""}${vsBar(s)}</span>
+          <span class="ops-it"><b>${esc(s._name)}</b>${s._kind ? `<small class="ops-kind">${KINDS[s._kind].sym} ${KINDS[s._kind].label}</small>` : ""}${vsBar(s)}</span>
           <span class="ops-tags">${inPlan ? '<i class="pill p">in plan</i>' : ""}${window.NPREP?.forSite(s).length ? '<i class="pill d">reported</i>' : ""}</span></button>`; }).join("")}</section>`).join("") || `<p class="muted" style="padding:12px">Nothing matches.</p>`;
     host.querySelectorAll(".ops-item").forEach(b => {
       const s = sites.find(q => `${q.lens ?? "dropoff"}:${q.id}` === b.dataset.id);
@@ -318,8 +289,7 @@ function start(host, snap, api, cfg = {}) {
       <div class="ops-big">${(() => { const obs = fish ? +s.y_fish : +((s.reasons?.[0] ?? "").match(/^(\d+)/)?.[1] ?? 0), norm = fish ? 1 : +((s.reasons?.[0] ?? "").match(/against ([\d.]+)/)?.[1] ?? 0), mx = Math.max(obs, norm, fish ? +s.y_fish_hi : 0, 1e-9);
         return `<div class="bars"><div><span>${fish ? "This week" : "Seen"}</span><i class="${fish ? "t" : "o"}" style="width:${100 * obs / mx}%"></i><b>${fish ? obs.toFixed(1) + "×" : obs}</b></div><div><span>Normal</span><i class="n" style="width:${100 * norm / mx}%"></i><b>${fish ? "1×" : norm}</b></div></div><div class="ops-big-l">${fish ? `Dark fishing boats against normal · likely range ${Number(s.y_fish_lo).toFixed(1)}–${Number(s.y_fish_hi).toFixed(1)}×` : "Boats with no AIS after ship slowdowns, against the normal number"}</div>`; })()}</div>
       ${s._kind ? `<div class="ops-type"><span class="k-sym k-${s._kind}">${KINDS[s._kind].sym}</span><div><b>${KINDS[s._kind].label}</b><small>${KINDS[s._kind].why}. A rough guess from position and timing, worth checking.</small></div></div>
-      <h4>Vessels within ${GUESS.near_km} km, last 30 days (radar)</h4><div class="bars"><div><span>Small craft, no AIS</span><i class="o" style="width:${100 * s._small / Math.max(1, s._small, s._ais)}%"></i><b>${s._small}</b></div><div><span>With AIS</span><i class="n" style="width:${100 * s._ais / Math.max(1, s._small, s._ais)}%"></i><b>${s._ais}</b></div></div>
-      <div class="muted" style="font-size:11.5px">${s._coast < 1 ? "At the coast" : `${s._coast.toFixed(0)} km from the coast`}. AIS is compulsory for larger vessels, so radar vessels without it are mostly small craft.</div>` : ""}
+      <div class="muted" style="font-size:11.5px">${s._coast < 1 ? "At the coast" : `${s._coast.toFixed(0)} km from the coast`}.</div>` : ""}
       <p class="ops-why">${esc(s.reasons?.[0] ?? "")}</p>
       ${checks ? `<h4>Evidence</h4><ul class="ops-checks">${checks}</ul>` : ""}
       ${spark ? `<h4>When the pattern happened</h4>${spark}` : ""}
@@ -396,27 +366,24 @@ function start(host, snap, api, cfg = {}) {
   };
   canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("pointerleave", () => { tip.hidden = true; if (hoverKey) { hoverKey = null; ask(); } });
-  const ORDER = { site: 0, scl: 1, rep: 2, tc: 3, rcl: 4, pt: 5 }, hitAt = ([x, y]) => hits.filter(h => Math.hypot(h.x - x, h.y - y) <= h.r).sort((a, b) => ORDER[a.kind] - ORDER[b.kind])[0];
+  const ORDER = { site: 0, scl: 1, rep: 2, tc: 3 }, hitAt = ([x, y]) => hits.filter(h => Math.hypot(h.x - x, h.y - y) <= h.r).sort((a, b) => ORDER[a.kind] - ORDER[b.kind])[0];
   function click(p) {
     const h0 = hitAt(p);
     if (!h0) { return; }
     if (h0.kind === "site") select(h0.s, false);
     else if (h0.kind === "scl") zoomToSites(h0.m);
-    else if (h0.kind === "rcl") { const lo = h0.b.pts.map(q => q[0]), la = h0.b.pts.map(q => q[1]); const v = fit(Math.min(...lo), Math.min(...la), Math.max(...lo), Math.max(...la), 60); v.s = Math.max(v.s, view.s * 2); flyTo(v); }
   }
   function hover(p) {
     const h0 = hitAt(p); canvas.style.cursor = h0 ? "pointer" : "grab";
     const hk = h0?.kind === "site" ? h0.s : null; if (hk !== hoverKey) { hoverKey = hk; ask(); }
     if (!h0) { tip.hidden = true; return; }
     let html = "";
-    if (h0.kind === "site") html = `<b>#${h0.s._rank} ${esc(h0.s._name)}</b><br>${h0.s._kind ? `${KINDS[h0.s._kind].sym} ${KINDS[h0.s._kind].label}<br>${h0.s._small} small craft with no AIS within ${GUESS.near_km} km (30 days)<br>` : ""}<em>Click for details</em>`;
+    if (h0.kind === "site") html = `<b>#${h0.s._rank} ${esc(h0.s._name)}</b><br>${h0.s._kind ? `${KINDS[h0.s._kind].sym} ${KINDS[h0.s._kind].label}<br>` : ""}<em>Click for details</em>`;
     else if (h0.kind === "scl") html = `<b>${h0.m.length} places close together</b><br>${h0.m.slice(0, 4).map(s => `#${s._rank} ${esc(s._name)}`).join("<br>")}<br><em>Click to zoom in</em>`;
-    else if (h0.kind === "rcl") html = `<b>${h0.b.dark} small craft with no AIS</b> · ${h0.b.n - h0.b.dark} vessels with AIS<br>radar, last 30 days<br><em>Click to zoom in</em>`;
     else if (h0.kind === "tc") html = h0.wk.kind === "forecast"
       ? `<b>Forecast, week ${esc(h0.wk.id.slice(6))}</b><br>About ${h0.c[2].toFixed(1)} radar vessels with no AIS expected (likely ${h0.c[3]}–${h0.c[4]})<br>${h0.c[5] >= 1.5 ? `${h0.c[5]}× this area's normal` : "around this area's normal"}`
       : `<b>Unusual, week ${esc(h0.wk.id.slice(6))}</b><br>${h0.c[2]} radar vessels with no AIS against ${h0.c[3]} normal`;
-    else if (h0.kind === "rep") html = `<b>Fisheries report: ${esc(window.NPREP.RESULT[h0.rep.result])}</b><br>${esc(h0.rep.name)} · ${h0.rep.at.slice(0, 10)}${h0.rep.note ? `<br>${esc(h0.rep.note.slice(0, 120))}` : ""}`;
-    else html = `<b>${h0.p[3] ? "Vessel with AIS" : "Small craft, no AIS"}</b><br>seen by radar ${h0.p[2] < 1 ? "today" : `${Math.round(h0.p[2])} day(s) ago`}`;
+    else html = `<b>Fisheries report: ${esc(window.NPREP.RESULT[h0.rep.result])}</b><br>${esc(h0.rep.name)} · ${h0.rep.at.slice(0, 10)}${h0.rep.note ? `<br>${esc(h0.rep.note.slice(0, 120))}` : ""}`;
     tip.innerHTML = html; tip.hidden = false;
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = `${Math.min(W - tw - 8, p[0] + 14)}px`; tip.style.top = `${p[1] + 14 + th > H ? p[1] - th - 10 : p[1] + 14}px`;
