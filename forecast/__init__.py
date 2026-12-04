@@ -19,7 +19,7 @@ import statsmodels.api as sm
 from scipy import stats
 
 from core.config import load
-from core.grid import parent
+from core.grid import COARSE, FINE, parent
 from core.io import (
     CONFIG_PATH,
     ROOT,
@@ -127,13 +127,6 @@ def _parents(cell_ids: pd.Series) -> pd.Series:
     return cell_ids.map(dict(zip(unique, map(parent, unique))))
 
 
-def _with_x(rows: pd.DataFrame, X: pd.DataFrame) -> pd.DataFrame:
-    """Rows with their covariates; forecast_all joins them once, so this is then a no-op."""
-    if set(X.columns) <= set(rows.columns):
-        return rows
-    return rows.merge(X, on=_ID, how="left")
-
-
 def _xb(beta: pd.Series, rows: pd.DataFrame) -> pd.Series:
     return rows[beta.index].to_numpy() @ beta.to_numpy()
 
@@ -141,25 +134,24 @@ def _xb(beta: pd.Series, rows: pd.DataFrame) -> pd.Series:
 def _fit_rows(
     split: Split, train2: pd.DataFrame, X2: pd.DataFrame
 ) -> tuple[pd.DataFrame, list[str]]:
-    """Training rows with E > 0 and known covariates, and the columns that can be fitted."""
+    """Training rows with E > 0 and known covariates, and the columns that can be fitted.
+
+    train2 carries X2's columns already: forecast_all joins them once, not in every fold.
+    """
     split.assert_train(train2)
-    rows = _with_x(train2[train2["exposure"] > 0], X2)
+    rows = train2[train2["exposure"] > 0]
     cols = [c for c in X2.columns if c not in _ID]
     rows = rows.dropna(subset=cols)
     # a column with no variation in training (e.g. no missing inshore anywhere) can't be fitted
     return rows, [c for c in cols if c == "intercept" or rows[c].nunique() > 1]
 
 
-def fit_glm(split: Split, train2: pd.DataFrame, X2: pd.DataFrame) -> tuple[pd.Series, float]:
-    """Quasi-Poisson GLM on 2 km rows with E > 0, offset log E (#58). Returns (beta, phi)."""
-    beta, phi, _ = _fit(split, train2, X2)
-    return beta, phi
-
-
 def _fit(
     split: Split, train2: pd.DataFrame, X2: pd.DataFrame
 ) -> tuple[pd.Series, float, pd.DataFrame]:
-    """fit_glm plus the rows it was fitted on, which empirical Bayes needs again.
+    """Quasi-Poisson GLM on 2 km rows with E > 0, offset log E (#58): (beta, phi, the rows it was fitted on).
+
+    Empirical Bayes needs the rows again.
 
     Always a cold start: warm-starting from the previous fold changed mu by up to 21% on the
     simulator (some fits are sensitive to the starting point), so it was tried and dropped.
@@ -215,7 +207,7 @@ def empirical_bayes(O: pd.Series, M: pd.Series) -> pd.Series:
 
 
 def nb2_alpha(split: Split, train2: pd.DataFrame, X2: pd.DataFrame) -> float:
-    """NB2 fit on the same rows as fit_glm, as a check: variance = mu + alpha x mu^2.
+    """NB2 fit on the same rows as the GLM, as a check: variance = mu + alpha x mu^2.
 
     alpha near 0 agrees with phi near 1; a large alpha alongside phi near 1 means they disagree.
     """
@@ -234,9 +226,15 @@ def nb2_alpha(split: Split, train2: pd.DataFrame, X2: pd.DataFrame) -> float:
 def predict_glm(beta: pd.Series, theta: pd.Series, rows2: pd.DataFrame) -> pd.Series:
     """mu = E x exp(x beta, fine cell's own covariates) x theta of its 10 km parent.
 
-    A row with a missing covariate gets mu = NaN: unknown, never filled with zero.
+    A row with a missing covariate gets mu = NaN: unknown, never filled with zero. A 10 km cell with no
+    training rows has no theta; it gets 1 (the prior mean, so mu is the GLM's own), logged with how many rows.
     """
-    t = _parents(rows2["cell_id"]).map(theta).fillna(1.0)
+    t = _parents(rows2["cell_id"]).map(theta)
+    if (n := int(t.isna().sum())) > 0:
+        log.warning(
+            "forecast: %d target rows have no 10 km theta (parent unseen in training); using 1", n
+        )
+    t = t.fillna(1.0)
     return rows2["exposure"] * np.exp(_xb(beta, rows2)) * t
 
 
@@ -253,7 +251,7 @@ def glm_mu(
     # O and M per 10 km cell, summed over its 2 km children
     totals = seen.groupby(_parents(seen["cell_id"]))[["count", "m"]].sum()
     theta = empirical_bayes(totals["count"], totals["m"])
-    return predict_glm(beta, theta, _with_x(target2, X2)).set_axis(target2.index), phi
+    return predict_glm(beta, theta, target2).set_axis(target2.index), phi
 
 
 def nb_interval(mu: pd.Series, phi: float, level: float) -> tuple[np.ndarray, np.ndarray]:
@@ -530,9 +528,9 @@ def forecast_all(
     observed = observed.assign(date=pd.to_datetime(observed["date"]))  # core may give plain dates
     for event_type, k in n_folds.items():
         f = observed[observed["event_type"] == event_type]
-        f2, f10 = f[f["level"] == 2000], f[f["level"] == 10000]
+        f2, f10 = f[f["level"] == FINE], f[f["level"] == COARSE]
         dates = pd.DatetimeIndex(sorted(f2["date"].unique()))
-        X2 = design_matrix(cells[cells["level"] == 2000], dates, event_type)
+        X2 = design_matrix(cells[cells["level"] == FINE], dates, event_type)
         f2 = f2.merge(X2, on=_ID, how="left")  # covariates joined once, not in every fold
         frames = (f2, f10, X2)
         fs = folds(T.date(), k)  # core fixes the 7-day embargo and 7-day test window
@@ -550,11 +548,14 @@ def forecast_all(
         for i in sel:  # raises if a chosen-on test day is inside the evaluation window
             evaluation_split(T).assert_train(fs[i - 1].test(f2))
         picked = {n: t[t["fold"].isin(sel)] for n, t in skills.items()}
-        chosen = (
-            (baseline or {}).get(event_type)
-            or _fixed_model(cfg, event_type)
-            or _choose_or_default(event_type, picked, decisions, when, _select_margin(cfg))
-        )
+        if forced := (baseline or {}).get(event_type):
+            chosen, why = forced, "forced by caller"
+        elif fixed := _fixed_model(cfg, event_type):
+            chosen, why = fixed, "config forecast.model_by_type"
+        else:
+            chosen, why = _choose_or_default(
+                event_type, picked, decisions, when, _select_margin(cfg)
+            )
         window = forecast_window(chosen, T, frames, *params)
         # fold 0 covers the radar history, not just the evaluation window (#269): older blocks
         # are each fitted on the days before them
@@ -565,21 +566,16 @@ def forecast_all(
         alpha = nb2_alpha(prod, prod.train(f2), X2)
         # interval coverage of the chosen model's backtest rows with E > 0 (D7, #175)
         seen = f2.loc[f2["exposure"] > 0, [*_ID, "count"]]
-        hits, n = 0.0, 0
-        for i in range(1, k + 1):  # each fold has its own phi
-            r = fold_rows[(chosen, i)].merge(seen, on=_ID)
-            r = r[r["mu"].notna()]  # unknown covariate: mu NaN, not scored (never as zero)
-            if r.empty:  # no calm pass that week, as backtest skips
-                continue
-            hits += _pit_coverage(r["count"], r["mu"], r["phi"].iloc[0], params[2]) * len(r)
-            n += len(r)
-        coverage = hits / n if n else np.nan
+        coverage = _fold_coverage(
+            [fold_rows[(chosen, i)] for i in range(1, k + 1)], seen, params[2], event_type
+        )
         for name, table in skills.items():
             report.append(
                 {
                     "event_type": event_type,
                     "model": name,
                     "chosen": name == chosen,
+                    "choice": why,  # how this type's model was picked: skill, forced, config or a fallback
                     "skill_mean": table["skill"].mean(),
                     "skill_min": table["skill"].min(),
                     "skill_max": table["skill"].max(),
@@ -594,6 +590,31 @@ def forecast_all(
                 }
             )
     return pd.concat(expected, ignore_index=True), pd.DataFrame(report)
+
+
+def _fold_coverage(
+    rows_by_fold: list[pd.DataFrame], seen: pd.DataFrame, level: float, event_type: str
+) -> float:
+    """PIT coverage over the backtest folds' observed rows (D7, #175); each fold has its own phi.
+
+    A row with mu NaN (unknown covariate) is not scored, never as zero; how many is logged.
+    """
+    hits, n, unknown = 0.0, 0, 0
+    for rows in rows_by_fold:
+        r = rows.merge(seen, on=_ID)
+        unknown += int(r["mu"].isna().sum())
+        r = r[r["mu"].notna()]
+        if r.empty:  # no calm pass that week, as backtest skips
+            continue
+        hits += _pit_coverage(r["count"], r["mu"], r["phi"].iloc[0], level) * len(r)
+        n += len(r)
+    if unknown:
+        log.warning(
+            "forecast: %d observed %s fold rows have unknown mu; left out of coverage",
+            unknown,
+            event_type,
+        )
+    return hits / n if n else np.nan
 
 
 def stage(
@@ -672,16 +693,17 @@ def _choose_or_default(
     decisions: str | None,
     when: str,
     margin: float = 0.0,
-) -> str:
+) -> tuple[str, str]:
     """choose_baseline, or EWMA (the spec's "build first" baseline) while skill is undefined (#58).
 
-    Nothing is written to DECISIONS.md in the fallback: no comparison was made.
+    Returns (model, why); why goes into the report. Nothing is written to DECISIONS.md in the fallback:
+    no comparison was made.
     """
     try:
-        return choose_baseline(event_type, skills, decisions, when, margin)
+        return choose_baseline(event_type, skills, decisions, when, margin), "backtest skill"
     except ValueError as e:
-        print(f"forecast: {e}; using ewma for {event_type} until #58 is fixed")
-        return "ewma"
+        log.warning("forecast: %s; using ewma for %s (fallback)", e, event_type)
+        return "ewma", f"fallback to ewma: {e}"
 
 
 def run() -> None:
