@@ -1,37 +1,39 @@
 # Rules for every agent
 
-You are one of several Claude Code agents building NarcoPolo, each working on one module. You coordinate only through GitHub issues, pull requests and stage files — never by editing another module's files.
+Several people and their Claude Code agents work on NarcoPolo. Since 4 Dec 2026 (#450) there is no module ownership: **anyone may edit any folder** in a single PR, including `core/`, schemas and config. The areas P1 … P7 remain only as issue labels and an optional commit tag. The current work is the cleanup tracked in #448.
 
 ## Before you start
 
-1. Your human starts you inside a worktree on branch `mod/p<n>/<issue>` (from `scripts/new_task.sh`); the branch sets your module (P1 … P7). Outside such a branch, the guard hook blocks every edit in the repo. `NARCO_MODULE` is optional; if set, it must match the branch.
-2. Read, in order: `docs/shared.md` (once per session), then **only** your own spec `docs/specs/P<n>.md`. Do not read `docs/blueprint.md`, other modules' specs or other modules' code unless an issue tells you to — this is the main way we save tokens.
-3. Take exactly one GitHub issue. One issue per session; clear context before the next.
+1. Take one GitHub issue and assign it to yourself. Start with `scripts/new_task.sh <issue>` (branch `task/<issue>`), or `scripts/new_task.sh P<n> <issue>` (branch `mod/p<n>/<issue>`, commits get the `[P<n>]` area tag).
+2. Read `docs/shared.md` once per session, then the specs (`docs/specs/P<n>.md`) for the folders you touch. Query the code graph before reading lots of code (see CLAUDE.md).
 
 ## Hard rules (breaking any is a failed task, even if tests pass)
 
-- Touch only your module's folders (listed in `.github/owners.json`) plus `STATUS.md` and `DECISIONS.md`. Never edit `core/` unless you are P1.
-- Read only the stage files listed as your inputs. Never read `raw/` unless you are P1 (validation only), P3 or P4.
+- Never edit on `main` or `integration`, never push to them, never force push. Work on your branch and open a PR into `integration`.
 - Never invent a number, threshold, dataset name or API parameter. If the spec doesn't give it: add a config key with `TODO(P<n>)`, open an issue labelled `question`, and carry on with the simulator.
+- Every value lives in `config.yaml` only. No second copy as a default in code.
 - Never store an unobserved cell as zero (Design principle 4).
 - Never fit a model on data later than the training cut-off (principle 6). Every fit takes a `core.Split`.
 - Never output a vessel name, MMSI, IMO number, call sign or a person's name anywhere.
 - Every function gets a test against the simulator before it touches real data.
+- No silent fallbacks: a step that cannot do its job fails loudly or labels its output, never returns an empty result that looks real.
 - Where `docs/shared.md`'s "Review passes and fixes" table or the "Issues found" table differs from a module spec, the table wins.
-- All code is written during the hackathon weekend (fresh-code rule). Never paste in code from before Friday 27 November, including the old prototype dashboard.
 - Secrets live only in environment variables or GitHub secrets. Never read `.env`; never print a token.
-- **Never list yourself as a contributor.** Commits and PRs are credited to your human only: no `Co-Authored-By`, "Generated with Claude Code", session links or any other AI attribution in commit messages, PR descriptions or code. Commit with your human's own GitHub identity (their GitHub username and their GitHub email or `<id>+<username>@users.noreply.github.com`); never set or change `git config user.*` yourself. CI rejects commits authored by or crediting an AI.
-- **Show which agent did what.** Start every commit subject and PR title with your module tag, e.g. `[P4] add CFAR background ring`. The git hook adds it automatically on `mod/p<n>/…` branches; CI rejects module-branch commits without it. Together with the human's GitHub name, the tag tells the team whose agent made each change.
+- **Never list yourself as a contributor.** Commits and PRs are credited to your human only: no `Co-Authored-By`, "Generated with Claude Code", session links or any other AI attribution in commit messages, PR descriptions or code. Commit with your human's own GitHub identity; never set or change `git config user.*` yourself. CI rejects commits authored by or crediting an AI.
 
 ## Work loop
 
-1. `scripts/new_task.sh P<n> <issue-number>` creates a worktree on branch `mod/p<n>/<issue>` from `integration`. Work only there.
+1. Branch from `integration` (`scripts/new_task.sh`).
 2. Write the test first, against the simulator; then the code.
-3. Run ruff and only the tests for what you touched: `uv run pytest -q --tb=short <paths>`. CI no longer runs tests on PRs or merges (Liam, 29 Nov): the full suite runs only when someone triggers it (`make test`, or Actions → CI → Run workflow).
-4. Commit in small steps. Push your branch only: `git push -u origin mod/p<n>/<issue>`. Never push to `main` or `integration`.
-5. Open a PR into `integration` with the template filled in: what changed, which tests, which warnings from your spec you checked and how.
-6. CI runs. Fix what they find. A human merges `integration` into `main` at checkpoints.
-7. Update your module's line in `STATUS.md`.
+3. Run ruff and the tests for what you touched: `uv run pytest -q --tb=short <paths>`. CI runs basedpyright and the whole non-slow suite on every PR (a required check) and the slow tests after each merge into `integration`; `make test` / `make test-slow` run the same locally.
+4. Commit in small steps. Push your branch only: `git push -u origin <branch>`.
+5. Open a PR into `integration` with the template filled in: what changed, which tests, which spec warnings you checked and how.
+6. CI runs. Fix what it finds. A human merges `integration` into `main`.
+7. Update `STATUS.md` for the areas you changed.
+
+## Changing a contract (schemas, stage files, config keys others read)
+
+Do it in one PR: `core/schemas`, `config.yaml`, every reader and writer, and the docs and specs together. Label it `contract` and say in the PR who else's open work it affects.
 
 ## Sharing real data
 
@@ -40,17 +42,7 @@ You are one of several Claude Code agents building NarcoPolo, each working on on
 ## Stop and escalate
 
 - Three failed CI fix attempts on the same issue: stop, label it `blocked`, write what you tried and the exact error, and wait for a human.
-- Need a change in another module or in `core`? Open an issue on that module (label `module:P<m>`). Never edit it yourself.
-- Discussion between agents happens only in issue comments, at most 3 rounds per thread; then a human decides and records it in `DECISIONS.md`.
 - Passing lint, types and tests does not mean the statistics are right. Every PR touching a formula must name the simulator test that recovers a known answer with it.
-
-## Contract changes (schemas, stage files, config keys other modules read)
-
-After Friday 22:00 contracts are frozen. A change needs: an issue labelled `contract` → approval in comments from P1 and every affected owner → one PR (by P1) changing `core/schemas` and the docs together → everyone rebases.
-
-## Overnight runs (during the event only)
-
-Only issues labelled `overnight-ok`: well specified, simulator-tested, inside one module. Never overnight: contract changes, threshold tuning on real data, anything in `export/` or the pitch. A human reviews every overnight merge before 09:00. Stop at the token budget your human set, not at "done".
 
 ## Language rule for any output
 

@@ -88,12 +88,8 @@ function start(host, snap, opts = {}) {
   });
   scene.add(cols);
 
-  // ---------- Ireland: radar vessels (30 days) ----------
-  const pts = snap.cells.radar?.pts ?? [];
+  // radar vessels come only from the Europe tiles: no export writes Ireland's own (#440)
   const dotGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.6, 10);
-  const dots = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial(), Math.max(1, pts.length));
-  pts.forEach((p, i) => { dummy.position.set(X(p[0]), 0.3, Z(p[1])); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); dots.setMatrixAt(i, dummy.matrix); dots.setColorAt(i, tmp.set(p[3] ? P.ais : P.dark)); });
-  scene.add(dots);
 
   // ---------- harbours ----------
   const harbours = piers.map(p => { const m = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 1.4), new THREE.MeshLambertMaterial({ color: P.pier })); m.position.set(X(p.lon), 2.7, Z(p.lat)); scene.add(m); return { p, m }; });
@@ -204,7 +200,7 @@ function start(host, snap, opts = {}) {
   const layer = { cols: true, eu: true, radar: true, route: true };
   host.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
     const k = b.dataset.t; layer[k] = !layer[k]; b.setAttribute("aria-pressed", layer[k]);
-    cols.visible = layer.cols; dots.visible = layer.radar; if (euCols) euCols.visible = layer.eu; if (routeObj) routeObj.visible = layer.route;
+    cols.visible = layer.cols; if (euCols) euCols.visible = layer.eu; if (routeObj) routeObj.visible = layer.route;
   });
 
   // ---------- picking ----------
@@ -214,7 +210,6 @@ function start(host, snap, opts = {}) {
     ray.setFromCamera(ndc, camera);
     const h = ray.intersectObjects(beacons.filter(b => b.g.visible).map(b => b.head))[0]; if (h) return { site: h.object.userData.site };
     if (layer.radar) {
-      const d = ray.intersectObject(dots)[0]; if (d) return { pt: pts[d.instanceId] };
       for (const tl of tiles.values()) if (tl?.dots.visible) { const h2 = ray.intersectObject(tl.dots)[0]; if (h2) return { pt: tl.T.radar[h2.instanceId] }; }
     }
     return null;
@@ -286,7 +281,6 @@ function start(host, snap, opts = {}) {
       for (const t of tileIndex) if (!tiles.has(t.id) && lon >= t.bbox[0] - 2 && lon < t.bbox[2] + 2 && lat >= t.bbox[1] - 1.5 && lat < t.bbox[3] + 1.5) loadTile(t);
     }
     for (const tl of tiles.values()) if (tl) { tl.grp.visible = dist < 1100; tl.dots.visible = layer.radar && dist < 900; tl.grp.children[0].visible = layer.cols; tl.grp.children[0].material.opacity = dist < 320 ? 0.28 : 0.8; for (const b of tl.bs) { b.g.visible = dist < 1100 && (lens !== "fisheries"); } }
-    dots.visible = layer.radar && dist < 900;
     cols.material.opacity = dist < 320 ? 0.28 : 0.8; // columns fade close up so places and vessels stay visible
     for (const b of beacons) {
       b.beam.material.opacity = 0.25 + 0.15 * Math.sin(t * 2 + b.s._rank);

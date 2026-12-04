@@ -1,7 +1,6 @@
 from validate.checks import (
     backtest,
     calibration,
-    injection_test,
     interval_coverage,
     null_test,
     recall_curve,
@@ -10,6 +9,7 @@ from validate.checks import (
     wilson,
     write_report,
 )
+from validate.injection import injection_test
 
 __all__ = [
     "backtest",
