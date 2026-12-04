@@ -251,6 +251,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "duration_min": _num(nullable=True, ge=0),
             "ship_key": pa.Column(str, nullable=True),  # salted hash, internal to match/ and fuse/
             "matched": _flag(),
+            "ais_checked": _flag(),  # False: matched was never tested (gridded GFW SAR, #435), not "no AIS"
         }
     ),
     "aggregate/observed": _schema(
