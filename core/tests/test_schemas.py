@@ -91,6 +91,7 @@ VALID = {
         duration_min=30.0,
         ship_key="abc",
         matched=False,
+        ais_checked=True,
     ),
     "aggregate/observed": row(
         cell_id="2000_0_0",
