@@ -43,16 +43,28 @@ def region() -> BaseGeometry:
     return box(x.min(), y.min(), x.max(), y.max())
 
 
+def _layers(path: Path) -> gpd.GeoDataFrame:
+    """Every layer of a GeoPackage in UTM (ingest keeps all layers of a multi-layer source in one file)."""
+    import pyogrio
+
+    names = [str(n) for n, _ in pyogrio.list_layers(path)]
+    frames = [gpd.read_file(path, layer=n).to_crs(32629) for n in names]
+    return gpd.GeoDataFrame(pd.concat(frames, ignore_index=True), crs=32629)
+
+
 def _inshore(raw: Path, cells: gpd.GeoDataFrame) -> pd.Series:
-    """inshore_frac from raw/inshore/; NaN everywhere when the maps are missing (no map is not "outside")."""
-    grounds, extent = (
-        raw / "inshore" / "inshore_grounds.gpkg",
-        raw / "inshore" / "survey_extent.gpkg",
-    )
-    if not (grounds.exists() and extent.exists()):
+    """inshore_frac from raw/inshore/: the union of ingest's raw/inshore/<key>.gpkg, one per config
+    ingest.inshore_layers key (inshore_grounds.gpkg, ingest's stub and the simulator's file, when none is configured;
+    #434). NaN everywhere when any of them or the survey extent is missing (no map is not "outside")."""
+    keys = list(load(io.CONFIG_PATH)[0].get("ingest", {}).get("inshore_layers") or {})
+    grounds = [raw / "inshore" / f"{k}.gpkg" for k in keys or ["inshore_grounds"]]
+    extent = raw / "inshore" / "survey_extent.gpkg"
+    if not (extent.exists() and all(g.exists() for g in grounds)):
         return pd.Series(np.nan, index=cells.index, name="inshore_frac")
-    ext = gpd.read_file(extent).to_crs(32629).union_all()
-    return rc.inshore_frac(cells, gpd.read_file(grounds).to_crs(32629), ext)
+    fishing = gpd.GeoDataFrame(
+        pd.concat([_layers(g) for g in grounds], ignore_index=True), crs=32629
+    )
+    return rc.inshore_frac(cells, fishing, _layers(extent).union_all())
 
 
 def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:

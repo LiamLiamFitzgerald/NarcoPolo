@@ -172,3 +172,10 @@ def test_weather_daily_without_era5_is_empty_not_zero():
     cells, _ = _one_cell_era5(1)
     out = check("coverage/weather_daily", cv._weather_daily(None, cells))
     assert out.empty and list(out.columns) == ["cell_id", "date", "wind_max_ms", "hs_max_m"]
+
+
+def test_no_passes_fails_loudly_not_with_an_empty_exposure(sim):
+    """#434: an empty raw/s1 used to raise pandas' bare "No objects to concatenate"."""
+    cells, _, era5, passes = sim
+    with pytest.raises(ValueError, match="no Sentinel-1 passes"):
+        cv.build_exposure(passes.iloc[:0], cells, era5)

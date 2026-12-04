@@ -186,6 +186,11 @@ def post_storm(
 def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> pd.DataFrame:
     """One row per 2 km cell and pass. `passes`: pass_id, time_utc, footprint (UTM), downloaded.
     exposure_small = covered_frac x calm; a pass not downloaded gives 0 everywhere, even where calm. post_storm per A9."""
+    if passes.empty:  # #434: pd.concat([]) gave a bare "No objects to concatenate"
+        raise ValueError(
+            "no Sentinel-1 passes (raw/s1/*.json is empty): exposure would say we never looked anywhere. "
+            "Check ingest's S1 step and rerun it; coverage writes nothing until there is at least one pass"
+        )
     fine = cells[cells["level"] == 2000]
     rows = []
     for pass_id, time_utc, footprint, downloaded in zip(
