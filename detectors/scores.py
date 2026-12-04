@@ -5,13 +5,11 @@ from datetime import timedelta
 
 import numpy as np
 import pandas as pd
-from scipy import stats
-from statsmodels.stats.multitest import multipletests
 
-from core import io
+from core import io, stats
 from core.expected import scoring_rows
-from core.grid import neighbours
 from core.observed import Observed
+from core.stats import tail_pmid
 from detectors._common import PARAMS, _provenance
 
 _KEY = ["cell_id", "date", "event_type"]
@@ -22,64 +20,20 @@ def pearson_z(C, mu, phi) -> np.ndarray:
     return (C - mu) / np.sqrt(np.maximum(phi, 1) * mu)
 
 
-def _pmid_int(c: np.ndarray, mu: np.ndarray, phi: np.ndarray) -> np.ndarray:
-    """P(X > c) + P(X = c) / 2 for integer c; X has mean mu, variance phi * mu (Poisson where phi <= 1)."""
-    pois = (phi <= 1) | (mu <= 0)  # mu = 0: X is 0 for sure, whatever phi says
-    out = np.empty_like(mu)
-    m, k = mu[pois], c[pois]
-    out[pois] = stats.poisson.sf(k, m) + 0.5 * stats.poisson.pmf(k, m)
-    nb = ~pois
-    n, p, k = mu[nb] / (phi[nb] - 1), 1 / phi[nb], c[nb]
-    out[nb] = stats.nbinom.sf(k, n, p) + 0.5 * stats.nbinom.pmf(k, n, p)
-    return out
-
-
-def tail_pmid(C, mu, phi) -> np.ndarray:
-    """Mid-p tail value; a soft count is interpolated between floor(C) and ceil(C), never rounded (A6)."""
-    C, mu, phi = (np.asarray(a, float) for a in (C, mu, phi))
-    lo, frac = np.floor(C), C - np.floor(C)
-    return (1 - frac) * _pmid_int(lo, mu, phi) + frac * _pmid_int(lo + 1, mu, phi)
-
-
 def bh(p, q=PARAMS["fdr_q"]) -> np.ndarray:
-    """Benjamini-Hochberg flags. Call it once over the whole evaluation window, never per day or per cell."""
-    p = np.asarray(p, float)
-    return multipletests(p, alpha=q, method="fdr_bh")[0] if len(p) else np.zeros(0, bool)
+    """Benjamini-Hochberg flags (core.stats.bh). Call it once over the whole evaluation window."""
+    return stats.bh(p, q)
 
 
 def gi_star(C_week, mu_week, cells, band_m=PARAMS["gi_band_m"]) -> np.ndarray:
-    """Getis-Ord Gi* z (Ord & Getis 1995) of y = (C + 0.5) / (mu + 0.5) for one week's observed cells; binary
-    DistanceBand weights, self included. Our own code, not esda (not a dependency): the same analytic z as
-    esda.G_Local(star=True).Zs, which is unchanged by row-standardising the weights. We keep the z, not a
-    permutation p, so there is no permutation count or seed (D6)."""
-    y = (np.asarray(C_week, float) + 0.5) / (np.asarray(mu_week, float) + 0.5)
-    cells = list(cells)
-    n = len(cells)
-    idx = {c: i for i, c in enumerate(cells)}
-    nbrs = neighbours(cells, band_m)
-    W = np.array([1 + len(nbrs[c]) for c in cells], float)  # w_ii = 1 (star)
-    local = y + np.array([y[[idx[j] for j in nbrs[c]]].sum() for c in cells])
-    s = y.std()
-    den = s * np.sqrt((n * W - W**2) / max(n - 1, 1))  # binary weights: sum w^2 = W
-    num = local - y.mean() * W
-    return np.divide(num, den, out=np.zeros(n), where=den > 0)
+    """Getis-Ord Gi* z of y = (C + 0.5) / (mu + 0.5) for one week's observed cells (core.stats.gi_star, D6)."""
+    return stats.gi_star(C_week, mu_week, cells, band_m)
 
 
 def cusum(C, mu, phi, rho=PARAMS["cusum_rho"], h=PARAMS["cusum_h"]) -> np.ndarray:
-    """Poisson likelihood-ratio CUSUM over one cell's days in date order (A1). NaN C = unobserved day: S stays
-    as it was. Returns S each day before any reset; S restarts at 0 after it exceeds h. The increment is divided
-    by max(phi, 1) because A1 writes it so (D2): a quasi-likelihood ratio, so overdispersed counts climb slower,
-    and underdispersed ones (phi < 1) are never made more alarming. h is calibrated on null runs (_calibrate_h)."""
-    C, mu, phi = (np.asarray(a, float) for a in (C, mu, phi))
-    inc = (C * np.log(rho) - (rho - 1) * mu) / np.maximum(phi, 1)
-    out, S = np.empty(len(C)), 0.0
-    for d, x in enumerate(inc):
-        if not np.isnan(x):
-            S = max(0.0, S + x)
-        out[d] = S
-        if S > h:
-            S = 0.0
-    return out
+    """Poisson likelihood-ratio CUSUM over one cell's days in date order (core.stats.cusum, A1, D2). h is
+    calibrated on null runs (_calibrate_h)."""
+    return stats.cusum(C, mu, phi, rho, h)
 
 
 def _alarm_rate(series, h, rho=PARAMS["cusum_rho"]) -> float:
