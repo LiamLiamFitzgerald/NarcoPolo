@@ -18,6 +18,7 @@ from scipy.sparse.csgraph import dijkstra
 from shapely.geometry.base import BaseGeometry
 
 from core.config import load
+from core.io import CONFIG_PATH
 from core.crs import to_utm
 from core.grid import FINE, _origin, cell_id, cell_index
 
@@ -61,9 +62,7 @@ def piers(
     invented. road_access = a road within road_m (default config reference.pier_road_m). Lines and areas become a
     point on them."""
     if road_m is None:
-        road_m = load(Path(__file__).resolve().parent.parent / "config.yaml")[0]["reference"][
-            "pier_road_m"
-        ]
+        road_m = load(CONFIG_PATH)[0]["reference"]["pier_road_m"]
     osm = _utm(osm)
     osm = osm[sites(osm)]
     geom = osm.geometry.where(osm.geom_type == "Point", osm.geometry.representative_point())
