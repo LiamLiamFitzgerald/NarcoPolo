@@ -78,14 +78,10 @@ def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:
 
 
 def _piers(raw: Path) -> gpd.GeoDataFrame:
-    """OSM piers, slipways and harbours. ingest already tags road access (roads within 200 m, P2 spec), so its
-    yes/no column is used; without it there is no road data and so no road access (never assumed)."""
+    """OSM piers, slipways and harbours. ingest already tags road access (roads within pier_road_m, P2 spec), and
+    rp.piers carries its yes/no column row by row; without it there is no road data and so no road access."""
     osm = gpd.read_file(raw / "osm_piers.geojson")
-    p = rp.piers(osm, gpd.GeoDataFrame(geometry=[], crs=32629))
-    if "road_access" in osm.columns and "pier_id" in osm.columns:
-        tagged = osm.set_index("pier_id")["road_access"].astype(str).str.lower().eq("yes")
-        p["road_access"] = p["pier_id"].map(tagged).fillna(False).astype(bool)
-    return p
+    return rp.piers(osm, gpd.GeoDataFrame(geometry=[], crs=32629))
 
 
 def build(
