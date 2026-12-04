@@ -215,7 +215,7 @@ sim:                      # docs/specs/P1.md, "Simulator defaults"
   illegal_fishing_weeks: [12, 13, 14]  # TODO(P1): ... in these ISO weeks, counted from the first Monday (day 3, 2026-08-03)
 
 # A10: each stage file is stamped with a hash of only the config keys it reads, so unrelated edits do not make it stale.
-# Simulated files also hash `sim`. TODO(owners): each module adds the keys its stage really reads.
+# Simulated files also hash `sim`. #426: each list names every top-level block its producer's code reads.
 # P6 detectors and fuse (#123): docs/specs/P6.md Parameters, A1 and A3; the only source (#425: no code-side defaults)
 p6:
   fdr_q: 0.1
@@ -251,15 +251,18 @@ reads:
   coverage/weather_daily: [x0, y0, region_bbox, coverage]
   validate/pboat_training: [x0, y0, region_bbox, validate, p4]
   coverage/exposure: [x0, y0, region_bbox, coverage]
-  detect/detections: [x0, y0, region_bbox]
-  match/events: [x0, y0, region_bbox]
+  detect/detections: [x0, y0, region_bbox, split, p4]
+  match/events: [x0, y0, region_bbox, p4]
   aggregate/observed: [x0, y0, region_bbox, ship_history_days, radar_history_days]
-  forecast/expected: [x0, y0, region_bbox, split, ewma_delta, ewma_min_se, interval]
-  fuse/cells: [x0, y0, region_bbox]
-  fuse/sites: [x0, y0, region_bbox]
-  fuse/piers: [x0, y0, region_bbox]
-  fuse/links: [x0, y0, region_bbox]
-  fuse/fisheries: [x0, y0, region_bbox]   # #346: the same keys as fuse/sites
+  forecast/expected: [x0, y0, region_bbox, split, ewma_delta, ewma_min_se, interval, radar_history_days, forecast]
+  fuse/cells: [x0, y0, region_bbox, p6]
+  fuse/sites: [x0, y0, region_bbox, seed, radar_history_days, p6, learn]
+  fuse/piers: [x0, y0, region_bbox, seed, radar_history_days, p6, learn]
+  fuse/links: [x0, y0, region_bbox, seed, radar_history_days, p6, learn]
+  fuse/fisheries: [x0, y0, region_bbox, seed, radar_history_days, p6, learn]   # #346: the same keys as fuse/sites
+  patrol/plan: [x0, y0, region_bbox, seed, patrol, learn]
+  patrol/bandit_state: [x0, y0, region_bbox, seed, patrol, learn]
+  export/snapshot: [x0, y0, region_bbox, patrol, p6]
 
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:

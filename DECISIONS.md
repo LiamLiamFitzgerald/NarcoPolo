@@ -71,5 +71,6 @@ Each decision is also on its issue.
 
 ## 2026-11-29 00:40: speed over checks (Liam)
 
-- CI on PRs and merges runs only ownership, AI-attribution, module tags, ruff, tach and the identity scan. Types and tests run only on demand (Actions → CI → Run workflow, or `make test` locally).
+- CI on PRs and merges runs only ownership, AI-attribution, module tags, ruff, tach and the identity scan. Types and tests run only on demand (Actions → CI → Run workflow, or `make test` locally). Superseded 4 Dec 2026 (#423): see below.
 - GFW client: `gfw-api-python-client` 1.4 runs on pandas 3 through a uv override (#213).
+2026-12-04 · P1 · #423: CI runs basedpyright and the non-slow pytest suite on every PR and push (job "Types and tests", now a required check in scripts/github_setup.sh); slow tests run on push to `integration` and on manual dispatch (job "Slow tests") · PRs were merging with failing or missing tests; this reverses the 29 Nov "speed over checks" choice for tests
