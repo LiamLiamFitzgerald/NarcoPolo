@@ -158,7 +158,8 @@ for rid, name, bb in REGIONS:
         "cell": [DLON, DLAT],
         "T": str(T.date()),
         "cells": [
-            [round(cx(c // NY), 3), round(cy(c % NY), 3), round(v, 4)] for c, v in norm.items()
+            [round(cx(c // NY), 3), round(cy(c % NY), 3), round(float(v), 4)]
+            for c, v in norm.items()
         ],
         "anchorages": [[round(cx(c // NY), 3), round(cy(c % NY), 3)] for c in anch],
         "sites": sites,

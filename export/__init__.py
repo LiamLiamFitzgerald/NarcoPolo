@@ -100,7 +100,8 @@ def heatmap_values(
 
     dates = pd.to_datetime(cells["date"]).dt.date
     week_rows = cells[in_week(dates)]
-    top = week_rows.loc[week_rows.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
+    scored = week_rows[week_rows["U"].notna()]  # NaN U: unscored row (#439), not a low score
+    top = scored.loc[scored.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
     small_rows = week_rows[week_rows["event_type"] == "dark_small"]
     # y_week is the same on every observed day of a cell's week (P6); a cell with no dark_small row has none
     y_week = (
@@ -736,26 +737,28 @@ def _event_activity(
     fishing pattern; inside a known area (harbour, anchorage, lane, pier cell) -> routine, even when linked
     (ships stop there routinely; the link is named in `why`); else unexplained."""
     kind, day = _EVENT_TYPE[e["event_type"]], e["time_utc"].date()
+    no_ais = "with no AIS" if e["ais_checked"] else "(AIS not checked)"  # #435: gridded GFW SAR
     radius, lag_max = float(p6["link_radius_m"]), int(p6["link_days"])
     best = None
     if kind in ("small", "slowdown") and len(sites):
         dist = np.hypot(sites["x_m"].to_numpy() - e["x_m"], sites["y_m"].to_numpy() - e["y_m"])
         for k in np.flatnonzero(dist <= radius):
-            sid = sites["site_id"].iat[k]
+            sid = str(sites["site_id"].iat[int(k)])
             ls = links[links["site_id"] == sid]
             lag = np.array([(day - (t - timedelta(days=int(a)))).days for a in ls["age_days"]])
             ok = (lag == 0) if kind == "slowdown" else (lag >= 0) & (lag <= lag_max)
             if ok.any():
-                j = int(np.argmax(np.where(ok, ls["L"].to_numpy(), -1)))
-                if best is None or ls["L"].iat[j] > best[2]:
-                    best = (sid, dist[k], float(ls["L"].iat[j]), int(lag[j]))
+                L = ls["L"].to_numpy(float)
+                j = int(np.argmax(np.where(ok, L, -1)))
+                if best is None or L[j] > best[2]:
+                    best = (sid, dist[k], float(L[j]), int(lag[j]))
         if best and grid.ij(e["x_m"], e["y_m"]) not in known:
             sid, d, link, lag = best
             if kind == "slowdown":
                 why = (f"Ship slowed {d / 1000:.1f} km from site {sid}; small boats were seen nearby within "
                        f"{lag_max} days (link score L = {link:.2f})")  # fmt: skip
             else:
-                why = (f"Small boat with no AIS {d / 1000:.1f} km from site {sid}, {lag} day(s) after a ship "
+                why = (f"Small boat {no_ais} {d / 1000:.1f} km from site {sid}, {lag} day(s) after a ship "
                        f"slowed there (link score L = {link:.2f})")  # fmt: skip
             return ACTIVITIES[0], why, str(sid)
     ij = grid.ij(e["x_m"], e["y_m"])
@@ -763,7 +766,7 @@ def _event_activity(
         monday = day - timedelta(days=day.weekday())
         f = fish.get((grid.cell.get(ij, ""), monday))
         if f is not None:
-            parts = ["Fishing-size vessel with no AIS"]
+            parts = [f"Fishing-size vessel {no_ais}"]
             if f["in_closed_area"] is True:
                 parts.append("inside a closed or protected area")
             parts.append(
@@ -788,7 +791,8 @@ def _event_activity(
         )
     return (
         ACTIVITIES[3],
-        "No AIS; away from known areas, not linked to a slowdown or a flagged fishing cell",
+        ("No AIS" if e["ais_checked"] else "AIS not checked")
+        + "; away from known areas, not linked to a slowdown or a flagged fishing cell",
         None,
     )
 
@@ -836,7 +840,9 @@ def _scene3d(
     ]  # fmt: skip
     lanes = [grid.km(centre[c].x, centre[c].y) for c in fine.loc[fine["lane"], "cell_id"]]
 
-    flagged = fc[fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U)]
+    flagged = fc[
+        fc["U"].notna() & (fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U))
+    ]  # NaN U: unscored (#439)
     outliers = []
     for c, g in flagged.groupby("cell_id"):
         top = g.loc[g["U"].idxmax()]
@@ -891,7 +897,7 @@ def _scene3d(
             tt = round((e["time_utc"] - t0).total_seconds() / 86400, 3)
             out_events.append({
                 "t": tt, "time": e["time_utc"].strftime("%Y-%m-%dT%H:%M:%SZ"), "x": xy[0], "y": xy[1],
-                "type": _EVENT_TYPE[e["event_type"]], "ais": bool(e["matched"]), "activity": activity, "why": why,
+                "type": _EVENT_TYPE[e["event_type"]], "ais": bool(e["matched"]) if e["ais_checked"] else None, "activity": activity, "why": why,
             })  # fmt: skip
             if sid is not None and e["event_type"] != "slowdown":
                 s = sdf.loc[sdf["site_id"] == sid].iloc[0]
