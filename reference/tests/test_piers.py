@@ -140,7 +140,7 @@ def test_ingest_road_access_survives_the_renamed_ids(tmp_path):
     assert list(real["road_access"]) == [False, True]  # the slipway way/2 keeps its road
 
 
-def test_road_m_comes_from_config(monkeypatch):
+def test_road_m_comes_from_config():
     x0, y0 = _x0y0()
     osm = gpd.GeoDataFrame(
         {"man_made": ["pier"]}, geometry=[Point(x0 + 5000, y0 + 5000)], crs=32629
@@ -150,5 +150,4 @@ def test_road_m_comes_from_config(monkeypatch):
     assert bool(rp.piers(osm, roads)["road_access"].iloc[0]) == (
         150 <= cfg["reference"]["pier_road_m"]
     )
-    monkeypatch.setattr(rp, "_road_m", lambda: 100.0)
-    assert not rp.piers(osm, roads)["road_access"].iloc[0]
+    assert not rp.piers(osm, roads, road_m=100.0)["road_access"].iloc[0]
