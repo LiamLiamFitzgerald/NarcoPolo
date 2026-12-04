@@ -5,12 +5,16 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from core.config import PATH, load, section
+
+_S = section(load(PATH)[0], "split")
+
 
 @dataclass(frozen=True)
 class Split:
     cutoff: date
-    embargo_days: int = 7
-    test_days: int = 7
+    embargo_days: int = _S["embargo_days"]
+    test_days: int = _S["test_days"]
 
     def _d(self, frame: pd.DataFrame) -> pd.Series:
         return pd.to_datetime(frame["date"])
@@ -33,5 +37,6 @@ class Split:
 
 
 def folds(T: date, k_max: int) -> list[Split]:
-    """Fold k tests days [T-7k+1, T-7k+7]; its cutoff is the 7-day embargo before that."""
-    return [Split(T - timedelta(days=7 * k + 6)) for k in range(1, k_max + 1)]
+    """Fold k tests days [T-wk+1, T-wk+w] (w = split.test_days); its cutoff is split.embargo_days before that."""
+    w, e = _S["test_days"], _S["embargo_days"]
+    return [Split(T - timedelta(days=w * k - 1 + e)) for k in range(1, k_max + 1)]

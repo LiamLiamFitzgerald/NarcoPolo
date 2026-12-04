@@ -24,13 +24,11 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from core import io
-from core.config import Config
+from core.config import Config, section
 from core.io import raw_root
 from ingest import _stub, era5, gfw, osm, s1, static
 
 _FEEDS = ("radar", "gfw_presence", "gfw_sar", "era5")
-# TODO(P2): config ingest.s1_workers (#292): the openEO account's concurrent batch-job limit
-S1_WORKERS = 2
 
 
 class FetchError(RuntimeError):
@@ -94,7 +92,7 @@ def fetch_all(config: Config) -> None:
         if chosen is not None:
             picked = chosen[chosen["downloaded"]].drop_duplicates("pass_id")  # one thread per pass
             rows = [{str(k): v for k, v in r.items()} for r in picked.to_dict("records")]
-            workers = int(config.get("ingest", {}).get("s1_workers", S1_WORKERS))
+            workers = int(section(config, "ingest")["s1_workers"])  # TODO(P2) #292 in config.yaml
             _say(f"s1: {len(rows)} of {len(chosen)} passes selected, {workers} at a time")
             _fetch_scenes(raw, rows, workers, tally, failed)
     step("gfw_sar", lambda: gfw.fetch_sar(bbox, ship_start, end))

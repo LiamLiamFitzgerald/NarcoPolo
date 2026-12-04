@@ -28,7 +28,7 @@ protect() {
   gh api -X PUT "repos/$repo/branches/$1/protection" --input - >/dev/null <<JSON && echo "  protected $1" \
     || echo "  could not protect $1 (private repos on GitHub Free can't use branch protection; make the repo public or rely on CI + convention)"
 {
-  "required_status_checks": {"strict": false, "contexts": ["Commit checks", "Identity scan", "Lint and boundaries"]},
+  "required_status_checks": {"strict": false, "contexts": ["Commit checks", "Identity scan", "Lint and boundaries", "Types and tests"]},
   "enforce_admins": false,
   "required_pull_request_reviews": {"required_approving_review_count": 0, "require_code_owner_reviews": false},
   "restrictions": null,
