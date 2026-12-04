@@ -172,3 +172,50 @@ def test_weather_daily_without_era5_is_empty_not_zero():
     cells, _ = _one_cell_era5(1)
     out = check("coverage/weather_daily", cv._weather_daily(None, cells))
     assert out.empty and list(out.columns) == ["cell_id", "date", "wind_max_ms", "hs_max_m"]
+
+
+def _fine_cells() -> gpd.GeoDataFrame:
+    x0, y0 = _origin()
+    return gpd.GeoDataFrame(
+        {"cell_id": ["2000_0_0", "2000_1_0"], "level": [2000, 2000], "sea_frac": [1.0, 1.0]},
+        geometry=[box(x0 + i * FINE, y0, x0 + (i + 1) * FINE, y0 + FINE) for i in range(2)],
+        crs=32629,
+    )
+
+
+def test_no_pass_at_all_gives_an_empty_exposure_not_a_crash(tmp_path):
+    """#434: an empty raw/s1 (e.g. ingest had no ERA5 to pick passes with) writes no rows."""
+    passes = cv._read_passes(tmp_path / "s1")
+    out = check("coverage/exposure", cv.build_exposure(passes, _fine_cells(), None))
+    assert out.empty
+
+
+def test_a_listed_pass_never_downloaded_is_observed_with_zero_exposure(tmp_path):
+    """#434: raw/s1_passes.json lists passes ingest did not download (no scene JSON); they get rows with exposure 0.
+    Known answer: the footprint covers cell 0 whole and cell 1 not at all."""
+    import json
+
+    from core.crs import to_wgs84
+
+    x0, y0 = _origin()
+    lon, lat = to_wgs84([x0 + 10, x0 + FINE - 10], [y0 + 10, y0 + FINE - 10])
+    # a little past cell 0's west and south edges
+    wkt = box(min(lon) - 0.01, min(lat) - 0.01, max(lon), max(lat)).wkt
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1_passes.json").write_text(
+        json.dumps(
+            [
+                {
+                    "pass_id": "S1A_000001",
+                    "time": "2025-08-01T06:30:00+00:00",
+                    "footprint": wkt,
+                    "downloaded": False,
+                }
+            ]
+        )
+    )
+    passes = cv._read_passes(tmp_path / "s1")
+    assert list(passes["pass_id"]) == ["S1A_000001"] and not passes["downloaded"].any()
+    out = cv.build_exposure(passes, _fine_cells(), None)  # unknown weather: not calm
+    assert out["covered_frac"].to_numpy() == pytest.approx([1.0, 0.0], abs=0.02)
+    assert (out["exposure_small"] == 0).all()
