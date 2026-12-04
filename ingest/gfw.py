@@ -2,7 +2,8 @@
 
 The client's 4Wings report is gridded (about 0.01 degree at HIGH): SAR comes as a detection count per cell
 and hour, with no per-detection rows. That is the issue 1 fallback, so gfw_sar.parquet holds one row per
-counted detection at its cell and hour, with scene_id null and length_m NaN.
+counted detection at its cell's position (as the report gives it) and hour, with scene_id null, length_m NaN
+and gridded True, so downstream can tell these from per-detection rows (docs/shared.md Raw inputs, #432).
 Filter strings, vessel types, speed bins and chunk size come from config `gfw`; none is guessed (#212).
 Every 4Wings request is cached on its own under raw/gfw/<key>.parquet, so an interrupted fetch resumes.
 Our windows are inclusive; 4Wings' date-range end is exclusive (a one-day range start = end returns no rows,
@@ -20,6 +21,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.config import section
 from core.io import raw_root
 from ingest import _stub
 from ingest.cache import cached, record, request_key
@@ -40,6 +42,7 @@ _SAR = pa.schema(
     [
         ("scene_id", pa.large_string()), ("timestamp", pa.timestamp("ns", tz="UTC")),
         ("lon", pa.float64()), ("lat", pa.float64()), ("matched", pa.bool_()), ("length_m", pa.float64()),
+        ("gridded", pa.bool_()),
     ]
 )  # fmt: skip
 _PRESENCE = pa.schema(
@@ -79,6 +82,7 @@ def fetch_sar(bbox: _stub.Bbox, start: date, end: date) -> Path:
             "lat": df["lat"],
             "matched": df["matched"],
             "length_m": float("nan"),  # not offered; never 0
+            "gridded": True,  # position and hour are the report's cell, not the detection's
         }
     )
     return _write(req, "gfw_sar.parquet", out, _SAR)
@@ -117,12 +121,12 @@ def fetch_presence(bbox: _stub.Bbox, start: date, end: date) -> Path:
 
 
 def _settings() -> Mapping[str, Any]:
-    s = _stub.config().get("gfw")
-    if not s:
+    cfg = _stub.config()
+    if not cfg.get("gfw"):
         raise KeyError(
             "config.yaml has no `gfw` block (filters, speed bins, chunk size); see issue #212"
         )
-    return s
+    return section(cfg, "gfw")
 
 
 def _client() -> Any:

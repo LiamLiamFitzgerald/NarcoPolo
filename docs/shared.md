@@ -118,8 +118,8 @@ Every stage file, its columns and the rules that must always hold. Positions are
 | File | Contents | Approx. size |
 | --- | --- | --- |
 | `s1/<hash>.tif` | GeoTIFF, 2 bands (VV, VH), int16 = sigma0 in dB × 100, 10 m pixels, about 15,000 × 2,500 | \~150 MB each, \~30 scenes (25 calm, 5 rough) |
-| `s1/<hash>.json` | scene id, start time, orbit direction, relative orbit, footprint (WKT), incidence angle min and max, and from the annotation XML: PRF (Hz), slant range (m), satellite speed (m/s), platform heading (heading\_deg) | small |
-| `gfw_sar.parquet` | GFW SAR detections as returned (position, time, matched flag, any size estimate) | thousands of rows |
+| `s1/<hash>.json` | scene id, pass id, start time, orbit direction, relative orbit, footprint (WKT, EPSG:4326), platform heading (heading\_deg, measured from the pass's slices; null for a one-slice pass). openEO gives no annotation metadata and the CDSE catalogue no incidence angle, PRF, slant range or satellite speed (issue 6), so real sidecars leave those keys out (#432); the simulator writes them (incidence\_min, incidence\_max, prf\_hz, slant\_range\_m, satellite\_speed\_ms) to test the exact ghost formula | small |
+| `gfw_sar.parquet` | scene\_id, timestamp, lon, lat, matched, length\_m, gridded. Real data (gridded = True): the 4Wings SAR report is a detection count per HIGH-resolution cell (about 0.01°) and hour, so each counted detection becomes one row at the position the report gives for its cell and at the whole hour; scene\_id is null and length\_m NaN (not offered). That is the issue 1 fallback: positions are cells, not detections. Simulator (gridded = False): one row per detection at its own position with its pass as scene\_id | thousands of rows |
 | `gfw_presence.parquet` | GFW AIS presence: grid cell, date, hours, speed bin | \~10⁵–10⁶ rows |
 | `ais.parquet` (if a source is found) | ship id, time, position, speed over ground (knots), course (degrees), ship type code, length (m) | could be large; crop to region |
 | `era5.nc` | hourly 10 m wind u and v (m/s), significant wave height (m), 0.25° grid | small |

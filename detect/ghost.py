@@ -41,7 +41,7 @@ def azimuth_heading(meta: dict[str, Any]) -> float | None:
     key = {"ascending": "heading_ascending_deg", "descending": "heading_descending_deg"}.get(
         str(meta.get("orbit_direction")).strip().lower()
     )
-    if key is None or CFG.get(key) is None:
+    if key is None or CFG[key] is None:
         log.warning(
             "pass %s: no heading_deg and no heading for orbit direction %r, ghost test skipped",
             meta.get("pass_id"),
