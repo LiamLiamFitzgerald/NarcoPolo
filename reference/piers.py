@@ -18,9 +18,9 @@ from scipy.sparse.csgraph import dijkstra
 from shapely.geometry.base import BaseGeometry
 
 from core.config import load
-from core.io import CONFIG_PATH
 from core.crs import to_utm
 from core.grid import FINE, _origin, cell_id, cell_index
+from core.io import CONFIG_PATH
 
 KN = 0.514444  # m/s per knot (shared.md, Units)
 _TAGS = {"man_made": "pier", "leisure": "slipway"}  # plus any harbour=* (spec step 1)
