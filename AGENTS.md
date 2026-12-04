@@ -25,7 +25,7 @@ Several people and their Claude Code agents work on NarcoPolo. Since 4 Dec 2026 
 
 1. Branch from `integration` (`scripts/new_task.sh`).
 2. Write the test first, against the simulator; then the code.
-3. Run ruff and the tests for what you touched: `uv run pytest -q --tb=short <paths>`.
+3. Run ruff and the tests for what you touched: `uv run pytest -q --tb=short <paths>`. CI runs basedpyright and the whole non-slow suite on every PR (a required check) and the slow tests after each merge into `integration`; `make test` / `make test-slow` run the same locally.
 4. Commit in small steps. Push your branch only: `git push -u origin <branch>`.
 5. Open a PR into `integration` with the template filled in: what changed, which tests, which spec warnings you checked and how.
 6. CI runs. Fix what it finds. A human merges `integration` into `main`.
