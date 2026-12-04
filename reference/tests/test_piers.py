@@ -117,3 +117,39 @@ def test_pier_on_land_starts_from_the_nearest_sea_pixel():
     )
     th = rp.travel_hours(rp.sea_raster(land), p)
     assert len(th) > 0 and np.isfinite(th["hours"]).all()
+
+
+def test_road_m_defaults_to_config_pier_road_m(monkeypatch):
+    """#433: the 200 m default is config reference.pier_road_m, not a second copy in code."""
+    x0, y0 = _x0y0()
+    osm = gpd.GeoDataFrame(
+        {"man_made": ["pier"]}, geometry=[Point(x0 + 5000, y0 + 5000)], crs=32629
+    )
+    roads = gpd.GeoDataFrame(
+        geometry=[LineString([(x0 + 5150, y0), (x0 + 5150, y0 + 9000)])], crs=32629
+    )  # 150 m away
+    cfg, meta = load(io.CONFIG_PATH)
+    cfg = {**cfg, "reference": {**cfg["reference"], "pier_road_m": 100}}
+    monkeypatch.setattr(rp, "load", lambda _p: (cfg, meta))
+    assert not rp.piers(osm, roads)["road_access"].iloc[0]
+
+
+def test_real_piers_carry_ingest_road_access_by_position(tmp_path):
+    """#433: ingest writes pier_id "node/1", "way/2"; piers() renames them pier_N, so road access must not be joined
+    on the id. The lighthouse row is dropped by piers(), so the flags must follow the kept rows, not raw positions."""
+    from reference import _real
+
+    osm = gpd.GeoDataFrame(
+        {
+            "pier_id": ["node/1", "node/9", "way/2"],
+            "man_made": ["pier", "lighthouse", None],
+            "leisure": [None, None, "slipway"],
+            "road_access": ["yes", "yes", "no"],
+        },
+        geometry=[Point(-8.5, 51.6), Point(-8.4, 51.6), Point(-8.3, 51.6)],
+        crs=4326,
+    )
+    osm.to_file(tmp_path / "osm_piers.geojson", driver="GeoJSON")
+    p = _real._piers(tmp_path)
+    assert list(p["pier_id"]) == ["pier_0", "pier_1"]
+    assert list(p["road_access"]) == [True, False]

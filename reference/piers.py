@@ -40,19 +40,32 @@ def _utm(g: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return g if g.crs is None or g.crs.to_epsg() == 32629 else g.to_crs(32629)
 
 
-def piers(osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float = 200) -> gpd.GeoDataFrame:
+def sites(osm: pd.DataFrame) -> pd.Series:
+    """Which OSM rows piers() keeps, in order: man_made=pier, leisure=slipway or any harbour=*; every row when none of
+    those columns exist. Row i of piers() is the i-th kept row (callers use it to carry columns across by position)."""
+    if not any(c in osm for c in (*_TAGS, "harbour")):
+        return pd.Series(True, index=osm.index)
+    keep = pd.Series(False, index=osm.index)
+    for col, val in _TAGS.items():
+        if col in osm:
+            keep |= osm[col] == val
+    if "harbour" in osm:
+        keep |= osm["harbour"].notna()
+    return keep
+
+
+def piers(
+    osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float | None = None
+) -> gpd.GeoDataFrame:
     """One row per OSM pier (man_made=pier), slipway (leisure=slipway) or harbour (harbour=*); OSM name kept, never
-    invented. road_access = a road within road_m. Lines and areas become a point on them."""
+    invented. road_access = a road within road_m (default config reference.pier_road_m). Lines and areas become a
+    point on them."""
+    if road_m is None:
+        road_m = load(Path(__file__).resolve().parent.parent / "config.yaml")[0]["reference"][
+            "pier_road_m"
+        ]
     osm = _utm(osm)
-    tagged = [c for c in (*_TAGS, "harbour") if c in osm]
-    if tagged:
-        keep = pd.Series(False, index=osm.index)
-        for col, val in _TAGS.items():
-            if col in osm:
-                keep |= osm[col] == val
-        if "harbour" in osm:
-            keep |= osm["harbour"].notna()
-        osm = osm[keep]
+    osm = osm[sites(osm)]
     geom = osm.geometry.where(osm.geom_type == "Point", osm.geometry.representative_point())
     roads = _utm(roads)
     if len(roads):
