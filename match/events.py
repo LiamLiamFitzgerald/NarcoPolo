@@ -47,12 +47,13 @@ def match(
 def dark_small_events(dets: pd.DataFrame) -> pd.DataFrame:
     """Unmatched small and medium detections that are not radar ghosts -> dark_small events with p = p_boat.
 
-    dets needs the matched column from match() and detect's ghost flag. Ghosts are faint azimuth copies of a much
-    brighter target, a false-alarm source, never a boat (#353); the simulator's events leave them out too.
-    Logs the share of large detections that matched: a sudden drop signals a matching bug, and areas where most
-    large ships are unmatched have poor AIS.
+    dets needs the matched column from match(), ais_checked (False where matching could not run, #435) and
+    detect's ghost flag. Ghosts are faint azimuth copies of a much brighter target, a false-alarm source, never a
+    boat (#353); the simulator's events leave them out too.
+    Logs the share of AIS-checked large detections that matched: a sudden drop signals a matching bug, and areas
+    where most large ships are unmatched have poor AIS.
     """
-    large = dets["size_class"] == "large"
+    large = (dets["size_class"] == "large") & dets["ais_checked"].astype(bool)
     if large.any():
         log.info(
             "large detections matched to GFW: %.2f of %d",
@@ -67,7 +68,7 @@ def dark_small_events(dets: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
         "event_id": "dark_small-" + d["det_id"].astype(str), "event_type": "dark_small", "time_utc": d["time_utc"],
         "x_m": d["x_m"], "y_m": d["y_m"], "cell_id": d["cell_id"], "p": d["p_boat"].astype(float),
-        "duration_min": np.nan, "ship_key": None, "matched": False,
+        "duration_min": np.nan, "ship_key": None, "matched": False, "ais_checked": d["ais_checked"].astype(bool),
     }).reset_index(drop=True)  # fmt: skip
 
 
@@ -101,9 +102,9 @@ def _outside_exclusion_and_calm(
 
 
 def _events(ev: pd.DataFrame) -> pd.DataFrame:
-    return ev.assign(event_type="slowdown", p=1.0, matched=False)[EVENTS_COLUMNS].reset_index(
-        drop=True
-    )
+    return ev.assign(event_type="slowdown", p=1.0, matched=False, ais_checked=True)[
+        EVENTS_COLUMNS
+    ].reset_index(drop=True)
 
 
 def slowdowns_from_presence(
@@ -211,7 +212,9 @@ def write_events(
     parts = [f for f in frames if len(f)]
     df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=EVENTS_COLUMNS)
     text = {c: "string[pyarrow]" for c in ("event_id", "event_type", "cell_id", "ship_key")}
-    df = df.astype({"p": float, "matched": bool, "duration_min": float, **text})
+    df = df.astype(
+        {"p": float, "matched": bool, "ais_checked": bool, "duration_min": float, **text}
+    )
     df["time_utc"] = pd.to_datetime(df["time_utc"], utc=True)
     assert df["event_id"].is_unique, "duplicate event_id"
     df = df[EVENTS_COLUMNS]

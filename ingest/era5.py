@@ -14,11 +14,13 @@ from typing import Any
 import netCDF4
 import numpy as np
 
+from core import io
+from core.config import load, section
 from core.io import raw_root
 from ingest.cache import cached, record
 
-# TODO(P2): move to config.yaml `ingest:` (question issue #216); CDS catalogue id of "ERA5 hourly data on single levels"
-_DATASET = "reanalysis-era5-single-levels"
+# CDS catalogue id of "ERA5 hourly data on single levels"
+_DATASET = section(load(io.CONFIG_PATH)[0], "ingest")["era5_dataset"]
 _VARIABLES = (
     "10m_u_component_of_wind",
     "10m_v_component_of_wind",

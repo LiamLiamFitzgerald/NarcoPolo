@@ -689,6 +689,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "duration_min": np.nan,
             "ship_key": None,
             "matched": False,
+            "ais_checked": True,  # the simulator's GFW SAR has per-scene rows, so matching runs
         }
     )
     slow = pd.DataFrame(
@@ -703,6 +704,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "duration_min": ships["duration_min"],
             "ship_key": [_ship_key(seed, i) for i in range(len(ships))],
             "matched": True,
+            "ais_checked": True,
         }
     )
     # #344 stand-in: a fishing detection without AIS is a dark_medium event (p = p_boat); with AIS it is matched, so
@@ -721,6 +723,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "duration_min": np.nan,
             "ship_key": None,
             "matched": False,
+            "ais_checked": True,
         }
     )
     # #321: P4's real match writes every unmatched medium detection as dark_small too ("dark_small covers small and

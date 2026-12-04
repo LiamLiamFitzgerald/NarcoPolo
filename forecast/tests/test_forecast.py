@@ -251,26 +251,21 @@ def test_backtest_rows_carry_their_fold_number():
     assert rows.groupby("fold").date.nunique().eq(7).all()
 
 
-def test_choose_baseline_records_the_higher_mean_skill(tmp_path):
-    decisions = tmp_path / "DECISIONS.md"
+def test_choose_baseline_keeps_the_higher_mean_skill():
     skills = {
         "ewma": pd.DataFrame({"fold": [1, 2], "skill": [0.05, 0.10]}),
         "glm": pd.DataFrame({"fold": [1, 2], "skill": [0.20, 0.12]}),
     }
-    assert choose_baseline("slowdown", skills, str(decisions), "2026-11-28 10:00") == "glm"
-    line = decisions.read_text()
-    assert "slowdown: glm" in line and "range 0.120 to 0.200" in line
+    assert choose_baseline("slowdown", skills) == "glm"
 
 
-def test_choose_baseline_refuses_a_broken_backtest(tmp_path):
-    decisions = tmp_path / "DECISIONS.md"
+def test_choose_baseline_refuses_a_broken_backtest():
     skills = {
         "ewma": pd.DataFrame({"fold": [1], "skill": [np.nan]}),
         "glm": pd.DataFrame({"fold": [1], "skill": [0.1]}),
     }
     with pytest.raises(ValueError, match="non-finite"):
-        choose_baseline("dark_small", skills, str(decisions), "2026-11-28 10:00")
-    assert not decisions.exists()
+        choose_baseline("dark_small", skills)
 
 
 CFG = {
@@ -297,9 +292,7 @@ def test_stage_run_writes_window_and_fold_rows_with_a_report(tmp_path):
     observed, cells = _all_observed()
     T = observed.date.max()
     forced = {"slowdown": "glm", "dark_small": "ewma"}
-    expected, report = forecast_all(
-        observed, cells, T, CFG, str(tmp_path / "D.md"), "2026-11-28 10:00", forced
-    )
+    expected, report = forecast_all(observed, cells, T, CFG, forced)
     assert list(expected.columns) == EXPECTED_COLUMNS
     folds_by_type = expected.groupby("event_type").fold.nunique()
     assert folds_by_type["slowdown"] == 13 and folds_by_type["dark_small"] == 7  # fold 0 + K
@@ -312,27 +305,25 @@ def test_stage_run_writes_window_and_fold_rows_with_a_report(tmp_path):
     live = fine[fine.date > T - pd.Timedelta(days=90)]
     assert (expected.fold == 0).sum() == len(live)
     assert not expected[expected.fold == 0].duplicated(["cell_id", "date", "event_type"]).any()
-    assert report.chosen.sum() == 2 and not (tmp_path / "D.md").exists()  # forced: nothing recorded
+    assert report.chosen.sum() == 2
     assert (report.choice == "forced by caller").all()
     assert (report.nb2_alpha < 0.1).all()  # the fake simulator is Poisson: NB2 agrees with phi ~ 1
     print(report.round(3).to_string())
 
 
-def test_undefined_skill_falls_back_to_ewma_logs_why_and_records_nothing(tmp_path, caplog):
+def test_undefined_skill_falls_back_to_ewma_and_logs_why(caplog):
     from forecast import _choose_or_default
 
-    decisions = tmp_path / "D.md"
     skills = {
         "ewma": pd.DataFrame({"fold": [1], "skill": [np.nan]}),
         "glm": pd.DataFrame({"fold": [1], "skill": [0.2]}),
     }
     with caplog.at_level("WARNING", logger="forecast"):
-        model, why = _choose_or_default("dark_small", skills, str(decisions), "x")
+        model, why = _choose_or_default("dark_small", skills)
     assert model == "ewma" and why.startswith("fallback to ewma: non-finite")
     assert "using ewma for dark_small (fallback)" in caplog.text
-    assert not decisions.exists()
     ok = {"ewma": skills["glm"], "glm": skills["glm"]}
-    assert _choose_or_default("dark_small", ok, None, "x") == ("ewma", "backtest skill")
+    assert _choose_or_default("dark_small", ok) == ("ewma", "backtest skill")
 
 
 def test_a_target_cell_with_no_theta_gets_the_glm_mu_and_a_logged_count(caplog):
@@ -429,7 +420,7 @@ def test_report_coverage_skips_rows_whose_mu_is_unknown():
     observed, cells = _all_observed()
     cells.loc[cells.cell_id == "2000_3_3", "dist_coast_m"] = np.nan
     glm = {"slowdown": "glm", "dark_small": "glm"}
-    _, report = forecast_all(observed, cells, observed.date.max(), CFG, None, "x", glm)
+    _, report = forecast_all(observed, cells, observed.date.max(), CFG, glm)
     assert np.isfinite(report.loc[report.chosen, "coverage"]).all(), report
 
 
@@ -471,22 +462,6 @@ def test_a_cell_with_no_events_yet_gets_a_small_rate_not_zero():
     assert (mu[seen] > 0).all()  # before: rate 0, so one later event made the deviance infinite
 
 
-def test_choose_baseline_records_nothing_without_a_path_and_no_repeats(tmp_path):
-    decisions = tmp_path / "DECISIONS.md"
-    glm_wins = {
-        "ewma": pd.DataFrame({"fold": [1], "skill": [0.01]}),
-        "glm": pd.DataFrame({"fold": [1], "skill": [0.05]}),
-    }
-    assert choose_baseline("slowdown", glm_wins, None, "t0") == "glm"
-    assert not decisions.exists()
-    for when in ("t1", "t2"):
-        choose_baseline("slowdown", glm_wins, str(decisions), when)
-    assert decisions.read_text().count("slowdown: glm") == 1  # same choice, written once
-    ewma_wins = {"ewma": glm_wins["glm"], "glm": glm_wins["ewma"]}
-    choose_baseline("slowdown", ewma_wins, str(decisions), "t3")
-    assert decisions.read_text().count("slowdown: ewma") == 1  # a change is written
-
-
 @pytest.mark.slow
 def test_glm_is_fitted_once_per_fold(monkeypatch):
     import forecast
@@ -497,7 +472,7 @@ def test_glm_is_fitted_once_per_fold(monkeypatch):
     monkeypatch.setattr(forecast, "glm_mu", lambda *a: calls.append(1) or real(*a))
     observed, cells = _all_observed()
     forced = {"slowdown": "glm", "dark_small": "ewma"}
-    forecast_all(observed, cells, observed.date.max(), CFG, None, "x", forced)
+    forecast_all(observed, cells, observed.date.max(), CFG, forced)
     # one fit per backtest fold for the comparison, plus each live block only where the GLM is chosen
     from forecast import _live_splits
 
@@ -558,11 +533,11 @@ def test_a_wild_evaluation_window_does_not_change_the_choice():
 
     observed, cells = _all_observed()
     T = observed.date.max()
-    _, before = forecast_all(observed, cells, T, CFG, None, "x")
+    _, before = forecast_all(observed, cells, T, CFG)
     wild = observed.copy()
     inside = (wild.date >= pd.Timestamp(evaluation_split(T).cutoff)) & (wild.exposure > 0)
     wild.loc[inside, "count"] += 20
-    _, after = forecast_all(wild, cells, T, CFG, None, "x")
+    _, after = forecast_all(wild, cells, T, CFG)
     pd.testing.assert_series_equal(before.chosen, after.chosen)
     pd.testing.assert_series_equal(before.select_mean, after.select_mean)
     from forecast import _selection_folds
@@ -581,9 +556,9 @@ def test_choose_baseline_keeps_ewma_unless_the_margin_is_beaten():
         "ewma": pd.DataFrame({"fold": [5, 6], "skill": [0.10, 0.10]}),
         "glm": pd.DataFrame({"fold": [5, 6], "skill": [0.14, 0.14]}),
     }
-    assert choose_baseline("dark_small", skills, None, "x") == "glm"
-    assert choose_baseline("dark_small", skills, None, "x", margin=0.05) == "ewma"
-    assert choose_baseline("dark_small", skills, None, "x", margin=0.03) == "glm"
+    assert choose_baseline("dark_small", skills) == "glm"
+    assert choose_baseline("dark_small", skills, margin=0.05) == "ewma"
+    assert choose_baseline("dark_small", skills, margin=0.03) == "glm"
 
 
 def test_model_by_type_in_config_fixes_the_model():
@@ -591,11 +566,11 @@ def test_model_by_type_in_config_fixes_the_model():
 
     observed, cells = _all_observed()
     cfg = {**CFG, "forecast": {"model_by_type": {"slowdown": "glm", "dark_small": "auto"}}}
-    expected, _ = forecast_all(observed, cells, observed.date.max(), cfg, None, "x")
+    expected, _ = forecast_all(observed, cells, observed.date.max(), cfg)
     assert set(expected[expected.event_type == "slowdown"].model) == {"glm"}
     bad = {**CFG, "forecast": {"model_by_type": "poisson"}}
     with pytest.raises(ValueError, match="unknown model"):
-        forecast_all(observed, cells, observed.date.max(), bad, None, "x")
+        forecast_all(observed, cells, observed.date.max(), bad)
 
 
 def test_a_fit_problem_is_one_log_line_not_a_warning(caplog):

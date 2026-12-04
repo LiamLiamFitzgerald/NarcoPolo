@@ -22,7 +22,6 @@ from core.config import load
 from core.grid import COARSE, FINE, parent
 from core.io import (
     CONFIG_PATH,
-    ROOT,
     read_cells,
     read_provenance,
     read_snapshot,
@@ -398,17 +397,14 @@ def _live_rows(
 def choose_baseline(
     event_type: str,
     skills: dict[str, pd.DataFrame],
-    decisions: str | None,
-    when: str,
     margin: float = 0.0,
 ) -> str:
-    """Keep the model with the higher mean backtest skill and append the choice to DECISIONS.md.
+    """Keep the model with the higher mean backtest skill.
 
     Refuses to choose on NaN or infinite skill, or on no folds, so a broken backtest can't be recorded
     as a win. margin: how much more mean skill another model needs than the EWMA (the spec's "build
     first" baseline) to replace it; 0 is the spec's plain "higher mean skill".
-    decisions=None records nothing (simulator runs); a choice equal to the last one P5 recorded
-    for this event type isn't written again, so repeated runs don't fill the log.
+    The choice and its skill go to forecast/baseline_choice.json (stage), never to DECISIONS.md (#430).
     """
     means = {name: t["skill"].mean() for name, t in skills.items()}
     bad = [n for n, t in skills.items() if t.empty or not np.isfinite(t["skill"]).all()]
@@ -417,28 +413,7 @@ def choose_baseline(
     best = max(means, key=means.__getitem__)
     if "ewma" in means and best != "ewma" and means[best] - means["ewma"] <= margin:
         best = "ewma"
-    ranges = "; ".join(
-        f"{n}: mean {means[n]:.3f}, range {t['skill'].min():.3f} to {t['skill'].max():.3f}"
-        for n, t in skills.items()
-    )
-    if decisions is None or _last_choice(decisions, event_type) == best:
-        return best
-    with open(decisions, "a", encoding="utf-8") as f:
-        # DECISIONS.md format: YYYY-MM-DD HH:MM · who · decision · why
-        f.write(f"{when} · P5 · {_TAG}{event_type}: {best} · walk-forward skill {ranges}\n")
     return best
-
-
-_TAG = "baseline for "
-
-
-def _last_choice(decisions: str, event_type: str) -> str | None:
-    """The model in the last line P5 wrote for this event type, if any."""
-    mark = f" · P5 · {_TAG}{event_type}: "
-    path = Path(decisions)
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    last = [ln for ln in lines if mark in ln][-1:]
-    return last[0].split(mark)[1].split(" · ")[0] if last else None
 
 
 def backtest(
@@ -499,8 +474,6 @@ def forecast_all(
     cells: pd.DataFrame,
     T: pd.Timestamp,
     cfg: Mapping[str, Any],
-    decisions: str | None,
-    when: str,
     baseline: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The whole forecast stage for both event types. Returns (expected rows, report).
@@ -554,7 +527,7 @@ def forecast_all(
             chosen, why = fixed, "config forecast.model_by_type"
         else:
             chosen, why = _choose_or_default(
-                event_type, picked, decisions, when, _select_margin(cfg)
+                event_type, picked, _select_margin(cfg)
             )
         window = forecast_window(chosen, T, frames, *params)
         # fold 0 covers the radar history, not just the evaluation window (#269): older blocks
@@ -621,8 +594,6 @@ def stage(
     T: pd.Timestamp,
     cfg: Mapping[str, Any],
     provenance: Literal["simulated", "real"],
-    decisions: str | None,
-    when: str,
     baseline: dict[str, str] | None = None,
 ) -> tuple[Path, pd.DataFrame]:
     """make all: read aggregate/observed and the cells layer; write forecast/expected.parquet.
@@ -631,7 +602,7 @@ def stage(
     """
     observed = read_stage("aggregate/observed")
     observed["date"] = pd.to_datetime(observed["date"])
-    expected, report = forecast_all(observed, read_cells(), T, cfg, decisions, when, baseline)
+    expected, report = forecast_all(observed, read_cells(), T, cfg, baseline)
     path = write_stage("forecast/expected", expected, provenance)
     _write_choice(path.with_name("baseline_choice.json"), T, report)
     return path, report
@@ -690,17 +661,14 @@ def _cfg(cfg: Mapping[str, Any], key: str) -> Any:
 def _choose_or_default(
     event_type: str,
     skills: dict[str, pd.DataFrame],
-    decisions: str | None,
-    when: str,
     margin: float = 0.0,
 ) -> tuple[str, str]:
     """choose_baseline, or EWMA (the spec's "build first" baseline) while skill is undefined (#58).
 
-    Returns (model, why); why goes into the report. Nothing is written to DECISIONS.md in the fallback:
-    no comparison was made.
+    Returns (model, why); why goes into the report.
     """
     try:
-        return choose_baseline(event_type, skills, decisions, when, margin), "backtest skill"
+        return choose_baseline(event_type, skills, margin), "backtest skill"
     except ValueError as e:
         log.warning("forecast: %s; using ewma for %s (fallback)", e, event_type)
         return "ewma", f"fallback to ewma: {e}"
@@ -709,8 +677,5 @@ def _choose_or_default(
 def run() -> None:
     """make all entry point: reads aggregate/observed and the cells layer, writes forecast/expected."""
     cfg, _ = load(CONFIG_PATH)
-    when = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M")
     provenance = read_provenance("aggregate/observed")
-    # a choice made on simulated data isn't a team decision, so only real runs are recorded
-    decisions = str(ROOT / "DECISIONS.md") if provenance == "real" else None
-    stage(pd.Timestamp(read_snapshot()["T"]), cfg, provenance, decisions, when)
+    stage(pd.Timestamp(read_snapshot()["T"]), cfg, provenance)
