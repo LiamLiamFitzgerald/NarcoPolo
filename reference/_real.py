@@ -44,15 +44,17 @@ def region() -> BaseGeometry:
 
 
 def _inshore(raw: Path, cells: gpd.GeoDataFrame) -> pd.Series:
-    """inshore_frac from raw/inshore/; NaN everywhere when the maps are missing (no map is not "outside")."""
-    grounds, extent = (
-        raw / "inshore" / "inshore_grounds.gpkg",
-        raw / "inshore" / "survey_extent.gpkg",
-    )
-    if not (grounds.exists() and extent.exists()):
+    """inshore_frac from raw/inshore/: every layer ingest wrote (inshore/<layer>.gpkg, one per config
+    ingest.inshore_layers key) merged, inside survey_extent.gpkg; NaN everywhere when no layer or no extent is there
+    (no map is not "outside")."""
+    folder = raw / "inshore"
+    extent = folder / "survey_extent.gpkg"
+    layers = [p for p in sorted(folder.glob("*.gpkg")) if p != extent]
+    if not (layers and extent.exists()):
         return pd.Series(np.nan, index=cells.index, name="inshore_frac")
     ext = gpd.read_file(extent).to_crs(32629).union_all()
-    return rc.inshore_frac(cells, gpd.read_file(grounds).to_crs(32629), ext)
+    grounds = pd.concat([gpd.read_file(p).to_crs(32629) for p in layers], ignore_index=True)
+    return rc.inshore_frac(cells, gpd.GeoDataFrame(grounds, crs=32629), ext)
 
 
 def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:
