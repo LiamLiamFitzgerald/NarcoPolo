@@ -37,6 +37,18 @@ def test_run_pass_finds_boats_and_flags_ghosts():
     assert (c["x_m"] > 500_000 + 40 * 10 + 300).all()  # nothing on land or in the 300 m buffer
 
 
+def test_run_pass_labels_rows_with_the_scenes_own_pass_id():
+    """validate.injection_test calls run_pass with the scene's file name (a request hash); the rows must carry the
+    catalogue pass_id from the scene's .json, or they miss the coverage/exposure wind join (pass_id, cell_id)."""
+    s = make_scene(7, shape=(500, 500), n_boats=10, pass_id="pass_007")
+    c = run_pass("3f9a1c2b7d4e5a60", _chip(s), masks=(s.land, s.static))
+    assert len(c) and (c["pass_id"] == "pass_007").all()
+    assert c["det_id"].str.startswith("pass_007-").all()
+    no_id = {k: v for k, v in s.meta.items() if k != "pass_id"}
+    c = run_pass("p_arg", (_chip(s)[0], _chip(s)[1], no_id), masks=(s.land, s.static))
+    assert (c["pass_id"] == "p_arg").all()  # no pass_id in the metadata: the argument stands
+
+
 def test_injection_recall_and_false_alarms_per_brightness():
     """The report for P1: recall and false candidates per injected brightness (8 scenes x 20 boats)."""
     report = {}
