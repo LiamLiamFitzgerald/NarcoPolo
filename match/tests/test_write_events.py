@@ -59,7 +59,7 @@ def test_events_file_is_schema_valid_and_never_holds_the_raw_id(data):
     )
     dets = pd.DataFrame({"det_id": ["p-0"], "pass_id": "p", "time_utc": pd.Timestamp("2026-11-03T06:30Z"),
                          "x_m": 1500.0, "y_m": 1500.0, "cell_id": "2000_0_0", "size_class": "small", "p_boat": 0.4,
-                         "matched": False, "ghost": False})  # fmt: skip
+                         "matched": False, "ais_checked": False, "ghost": False})  # fmt: skip
     frames = [
         f.assign(cell_id=data) for f in (dark_small_events(dets), slow)
     ]  # a cell reference/cells has
@@ -71,6 +71,7 @@ def test_events_file_is_schema_valid_and_never_holds_the_raw_id(data):
         set(ev["event_type"]) == {"dark_small", "slowdown"} and str(ev["time_utc"].dt.tz) == "UTC"
     )
     assert ev.loc[ev["event_type"] == "slowdown", "ship_key"].str.len().eq(64).all()
+    assert list(ev["ais_checked"]) == [False, True]  # #435: unchecked dark event; slowdowns are AIS
     assert RAW_ID.encode() not in out.read_bytes()
 
 

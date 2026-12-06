@@ -5,112 +5,31 @@ from datetime import timedelta
 
 import numpy as np
 import pandas as pd
-from scipy import stats
-from statsmodels.stats.multitest import multipletests
 
-from core import io
+from core import io, stats
 from core.expected import scoring_rows
-from core.grid import neighbours
 from core.observed import Observed
+from core.stats import tail_pmid
 from detectors._common import PARAMS
 
 _KEY = ["cell_id", "date", "event_type"]
 
 
-def pearson_z(C, mu, phi) -> np.ndarray:
-    C, mu, phi = (np.asarray(a, float) for a in (C, mu, phi))
-    return (C - mu) / np.sqrt(np.maximum(phi, 1) * mu)
-
-
-def _pmid_int(c: np.ndarray, mu: np.ndarray, phi: np.ndarray) -> np.ndarray:
-    """P(X > c) + P(X = c) / 2 for integer c; X has mean mu, variance phi * mu (Poisson where phi <= 1)."""
-    pois = (phi <= 1) | (mu <= 0)  # mu = 0: X is 0 for sure, whatever phi says
-    out = np.empty_like(mu)
-    m, k = mu[pois], c[pois]
-    out[pois] = stats.poisson.sf(k, m) + 0.5 * stats.poisson.pmf(k, m)
-    nb = ~pois
-    n, p, k = mu[nb] / (phi[nb] - 1), 1 / phi[nb], c[nb]
-    out[nb] = stats.nbinom.sf(k, n, p) + 0.5 * stats.nbinom.pmf(k, n, p)
-    return out
-
-
-def tail_pmid(C, mu, phi) -> np.ndarray:
-    """Mid-p tail value; a soft count is interpolated between floor(C) and ceil(C), never rounded (A6)."""
-    C, mu, phi = (np.asarray(a, float) for a in (C, mu, phi))
-    lo, frac = np.floor(C), C - np.floor(C)
-    return (1 - frac) * _pmid_int(lo, mu, phi) + frac * _pmid_int(lo + 1, mu, phi)
-
-
 def bh(p, q=PARAMS["fdr_q"]) -> np.ndarray:
-    """Benjamini-Hochberg flags. Call it once over the whole evaluation window, never per day or per cell."""
-    p = np.asarray(p, float)
-    return multipletests(p, alpha=q, method="fdr_bh")[0] if len(p) else np.zeros(0, bool)
+    """Benjamini-Hochberg flags (core.stats.bh). Call it once over the whole evaluation window."""
+    return stats.bh(p, q)
 
 
 def gi_star(C_week, mu_week, cells, band_m=PARAMS["gi_band_m"]) -> np.ndarray:
-    """Getis-Ord Gi* z (Ord & Getis 1995) of y = (C + 0.5) / (mu + 0.5) for one week's observed cells; binary
-    DistanceBand weights, self included. Our own code, not esda (not a dependency): the same analytic z as
-    esda.G_Local(star=True).Zs, which is unchanged by row-standardising the weights. We keep the z, not a
-    permutation p, so there is no permutation count or seed (D6)."""
-    y = (np.asarray(C_week, float) + 0.5) / (np.asarray(mu_week, float) + 0.5)
-    cells = list(cells)
-    n = len(cells)
-    idx = {c: i for i, c in enumerate(cells)}
-    nbrs = neighbours(cells, band_m)
-    W = np.array([1 + len(nbrs[c]) for c in cells], float)  # w_ii = 1 (star)
-    local = y + np.array([y[[idx[j] for j in nbrs[c]]].sum() for c in cells])
-    s = y.std()
-    den = s * np.sqrt((n * W - W**2) / max(n - 1, 1))  # binary weights: sum w^2 = W
-    num = local - y.mean() * W
-    return np.divide(num, den, out=np.zeros(n), where=den > 0)
+    """Getis-Ord Gi* z of y = (C + 0.5) / (mu + 0.5) for one week's observed cells (core.stats.gi_star, D6)."""
+    return stats.gi_star(C_week, mu_week, cells, band_m)
 
 
 def cusum(C, mu, phi, rho=PARAMS["cusum_rho"], h=PARAMS["cusum_h"]) -> np.ndarray:
-    """Poisson likelihood-ratio CUSUM over one cell's days in date order (A1). NaN C = unobserved day: S stays
-    as it was. Returns S each day before any reset; S restarts at 0 after it exceeds h. The increment is divided
-    by max(phi, 1) because A1 writes it so (D2): a quasi-likelihood ratio, so overdispersed counts climb slower,
-    and underdispersed ones (phi < 1) are never made more alarming. h is calibrated on null runs (_calibrate_h)."""
-    C, mu, phi = (np.asarray(a, float) for a in (C, mu, phi))
-    inc = (C * np.log(rho) - (rho - 1) * mu) / np.maximum(phi, 1)
-    out, S = np.empty(len(C)), 0.0
-    for d, x in enumerate(inc):
-        if not np.isnan(x):
-            S = max(0.0, S + x)
-        out[d] = S
-        if S > h:
-            S = 0.0
-    return out
-
-
-def _alarm_rate(series, h, rho=PARAMS["cusum_rho"]) -> float:
-    """CUSUM alarms per observed cell-quarter (91 days) over `series`, a list of one cell's (C, mu, phi) in date
-    order, NaN C = unobserved day."""
-    alarms = days = 0
-    for C, mu, phi in series:
-        alarms += int((cusum(C, mu, phi, rho, h) > h).sum())
-        days += int(np.isfinite(np.asarray(C, float)).sum())
-    return alarms / days * 91 if days else 0.0
-
-
-def _calibrate_h(
-    series, target=PARAMS["cusum_alarms_per_quarter"], rho=PARAMS["cusum_rho"]
-) -> float:
-    """Smallest h whose alarm rate on null-regime series is <= `target` alarms per cell-quarter (D2), the CUSUM
-    analogue of fuse.combine.calibrate. Candidates are the S values the series reach without resets; the rate
-    falls with h (not strictly, because of resets), so this is a bisection over them."""
-    S = [cusum(C, mu, phi, rho, np.inf) for C, mu, phi in series]
-    cand = np.unique(np.concatenate([s[s > 0] for s in S] + [np.zeros(1)]))
-    lo, hi = (
-        0,
-        len(cand) - 1,
-    )  # the largest S never alarms (alarm = S > h), so hi always meets the target
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if _alarm_rate(series, cand[mid], rho) <= target:
-            hi = mid
-        else:
-            lo = mid + 1
-    return float(cand[lo])
+    """Poisson likelihood-ratio CUSUM over one cell's days in date order (core.stats.cusum, A1, D2). h is
+    calibrated on null runs
+    (detectors/tests/test_scores.py::_calibrate_h)."""
+    return stats.cusum(C, mu, phi, rho, h)
 
 
 def _fact(known, yes) -> np.ndarray:
@@ -155,19 +74,25 @@ _DETECTORS = ["p_mid", "gi_z", "cusum_s", "context"]
 
 
 def _ranks(scores: pd.DataFrame) -> pd.DataFrame:
-    """Percentile rank of each detector within its event type, over one identical row set (no NaN allowed).
+    """Percentile rank of each detector within its event type, over one identical row set: the rows where all
+    four are known. A row with any NaN detector is unscored: all its ranks stay NaN (never ranked as 0).
     p_mid is ranked as 1 - p so a small tail value ranks high."""
-    if scores[_DETECTORS].isna().any().any():
-        raise ValueError("a detector is NaN on some rows; the four ranks must share one row set")
     vals = scores[_DETECTORS].assign(p_mid=1 - scores["p_mid"])
-    return vals.groupby(scores["event_type"]).rank(pct=True)
+    ok = vals.notna().all(axis=1)
+    out = pd.DataFrame(np.nan, index=scores.index, columns=_DETECTORS)
+    out[ok] = vals[ok].groupby(scores.loc[ok, "event_type"]).rank(pct=True)
+    return out
 
 
-def fuse(scores: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+def fuse(scores: pd.DataFrame) -> tuple[np.ndarray, pd.arrays.IntegerArray]:
     """U = mean of the four percentile ranks; agreement = detectors placing the row in their own top top_frac.
-    Agreement counts angles that agree on the same counts, not independent proofs."""
+    Agreement counts angles that agree on the same counts, not independent proofs. An unscored row (_ranks) gets
+    U NaN and agreement NA."""
     r = _ranks(scores)
-    return r.mean(axis=1).to_numpy(), (r > 1 - PARAMS["top_frac"]).sum(axis=1).to_numpy()
+    ok = r.notna().all(axis=1).to_numpy()
+    agree = pd.array((r > 1 - PARAMS["top_frac"]).sum(axis=1).to_numpy(), dtype="Int64")
+    agree[~ok] = pd.NA
+    return r.mean(axis=1, skipna=False).to_numpy(), agree
 
 
 def _slow_hours(m: pd.DataFrame, events: pd.DataFrame) -> np.ndarray:

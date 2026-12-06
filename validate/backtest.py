@@ -29,9 +29,7 @@ def backtest(event_type: str, *, n_folds: int | None = None) -> pd.DataFrame:
         "slowdown": "ewma",
         "dark_small": "ewma",
     }  # any fixed choice: skill is the same for every model
-    _, report = forecast_all(
-        io.read_stage("aggregate/observed"), cells, T, cfg, "", "", baseline=keep
-    )
+    _, report = forecast_all(io.read_stage("aggregate/observed"), cells, T, cfg, baseline=keep)
     r = report[report["event_type"] == event_type]
     return r.rename(columns={"skill_mean": "mean", "skill_min": "min", "skill_max": "max"})[
         COLUMNS

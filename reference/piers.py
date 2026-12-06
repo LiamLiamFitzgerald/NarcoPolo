@@ -43,7 +43,9 @@ def piers(
     osm: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, road_m: float = _REF["pier_road_m"]
 ) -> gpd.GeoDataFrame:
     """One row per OSM pier (man_made=pier), slipway (leisure=slipway) or harbour (harbour=*); OSM name kept, never
-    invented. road_access = a road within road_m. Lines and areas become a point on them."""
+    invented. road_access = a road within road_m (config reference.pier_road_m), or ingest's own
+    road_access "yes" on that row (#433: carried by row, since pier_id is renamed pier_N here). Lines and areas
+    become a point on them."""
     osm = _utm(osm)
     tagged = [c for c in (*_TAGS, "harbour") if c in osm]
     if tagged:
@@ -60,6 +62,8 @@ def piers(
         near = (geom.distance(roads.union_all()) <= road_m).to_numpy()
     else:
         near = np.zeros(len(osm), bool)  # no road data: no road access, never assumed
+    if "road_access" in osm:  # ingest already checked roads within pier_road_m (P2's "yes"/"no")
+        near = near | osm["road_access"].astype(str).str.lower().eq("yes").to_numpy()
     return gpd.GeoDataFrame(
         {
             "pier_id": [f"pier_{i}" for i in range(len(osm))],

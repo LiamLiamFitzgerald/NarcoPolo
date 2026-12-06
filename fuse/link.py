@@ -1,5 +1,6 @@
 """Lag link (issue 56), drop sites, significance and recurrence (issue 57), pier scores and reasons (issue 59)."""
 
+import logging
 import math
 from typing import NamedTuple
 
@@ -14,6 +15,8 @@ from fuse._common import _CFG, PARAMS, RADAR_HISTORY_DAYS
 from fuse.features import site_features
 from fuse.learn import _add_learning_columns
 
+log = logging.getLogger(__name__)
+
 _SITE_COLUMNS = {
     "site_id": str, "x_m": float, "y_m": float, "n_slowdowns": int, "S": float, "p_perm": float,
     "bh_flag": bool, "recurrence": int, "followup_unobserved": int, "agreement": int, "reasons": object,
@@ -21,7 +24,7 @@ _SITE_COLUMNS = {
 }  # fmt: skip
 _CELL_COLUMNS = {
     "cell_id": str, "date": object, "event_type": str, "p_mid": float, "bh_flag": bool, "gi_z": float,
-    "cusum_s": float, "context": float, "U": float, "y": float, "y_week": float, "agreement": int,
+    "cusum_s": float, "context": float, "U": float, "y": float, "y_week": float, "agreement": "Int64",
 }  # fmt: skip
 
 
@@ -81,13 +84,14 @@ def _explained(observed, expected, layers) -> pd.MultiIndex | None:
 def _u_small(cells: pd.DataFrame, observed: pd.DataFrame, explained=None) -> pd.Series:
     """dark_small U per observed (cell_id, date), set to 0 where C = 0 (A5): tied ranks of quiet cell-days must
     not hand every slowdown a link score. Unobserved cell-days have no row (fuse/cells holds E > 0 only). Cell-days
-    in `explained` (#321, normal clustering) also get 0: ordinary fishing is not drop-off evidence."""
+    in `explained` (#321, normal clustering) also get 0: ordinary fishing is not drop-off evidence. Unscored
+    cell-days (U NaN, #439) with C > 0 get no row, like unobserved ones: they can't give a link score."""
     count = _small_rows(observed[observed["level"] == FINE])[["cell_id", "date", "count"]]
     u = _small_rows(cells)[["cell_id", "date", "U"]].merge(
         count, on=["cell_id", "date"], how="left"
     )
     u["U"] = u["U"].where(u["count"] > 0, 0.0)
-    out = u.set_index(["cell_id", "date"])["U"]
+    out = u.set_index(["cell_id", "date"])["U"].dropna()
     if explained is not None and len(explained):
         out = out.where(~out.index.isin(explained), 0.0)
     return out
@@ -104,32 +108,14 @@ def _window(s, series: pd.Series, nbrs, days) -> tuple[np.ndarray, pd.Timestamp]
     return cell.isin(N) & (date >= d) & (date <= d + pd.Timedelta(days=days)), d
 
 
-def followup_exposure(s, exposure, nbrs, days=PARAMS["link_days"]) -> float:
-    """X = sum of dark_small exposure over N x [date, date + days] (issue 3: same-day pick-ups count).
-    s: mapping with cell_id and date; exposure: Series on (cell_id, date); nbrs: cell -> cells within 4 km."""
-    m, _ = _window(s, exposure, nbrs, days)
-    return float(exposure[m].sum())
-
-
-def link_score(s, U_small, nbrs, tau=PARAMS["tau_days"]) -> float | None:
-    """L = U_slowdown(s) x max over N x window of U_small(c, t) e^(-(t - date) / tau), lags in whole days (the
-    slowdown is at 12:00 of its date, a cell-day at 12:00 of its own). U_small holds observed rows only, so no
-    row in the window means X = 0: None, never 0. s: mapping with cell_id, date and U (the slowdown type's)."""
-    m, d = _window(s, U_small, nbrs, PARAMS["link_days"])
-    if not m.any():
-        return None
-    lag = (pd.DatetimeIndex(U_small.index.get_level_values(1)[m]) - d).days.to_numpy()
-    return float(s["U"] * np.max(U_small[m].to_numpy() * np.exp(-lag / tau)))
-
-
 def _empty_sites() -> pd.DataFrame:
     return pd.DataFrame({c: pd.Series(dtype=t) for c, t in _SITE_COLUMNS.items()})
 
 
 def sites(slowdowns: pd.DataFrame) -> pd.DataFrame:
     """One site per 2 km cell of its slowdowns (A2, no DBSCAN). slowdowns: _link_slowdowns rows (cell_id, X, L,
-    age_days). L NaN adds nothing to S or recurrence but counts in n_slowdowns; X = 0 counts as follow-up
-    unobserved. p_perm, bh_flag and agreement are neutral here and filled by the permutation step."""
+    age_days). L NaN adds nothing to S or recurrence but counts in n_slowdowns; X = 0, or X > 0 with L NaN
+    (exposure but no score, #439), counts as follow-up unobserved. p_perm, bh_flag and agreement are neutral here and filled by the permutation step."""
     if slowdowns.empty:
         return _empty_sites()
     median_L = float(np.nanmedian(slowdowns["L"])) if slowdowns["L"].notna().any() else math.inf
@@ -146,7 +132,7 @@ def sites(slowdowns: pd.DataFrame) -> pd.DataFrame:
                 "p_perm": 1.0,
                 "bh_flag": False,
                 "recurrence": recurrence(g["L"], median_L),
-                "followup_unobserved": int((g["X"] == 0).sum()),
+                "followup_unobserved": int(((g["X"] == 0) | ((g["X"] > 0) & g["L"].isna())).sum()),
                 "agreement": 0,
                 "reasons": [],
                 "top_piers": [],
@@ -195,7 +181,7 @@ def link_table(
     U_small, exposure, nbrs, days=PARAMS["link_days"], tau=PARAMS["tau_days"]
 ) -> LinkTable:
     """Precompute best decayed U_small and X for every (cell, date) in the 4 km neighbourhood (A4), so a
-    permutation shuffle is a lookup. Same inputs and formula as followup_exposure and link_score."""
+    permutation shuffle is a lookup."""
     cells = pd.Index(
         sorted(
             set(nbrs)
@@ -248,7 +234,8 @@ def _link_slowdowns(
     """One row per slowdown event: X, L and age_days (T - date). X NaN: window outside the radar history, so no
     L; it counts only toward n_slowdowns. X = 0: follow-up unobserved, L NaN (never 0). Rows with an L are the
     future fuse/links.parquet (#98, site_id = cell_id under A2). ship_key is never carried. A slowdown whose
-    own cell-day has no slowdown U in `cells` gets L NaN even when X > 0."""
+    own cell-day has no slowdown U in `cells`, or whose window has no scored small-boat row, gets L NaN even
+    when X > 0; sites() counts it as follow-up unobserved too (#439)."""
     slow = events[events["event_type"] == "slowdown"]
     fine = observed.loc[observed["level"] == FINE, "cell_id"]
     nbrs = neighbours(sorted(set(fine) | set(slow["cell_id"])), PARAMS["link_radius_m"])
@@ -357,19 +344,13 @@ def _strongest(slow: pd.DataFrame, u_small: pd.Series, agree: pd.Series, nbrs) -
 
 _NO_PIER = "no road-access pier within reach"
 
-# #320: the briefing card's evidence meter. Written only once core/schemas declares them (P1's contract PR).
+# #320: the briefing card's evidence meter (declared in core/schemas fuse/sites).
 _EVIDENCE = (
     "check_rare_slowdown",
     "check_followup_seen",
     "check_outside_fishing",
     "top_piers_hours",
 )
-
-
-def _declared(sites_: pd.DataFrame) -> pd.DataFrame:
-    """Drop each #320 evidence column that the fuse/sites schema does not declare yet, so the frame stays valid."""
-    cols = SCHEMAS["fuse/sites"].columns
-    return sites_.drop(columns=[c for c in _EVIDENCE if c in sites_.columns and c not in cols])
 
 
 def _rare_slowdown(cells: pd.DataFrame, cell_ids, dates) -> np.ndarray:
@@ -513,7 +494,7 @@ def reasons(site, inputs) -> list[str]:
         )
     if int(site["followup_unobserved"]) > 0:
         out.append(
-            f"{int(site['followup_unobserved'])} slowdown(s) had no calm radar pass within "
+            f"{int(site['followup_unobserved'])} slowdown(s) had no calm radar pass, or no scored one, within "
             f"{PARAMS['link_days']} days: follow-up unobserved, not 'nothing came'."
         )
     d = inputs.get("dist_coast_m")
@@ -549,7 +530,7 @@ def reasons(site, inputs) -> list[str]:
 
 def run(observed=None, expected=None, layers=None, travel=None, events=None, cells=None, T=None):
     """Pure (cells, sites) from the input frames; validate.null_test calls it this way and passes `cells` (from
-    detectors.scores.score_cells, which fuse may not import) so slowdowns get link scores (#177).
+    detectors.scores.score_cells) so slowdowns get link scores (#177).
     With no arguments (make all, DECISIONS.md 2026-11-27 18:30) it reads the stage files and writes fuse/sites."""
     if observed is None:
         return run_sites()
@@ -688,11 +669,11 @@ def _run(
     observed, expected, layers, travel, events, cells=None, T=None
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The pure path of run(): frames in, (cells, sites) out, no file I/O (the null test calls it 200 times).
-    fuse may not import detectors/ (tach), so cell scores come in as `cells`; without them every U is unknown,
-    no slowdown gets a link score and no site is flagged. T defaults to the last observed date."""
+    Cell scores come in as `cells`; without them every U is unknown, no slowdown gets a link score and no site
+    is flagged. T defaults to the last observed date."""
     if cells is None:
         cells = pd.DataFrame({c: pd.Series(dtype=t) for c, t in _CELL_COLUMNS.items()})
-    return cells, _declared(_all(observed, expected, layers, travel, events, cells, T)[0])
+    return cells, _all(observed, expected, layers, travel, events, cells, T)[0]
 
 
 def _history_cells(observed, expected, layers, events, T, cells):
@@ -734,7 +715,7 @@ def run_sites() -> None:
         *frames, cells=cells, T=io.read_snapshot()["T"], piers=io.read_stage("reference/piers")
     )
     prov = io.read_provenance("aggregate/observed")
-    io.write_stage("fuse/sites", _declared(sites_), prov)  # type: ignore[arg-type]
+    io.write_stage("fuse/sites", sites_, prov)  # type: ignore[arg-type]
     io.write_stage("fuse/piers", piers, prov)  # type: ignore[arg-type]
     io.write_stage("fuse/links", links, prov)  # type: ignore[arg-type]
     from fuse.fisheries import _gated  # fuse.fisheries imports this module
@@ -743,7 +724,11 @@ def run_sites() -> None:
     if "reference/closed_areas" in SCHEMAS:
         try:
             areas = io.read_stage("reference/closed_areas")
-        except (FileNotFoundError, ValueError):  # no file yet, or the layer isn't in the GeoPackage
+        except (
+            FileNotFoundError,
+            ValueError,
+        ) as e:  # no file yet, or the layer isn't in the GeoPackage
+            log.warning("reference/closed_areas unreadable (%s): in_closed_area unknown", e)
             areas = None
     fish = _gated(
         frames[0], frames[1], frames[3], io.read_stage("reference/piers"), frames[2], areas

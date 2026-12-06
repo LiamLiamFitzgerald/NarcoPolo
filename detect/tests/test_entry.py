@@ -52,6 +52,17 @@ def test_real_detect_refits_pboat_from_training_before_the_cutoff(tmp_path, monk
     assert m.logit.nobs > 0 and len(io.read_stage("detect/detections"))
 
 
+def test_real_detect_without_pboat_training_names_the_step(tmp_path, monkeypatch):  # #430
+    import pytest
+
+    import detect
+
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path))
+    _real(monkeypatch)
+    with pytest.raises(FileNotFoundError, match="--steps validate.injection"):
+        detect.run()
+
+
 def test_real_match_writes_dark_small_and_presence_slowdowns(tmp_path, monkeypatch):
     import match
     from match._common import CFG
@@ -67,6 +78,7 @@ def test_real_match_writes_dark_small_and_presence_slowdowns(tmp_path, monkeypat
     slow = ev[ev["event_type"] == "slowdown"]
     assert slow["duration_min"].gt(0).all() and slow["ship_key"].isna().all()
     assert not ev[ev["event_type"] == "dark_small"]["matched"].any()
+    assert ev["ais_checked"].all()  # the simulator's GFW SAR has scene_id, so matching ran (#435)
     # #344: every unmatched medium detection is also a dark_medium event, and stays in dark_small
     dets = io.read_stage("detect/detections")
     medium = set("dark_medium-" + dets.loc[dets["size_class"] == "medium", "det_id"])
@@ -74,3 +86,18 @@ def test_real_match_writes_dark_small_and_presence_slowdowns(tmp_path, monkeypat
     ds = set(ev.loc[ev["event_type"] == "dark_small", "event_id"])
     assert len(dm) and set(dm["event_id"]) <= medium and not dm["matched"].any()
     assert set(dm["event_id"].str.replace("dark_medium-", "dark_small-")) <= ds
+
+
+def test_real_match_on_gridded_gfw_marks_dark_events_ais_not_checked(tmp_path, monkeypatch):  # #435
+    """Real GFW SAR comes gridded (ingest.gfw: scene_id null): no dark event may claim it was AIS-checked."""
+    import match
+
+    _sim(tmp_path, monkeypatch)
+    path = io.raw_root() / "gfw_sar.parquet"
+    pd.read_parquet(path).assign(scene_id=None).to_parquet(path)
+    _real(monkeypatch)
+    match.run()
+    ev = io.read_stage("match/events")
+    dark = ev[ev["event_type"].isin(["dark_small", "dark_medium"])]
+    assert len(dark) and not dark["ais_checked"].any() and not dark["matched"].any()
+    assert ev.loc[ev["event_type"] == "slowdown", "ais_checked"].all()

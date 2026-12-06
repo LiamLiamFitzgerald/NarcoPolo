@@ -22,13 +22,14 @@ Our entry to the **12th CASSINI Hackathon** (*EU Space for Peace and Resilience*
 4. [How it works](#how-it-works)
 5. [Space data used](#space-data-used)
 6. [How we check ourselves](#how-we-check-ourselves)
-7. [What it cannot see](#what-it-cannot-see)
-8. [Principles](#principles)
-9. [Running it](#running-it)
-10. [Repository layout](#repository-layout)
-11. [Who it is for, and next steps](#who-it-is-for-and-next-steps)
-12. [Team and how we built it](#team-and-how-we-built-it)
-13. [Licences and credits](#licences-and-credits)
+7. [Codebase report (4 Dec 2026)](#codebase-report-4-dec-2026)
+8. [What it cannot see](#what-it-cannot-see)
+9. [Principles](#principles)
+10. [Running it](#running-it)
+11. [Repository layout](#repository-layout)
+12. [Who it is for, and next steps](#who-it-is-for-and-next-steps)
+13. [Team and how we built it](#team-and-how-we-built-it)
+14. [Licences and credits](#licences-and-credits)
 
 ---
 
@@ -213,6 +214,39 @@ Passing tests does not mean the statistics are right, so `make validate` writes 
 A quick run uses fewer null runs, folds and seeds than the full `make validate` (about 35 minutes), so treat it as a demo check, not the final result. The dashboard labels it "Quick validation". The patrol-learning comparison (bandit vs fixed ranking vs random vs an oracle) ran with one seed in quick mode and does not yet separate the policies. We report that rather than claim the bandit wins.
 
 Known Irish cases are kept as a sanity list only, never as tuning data.
+
+## Codebase report (4 Dec 2026)
+
+After the hackathon we mapped every module (`integration` at d624b55, about 27,000 lines of Python in 16 packages) and checked the most serious findings by hand. **The forecasting core is sound. The pipeline has not yet run end to end on real data, and several of the checks above are true by construction on the simulator.** The cleanup is tracked in #448, in three waves, with one issue per fix.
+
+### What actually runs in `make all`
+
+| Step | What it does | State |
+| --- | --- | --- |
+| `reference` | Cells, masks, lanes, piers, sea-only travel hours | 🟡 Works on the simulator. On real OSM data no pier gets road access (#433) |
+| `coverage` | Calm-pass exposure and daily weather per cell | 🟡 Crashes on an empty Sentinel-1 set; undownloaded passes never count (#434) |
+| `detect` | CFAR boat finder, ghost rule, `p_boat` | 🔴 Skipped on the simulator (passes its detections through). On real data it needs `make validate` first (#430, #436) |
+| `match` | AIS matching, dark and slowdown events | 🔴 Matching never runs on real data: GFW SAR is gridded, so every detection counts as dark (#435) |
+| `aggregate` | Soft counts and exposure per cell-day | 🟢 Works |
+| `forecast` | EWMA and quasi-Poisson GLM with empirical Bayes, NB intervals | 🟡 Works; silent fallback, and the chosen slowdown baseline has skill below 0 (#437) |
+| `detectors` | NB mid-p, BH, Gi*, CUSUM, rank fusion | 🟢 Works |
+| `fuse` | Lag link, site score, permutation test, piers | 🟡 Core maths works. The learning layer never runs in `make all`, and site flags are off (#429, #438, #439) |
+| `patrol` | Ship and aircraft routes, Thompson-sampled site weights | 🟢 Works; base port is still a stand-in (#103) |
+| `export` | Freezes stage files into the dashboard snapshot | 🟢 Works (#442, #446) |
+| dashboard | Map, planner, 3D view | 🔴 Re-plans routes in the browser with straight-line distances; the shipped snapshot is labelled real but is partly simulated (#440, #441) |
+
+### Which checks are real
+
+- **Real:** the injection test (synthetic spots through the real detector), the interval-coverage and power maths, and the forecast leakage tests.
+- **True by construction on the simulator:** planted-site rank 1st (the simulator writes fuse's output with the flags set, #428), interval coverage 0.90 (expected is the true rate), recall by boat length (it re-derives the simulator's own detection probability) and the fixed-target suppression win.
+- **Not enforced:** no pass rule in `make validate` can fail, and pytest and the type checker do not run on pull requests (#427, #423).
+
+### Biggest structural problems
+
+1. **The same statistics are written three or four times, and the copies disagree.** The trainer's CUSUM has no overdispersion term and no reset, unlike the one it is scored with (#424, #438).
+2. **Config values have second copies in code.** Several modules keep their own defaults, and changing a parameter does not make old outputs stale (#425, #426).
+3. **Silent fallbacks.** Missing inputs become empty results that look like real ones (#427, #437, #439, #442).
+4. **Names and size.** `detect/` and `detectors/` are unrelated; `fuse/link.py` (752 lines), `export/__init__.py` (1,017 lines) and the 746-line `simulate()` each do many jobs (#443 to #447).
 
 ## What it cannot see
 

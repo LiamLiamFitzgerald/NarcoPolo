@@ -5,6 +5,7 @@ swh as (time, lat, lon) arrays with NaN waves over land. era5=None means weather
 Thresholds come from config.yaml `coverage:`."""
 
 import json
+import logging
 import warnings
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,6 +21,8 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_utm, to_wgs84
+
+log = logging.getLogger(__name__)
 
 
 def _cfg() -> Mapping[str, Any]:
@@ -213,25 +216,62 @@ def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> 
             }
         )
         rows.append(frame)
+    # no pass at all (e.g. ingest had no ERA5 to pick passes with): no rows, never a crash, but said loudly,
+    # since every cell then reads "no satellite look" and that may be an ingest failure, not the sky (#434)
+    if not rows:
+        log.warning(
+            "coverage: no Sentinel-1 passes in raw/s1: exposure is empty, so every cell is unobserved. "
+            "Check that ingest's S1 and ERA5 steps ran"
+        )
+        return pd.DataFrame(
+            {
+                "cell_id": pd.Series([], dtype=str),
+                "pass_id": pd.Series([], dtype=str),
+                "time_utc": pd.Series([], dtype="datetime64[ns, UTC]"),
+                **{c: pd.Series([], dtype=float) for c in ("covered_frac", "wind_ms", "hs_m")},
+                "calm": pd.Series([], dtype=bool),
+                "exposure_small": pd.Series([], dtype=float),
+                "post_storm": pd.Series([], dtype=bool),
+            }
+        )
     return pd.concat(rows, ignore_index=True)
 
 
+def _utm_footprint(wkt: str, crs: str = "EPSG:4326") -> BaseGeometry:
+    fp = shapely.from_wkt(wkt)
+    if crs != "EPSG:32629":
+        fp = shapely.transform(fp, lambda xy: np.column_stack(to_utm(xy[:, 0], xy[:, 1])))
+    return fp
+
+
 def _read_passes(s1: Path) -> pd.DataFrame:
-    """One row per raw/s1/<hash>.json: pass_id, time_utc, footprint in UTM, downloaded (a scene file exists)."""
+    """One row per raw/s1/<hash>.json: pass_id, time_utc, footprint in UTM, downloaded (a scene file exists).
+    Plus every pass in raw/s1_passes.json (next to s1/) without a scene JSON: listed but never downloaded, so it
+    is observed-but-unprocessed (downloaded False, exposure 0), not missing."""
     rows = []
     for meta_path in sorted(s1.glob("*.json")):
         m = json.loads(meta_path.read_text())
-        fp = shapely.from_wkt(m["footprint"])
-        if m.get("footprint_crs", "EPSG:4326") != "EPSG:32629":
-            fp = shapely.transform(fp, lambda xy: np.column_stack(to_utm(xy[:, 0], xy[:, 1])))
         rows.append(
             {
                 "pass_id": m.get("pass_id", m["scene_id"]),
                 "time_utc": pd.Timestamp(m["start_time"]).tz_convert("UTC"),
-                "footprint": fp,
+                "footprint": _utm_footprint(m["footprint"], m.get("footprint_crs", "EPSG:4326")),
                 "downloaded": meta_path.with_suffix(".tif").exists(),
             }
         )
+    listing = s1.parent / "s1_passes.json"
+    if listing.exists():
+        seen = {r["pass_id"] for r in rows}
+        for m in json.loads(listing.read_text()):
+            if m["pass_id"] not in seen:
+                rows.append(
+                    {
+                        "pass_id": m["pass_id"],
+                        "time_utc": pd.Timestamp(m["time"]).tz_convert("UTC"),
+                        "footprint": _utm_footprint(m["footprint"]),  # WGS84 WKT (ingest.s1)
+                        "downloaded": False,
+                    }
+                )
     return pd.DataFrame(rows, columns=["pass_id", "time_utc", "footprint", "downloaded"])
 
 

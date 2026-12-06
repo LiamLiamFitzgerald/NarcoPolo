@@ -3,13 +3,11 @@
 import math
 
 import pandas as pd
-import pandera.pandas as pa
 import pytest
 
 from core import schemas
-from fuse import link
 from fuse._common import PARAMS
-from fuse.link import _EVIDENCE, _declared, _evidence, _finish, _rare_slowdown
+from fuse.link import _EVIDENCE, _evidence, _finish, _rare_slowdown
 
 _SITE = {
     "site_id": "a", "x_m": 0.0, "y_m": 0.0, "n_slowdowns": 1, "S": 1.0, "p_perm": 0.5, "bh_flag": True,
@@ -100,25 +98,13 @@ def test_top_piers_hours_follow_top_piers_and_checks_give_reasons():
     assert "smuggling" not in text and "%" not in text
 
 
-def test_evidence_columns_are_written_only_once_the_schema_declares_them(monkeypatch):
-    """Until P1's #320 schema PR the strict fuse/sites schema has no evidence columns: they are dropped and the
-    frame stays valid. Once declared, each one is kept."""
+def test_evidence_columns_are_written_and_schema_valid():
     travel = pd.DataFrame({"cell_id": ["a"], "pier_id": ["p1"], "hours": [0.5]})
     out, *_ = _finish(
         _sites("a"), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), None, None, travel, None
     )
-    assert set(_EVIDENCE) <= set(out.columns)
-    today = _declared(out)
-    if not set(_EVIDENCE) & set(schemas.SCHEMAS["fuse/sites"].columns):
-        assert not set(_EVIDENCE) & set(today.columns)
-    schemas.check("fuse/sites", today)
-    wider = schemas.SCHEMAS["fuse/sites"].add_columns(
-        {"check_rare_slowdown": pa.Column(bool), "top_piers_hours": pa.Column(object)}
-    )
-    monkeypatch.setitem(link.SCHEMAS, "fuse/sites", wider)
-    kept = _declared(out)
-    assert {"check_rare_slowdown", "top_piers_hours"} <= set(kept.columns)
-    assert "check_followup_seen" not in kept.columns or "check_followup_seen" in wider.columns
+    assert set(_EVIDENCE) <= set(out.columns) <= set(schemas.SCHEMAS["fuse/sites"].columns)
+    schemas.check("fuse/sites", out)
 
 
 @pytest.mark.parametrize("frac", [float("nan"), 0.09, 0.1])

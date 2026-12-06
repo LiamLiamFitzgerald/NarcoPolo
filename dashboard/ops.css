@@ -4,7 +4,7 @@
 .filled-btn { display: inline-flex; align-items: center; min-height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--md-primary); color: var(--md-on-primary, #fff); font: 600 13px system-ui, sans-serif; cursor: pointer; }
 .filled-btn:hover { box-shadow: var(--elev-1); }
 .ops { display: flex; flex-direction: column; gap: 12px; height: calc(100vh - 140px); min-height: 560px; padding: 4px 0 8px; box-sizing: border-box; }
-.ops-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ops-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .kpi { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--md-surface-container-lowest, #fff); border: 1px solid var(--md-outline-variant); font: inherit; color: inherit; min-width: 0; }
 button.kpi { cursor: pointer; } button.kpi:hover { box-shadow: var(--elev-1); border-color: var(--md-outline); }
 .kpi span { font: var(--t-label-medium); color: var(--md-on-surface-variant); } .kpi b { font: 600 24px/1.15 system-ui, sans-serif; letter-spacing: -.01em; }
@@ -91,7 +91,7 @@ i.o { background: #e8590c; } i.t { background: #0f8a8a; } i.n { background: #b8c
 .m3-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 /* small charts in the overview */
 .kpi b small { font: 500 12px system-ui; color: var(--md-on-surface-variant); margin-left: 4px; }
-.kpi-chart { width: 100%; height: 26px; margin-top: 4px; } .kpi-chart rect { fill: #c9d4e8; } .kpi-chart rect.hi { fill: #b7791f; } .kpi-chart rect.t { fill: #0f8a8a; opacity: .8; }
+.kpi-chart { width: 100%; height: 26px; margin-top: 4px; } .kpi-chart rect { fill: #c9d4e8; } .kpi-chart rect.t { fill: #0f8a8a; opacity: .8; }
 .kpi-chart .norm { stroke: #64748b; stroke-dasharray: 3 2; stroke-width: 1; }
 .kpi-hbars { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 11px; color: var(--md-on-surface-variant); }
 .kpi-hbars div { display: grid; grid-template-columns: 72px minmax(0, 1fr) 14px; gap: 6px; align-items: center; } .kpi-hbars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

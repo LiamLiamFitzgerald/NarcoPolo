@@ -2,7 +2,8 @@
 Also writes the stage file reference/presence_2km (#208) from the same presence draws, so it matches raw/.
 
 Shaped like docs/shared.md "Raw inputs": positions in lon/lat (as the sources deliver them), times in UTC.
-- gfw_sar.parquet: scene_id, timestamp, lon, lat, matched, length_m. matched = an AIS-carrying ship.
+- gfw_sar.parquet: scene_id, timestamp, lon, lat, matched, length_m, gridded. matched = an AIS-carrying ship;
+  gridded False: one row per detection at its own position (real 4Wings SAR is gridded, see ingest.gfw).
 - gfw_presence.parquet: lon, lat (south-west corner of a 0.01 degree cell), date, speed_bin (knots), vessel_type, hours.
 - era5.nc: u10, v10 (m/s), swh (m) on (time, latitude, longitude); 0.25 degree grid, latitude descending, swh NaN on land.
 - manifest.json: per file request, sha256, download_time, licence; plus `latest` (A11).
@@ -71,6 +72,7 @@ def _gfw_sar(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
             "lat": lat,
             "matched": out["matched"].to_numpy(bool),
             "length_m": np.round(out["length_m"].to_numpy(float), 1),
+            "gridded": False,
         }
     ).sort_values(["timestamp", "lon", "lat"], ignore_index=True)
 

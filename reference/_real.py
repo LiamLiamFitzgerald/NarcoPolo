@@ -8,6 +8,7 @@ from typing import NamedTuple
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyogrio
 import shapely
 from numpy.typing import NDArray
 from shapely.geometry import box
@@ -44,15 +45,25 @@ def region() -> BaseGeometry:
 
 
 def _inshore(raw: Path, cells: gpd.GeoDataFrame) -> pd.Series:
-    """inshore_frac from raw/inshore/; NaN everywhere when the maps are missing (no map is not "outside")."""
-    grounds, extent = (
-        raw / "inshore" / "inshore_grounds.gpkg",
-        raw / "inshore" / "survey_extent.gpkg",
-    )
-    if not (grounds.exists() and extent.exists()):
+    """inshore_frac from raw/inshore/: every layer ingest wrote (inshore/<layer>.gpkg, one per config
+    ingest.inshore_layers key) merged, inside survey_extent.gpkg; NaN everywhere when no layer or no extent is there
+    (no map is not "outside")."""
+    folder = raw / "inshore"
+    extent = folder / "survey_extent.gpkg"
+    layers = [p for p in sorted(folder.glob("*.gpkg")) if p != extent]
+    if not (layers and extent.exists()):
         return pd.Series(np.nan, index=cells.index, name="inshore_frac")
-    ext = gpd.read_file(extent).to_crs(32629).union_all()
-    return rc.inshore_frac(cells, gpd.read_file(grounds).to_crs(32629), ext)
+    ext = _layers(extent).union_all()
+    grounds = pd.concat([_layers(p) for p in layers], ignore_index=True)
+    return rc.inshore_frac(cells, gpd.GeoDataFrame(grounds, crs=32629), ext)
+
+
+def _layers(path: Path) -> gpd.GeoDataFrame:
+    """Every layer of a GeoPackage in UTM: ingest keeps all layers of a multi-layer source in one file (#434), and
+    gpd.read_file alone reads only the first."""
+    names = [str(n) for n, _ in pyogrio.list_layers(path)]
+    frames = [gpd.read_file(path, layer=n).to_crs(32629) for n in names]
+    return gpd.GeoDataFrame(pd.concat(frames, ignore_index=True), crs=32629)
 
 
 def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:
@@ -78,14 +89,10 @@ def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:
 
 
 def _piers(raw: Path) -> gpd.GeoDataFrame:
-    """OSM piers, slipways and harbours. ingest already tags road access (roads within 200 m, P2 spec), so its
-    yes/no column is used; without it there is no road data and so no road access (never assumed)."""
+    """OSM piers, slipways and harbours. ingest already tags road access (roads within pier_road_m, P2 spec), and
+    rp.piers carries its yes/no column row by row; without it there is no road data and so no road access."""
     osm = gpd.read_file(raw / "osm_piers.geojson")
-    p = rp.piers(osm, gpd.GeoDataFrame(geometry=[], crs=32629))
-    if "road_access" in osm.columns and "pier_id" in osm.columns:
-        tagged = osm.set_index("pier_id")["road_access"].astype(str).str.lower().eq("yes")
-        p["road_access"] = p["pier_id"].map(tagged).fillna(False).astype(bool)
-    return p
+    return rp.piers(osm, gpd.GeoDataFrame(geometry=[], crs=32629))
 
 
 def build(

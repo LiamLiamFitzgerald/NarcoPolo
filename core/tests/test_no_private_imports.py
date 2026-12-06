@@ -6,7 +6,7 @@ import ast
 from core import io
 
 # (importing file, module, name) still waiting on another issue; delete the entry when it lands.
-ALLOWED = {("validate/train.py", "fuse.features", "_midp")}  # #424 moves mid-p into core.stats
+ALLOWED = {("validate/train.py", "fuse.features", "_midp")}  # until #438 uses core.stats
 
 
 def _private(name: str) -> bool:

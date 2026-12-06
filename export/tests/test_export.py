@@ -827,8 +827,8 @@ def test_event_activity_recovers_each_label_from_hand_made_evidence():
             "mu": 0.5,
         }
     }
-    ev = lambda kind, x, day, matched=False: {
-        "event_type": kind, "x_m": x, "y_m": 1000.0, "matched": matched, "duration_min": 40.0,
+    ev = lambda kind, x, day, matched=False, checked=True: {
+        "event_type": kind, "x_m": x, "y_m": 1000.0, "matched": matched, "ais_checked": checked, "duration_min": 40.0,
         "time_utc": pd.Timestamp(f"{day} 10:00", tz=UTC),
     }  # fmt: skip
     act = lambda e: _event_activity(e, known, grid, sites, links, fish, t, p6)
@@ -851,3 +851,9 @@ def test_event_activity_recovers_each_label_from_hand_made_evidence():
     a, why, _ = act(ev("dark_medium", 7000.0, "2026-11-25"))
     assert a == ACTIVITIES[1] and "closed" in why and "3.0×" in why
     assert act(ev("dark_medium", 7000.0, "2026-11-25", True))[0] == ACTIVITIES[3]
+    # #435: gridded GFW SAR, matching never ran: the text says "AIS not checked", never "no AIS"
+    for e in (ev("dark_small", 3000.0, "2026-11-24", checked=False),
+              ev("dark_medium", 7000.0, "2026-11-25", checked=False),
+              ev("dark_small", 3000.0, "2026-11-30", checked=False)):  # fmt: skip
+        why = act(e)[1]
+        assert "AIS not checked" in why and "no ais" not in why.lower()

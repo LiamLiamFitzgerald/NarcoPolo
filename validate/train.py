@@ -30,10 +30,7 @@ from core.split import Split, small_boat_split
 from fuse.features import AGENTS as _AGENTS
 from fuse.features import _midp  # noqa: F401  (validate/tests/test_train.py checks it)
 from fuse.features import weekly_scores as _scores
-
-
-def model_path() -> Path:
-    return Path(os.environ.get("NARCO_DATA", io.ROOT / "data")) / "models" / "site_model.json"
+from fuse.learn import model_path
 
 
 def _params(cfg: Config) -> dict[str, float]:

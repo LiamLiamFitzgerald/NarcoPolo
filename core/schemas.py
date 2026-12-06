@@ -253,6 +253,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "duration_min": _num(nullable=True, ge=0),
             "ship_key": pa.Column(str, nullable=True),  # salted hash, internal to match/ and fuse/
             "matched": _flag(),
+            "ais_checked": _flag(),  # False: matched was never tested (gridded GFW SAR, #435), not "no AIS"
         }
     ),
     "aggregate/observed": _schema(
@@ -291,13 +292,13 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "bh_flag": _flag(),
             "gi_z": _num(),
             "cusum_s": _num(ge=0),
-            "context": _prob(),
-            "U": _prob(),
+            "context": _prob(nullable=True),  # NaN: every context fact unknown
+            "U": _prob(nullable=True),  # NaN: unscored (a detector is NaN on the row, #439)
             "y": _num(ge=0),  # (C + 0.5) / (mu + 0.5) for this row (#87)
             "y_week": _num(
                 ge=0
             ),  # (sum C + 0.5) / (sum mu + 0.5) over the cell's ISO week, on each day row (#87)
-            "agreement": _num(int, ge=0, le=4),
+            "agreement": _num("Int64", nullable=True, ge=0, le=4),  # NA where U is NaN
         }
     ),
     "fuse/sites": _schema(

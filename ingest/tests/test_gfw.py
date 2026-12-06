@@ -62,6 +62,7 @@ def test_sar_one_row_per_detection(simraw, raw, fake_gfw):
         len(df) == 2 * 2
     )  # 2 detections in the one cell-hour, per chunk; unmatched chunks are empty
     assert df["matched"].all() and df["scene_id"].isna().all() and df["length_m"].isna().all()
+    assert df["gridded"].all()  # downstream can tell cell positions from detection positions (#432)
     assert (df["timestamp"] == pd.Timestamp("2026-11-01 05:00", tz="UTC")).all()
     assert (df["lon"] == -9.0).all() and (df["lat"] == 51.5).all()
 
