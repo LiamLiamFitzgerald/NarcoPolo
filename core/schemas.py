@@ -398,10 +398,10 @@ def check_raster(
     if pixel_m != _RASTERS[name]:
         raise ValueError(f"{name}: pixel size must be {_RASTERS[name]} m, got {pixel_m}")
     if name.endswith("_10m") and origin is not None:
-        from core.grid import _origin
+        from core import grid
 
-        if tuple(origin) != _origin():
-            raise ValueError(f"{name}: origin {origin} is not the config origin {_origin()}")
+        if tuple(origin) != grid.origin():
+            raise ValueError(f"{name}: origin {origin} is not the config origin {grid.origin()}")
     return array
 
 

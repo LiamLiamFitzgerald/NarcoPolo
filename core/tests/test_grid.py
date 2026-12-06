@@ -16,7 +16,7 @@ def test_parent_floors_negative_indices():
 
 
 def test_index_centroid_roundtrip_and_origin():
-    x0, y0 = grid._origin()
+    x0, y0 = grid.origin()
     x, y = x0 + 4_999.0, y0 + 2_000.0
     ix, iy = cell_index(x, y, 2000)
     assert (ix, iy) == (2, 1)
@@ -31,9 +31,7 @@ def test_real_point_inside_region_has_nonnegative_index():
 
 
 def test_arrays():
-    ix, _ = cell_index(
-        [grid._origin()[0], grid._origin()[0] + 2_000], [grid._origin()[1]] * 2, 2000
-    )
+    ix, _ = cell_index([grid.origin()[0], grid.origin()[0] + 2_000], [grid.origin()[1]] * 2, 2000)
     assert list(ix) == [0, 1]
 
 
@@ -49,3 +47,18 @@ def test_neighbours_by_centroid_distance():
     n = neighbours([a, b, c], 2_000)
     assert n == {a: [b], b: [a, c], c: [b]}
     assert neighbours([a, b], 1_999) == {a: [], b: []}
+
+
+def test_cell_ids_match_cell_index_and_cell_id():
+    x0, y0 = grid.origin()
+    ids = grid.cell_ids([x0 + 1.0, x0 + 4_500.0], [y0 + 1.0, y0 - 1.0], 2000)
+    assert ids.tolist() == ["2000_0_0", "2000_2_-1"]
+
+
+def test_any_within_is_inclusive_and_handles_empty_sides():
+    a = [[0.0, 0.0], [10.0, 0.0], [0.0, 30.0]]
+    b = [[3.0, 4.0]]  # 5 from the first point, sqrt(65) from the second, sqrt(685) from the third
+    assert grid.any_within(a, b, 5.0).tolist() == [True, False, False]
+    assert grid.any_within(a, b, 9.0).tolist() == [True, True, False]
+    assert grid.any_within(a, [], 5.0).tolist() == [False] * 3
+    assert grid.any_within([], b, 5.0).tolist() == []

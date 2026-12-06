@@ -1,15 +1,7 @@
 """P4 detect: radar scenes to small-boat candidates with p_boat."""
 
 from core import io
-from core.config import load
-from core.split import Split, folds
-
-
-def _split() -> Split:
-    """The level-2 split every small-boat fit uses: the oldest dark_small backtest fold's cut-off."""
-    s = load(io.CONFIG_PATH)[0]["split"]
-    T = io.read_snapshot()["T"]
-    return Split(folds(T, s["n_folds_small"])[-1].cutoff, s["embargo_days"], s["test_days"])
+from core.split import small_boat_split
 
 
 def run() -> None:
@@ -31,5 +23,5 @@ def run() -> None:
     exposure = io.read_stage("coverage/exposure")
     train = io.read_stage("validate/pboat_training")
     train = train.assign(wind_ms=features(train, exposure)["wind_ms"])
-    model = fit_pboat(train, _split())
+    model = fit_pboat(train, small_boat_split(io.read_snapshot()["T"]))
     io.write_stage("detect/detections", run_all(model, exposure), "real")

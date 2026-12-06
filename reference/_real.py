@@ -16,7 +16,7 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_utm
-from core.grid import _origin
+from core.grid import origin
 from reference import cells as rc
 from reference import masks
 from reference import piers as rp
@@ -62,7 +62,7 @@ def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:
     once. The file's nodata (-32768, outside the swath) becomes NaN = not looked, never a -327 dB "seen" pixel."""
     import rasterio
 
-    x0, y0 = _origin()
+    x0, y0 = origin()
     for tif in sorted((raw / "s1").glob("*.tif"))[:limit]:
         with rasterio.open(tif) as src:
             raw_vv = src.read(1)
@@ -141,7 +141,7 @@ def write_raster(name: str, array: NDArray[np.uint8], pixel_m: int) -> Path:
 
     from core.schemas import check_raster
 
-    x0, y0 = _origin()
+    x0, y0 = origin()
     check_raster(name, array, pixel_m=pixel_m, origin=(x0, y0))
     path = io.raster_path(name)
     path.parent.mkdir(parents=True, exist_ok=True)

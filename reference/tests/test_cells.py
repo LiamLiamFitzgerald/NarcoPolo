@@ -12,7 +12,7 @@ from shapely.geometry import Point, box
 from core import io
 from core.config import load
 from core.crs import to_wgs84
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from reference import cells as rc
 from sim.simulate import simulate
 
@@ -107,7 +107,7 @@ def test_exclusion_grows_by_one_cell():
 
 
 def test_build_cells_keeps_cells_at_least_one_fifth_sea():
-    x0, y0 = _origin()
+    x0, y0 = origin()
     region = box(x0, y0, x0 + 3 * FINE, y0 + FINE)
     # land covers all of cell 0, 90% of cell 1 and none of cell 2
     land = box(x0, y0, x0 + FINE, y0 + FINE).union(box(x0 + FINE, y0, x0 + 1.9 * FINE, y0 + FINE))
@@ -119,7 +119,7 @@ def test_build_cells_keeps_cells_at_least_one_fifth_sea():
 
 
 def test_inshore_is_nan_outside_the_survey_not_zero():
-    x0, y0 = _origin()
+    x0, y0 = origin()
     region = box(x0, y0, x0 + 3 * FINE, y0 + FINE)
     cells = rc.build_cells(region, Point(0, 0).buffer(1))
     inshore = gpd.GeoDataFrame(geometry=[box(x0, y0, x0 + 0.5 * FINE, y0 + FINE)], crs=32629)
@@ -132,7 +132,7 @@ def test_inshore_is_nan_outside_the_survey_not_zero():
 
 def test_to_coarse_rules():
     ids = [f"2000_{i}_0" for i in range(5)]
-    x0, y0 = _origin()
+    x0, y0 = origin()
     fine = gpd.GeoDataFrame(
         {
             "cell_id": ids,
@@ -160,7 +160,7 @@ def test_dist_coast_is_the_distance_from_cell_centre_to_the_shore(truth):
     """Known answer on the simulator's cells: its shore is a straight line along +y, at sea_frac of the shore row."""
     shore = truth[truth["sea_frac"] < 1]
     shore_y = shore.geometry.bounds["miny"].min() + float(shore["sea_frac"].iloc[0]) * FINE
-    x0, _ = _origin()
+    x0, _ = origin()
     land = box(x0 - 10 * FINE, shore_y, x0 + 200 * FINE, shore_y + 20 * FINE)
     d = rc.dist_coast(truth, land)
     want = shore_y - truth.geometry.centroid.y

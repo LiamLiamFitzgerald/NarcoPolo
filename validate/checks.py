@@ -12,6 +12,7 @@ import pandas as pd
 
 from core import io
 from core.config import load
+from core.grid import any_within
 from validate.backtest import backtest
 from validate.injection import injection_test
 from validate.null import null_test
@@ -34,16 +35,6 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     )
 
 
-def _within(truth_xy: np.ndarray, det_xy: np.ndarray, metres: float) -> np.ndarray:
-    """For each truth point, is any detection within `metres`?"""
-    if len(truth_xy) == 0 or len(det_xy) == 0:
-        return np.zeros(len(truth_xy), bool)
-    d = np.hypot(
-        truth_xy[:, None, 0] - det_xy[None, :, 0], truth_xy[:, None, 1] - det_xy[None, :, 1]
-    )
-    return (d <= metres).any(axis=1)
-
-
 def _boat_hits(detections: pd.DataFrame, truth: pd.DataFrame) -> pd.DataFrame:
     """True boats under 24 m inside a pass footprint, with pass_id and hit = a non-ghost detection of that pass within 300 m."""
     boats = truth[
@@ -54,7 +45,7 @@ def _boat_hits(detections: pd.DataFrame, truth: pd.DataFrame) -> pd.DataFrame:
     real = detections[~detections["ghost"]]
     for pid, grp in boats.groupby("pass_id"):
         d = real[real["pass_id"] == pid]
-        boats.loc[grp.index, "hit"] = _within(
+        boats.loc[grp.index, "hit"] = any_within(
             grp[["x_m", "y_m"]].to_numpy(), d[["x_m", "y_m"]].to_numpy(), 300.0
         )
     return boats
@@ -312,7 +303,7 @@ def run(quick: bool = False) -> Path:
     outcome = np.zeros(len(real), bool)
     for pid, grp in real.groupby("pass_id"):
         b = boats[boats["pass_id"] == pid]
-        outcome[real.index.get_indexer(grp.index)] = _within(
+        outcome[real.index.get_indexer(grp.index)] = any_within(
             grp[["x_m", "y_m"]].to_numpy(), b[["x_m", "y_m"]].to_numpy(), 300.0
         )
     table, brier = calibration(real["p_boat"].to_numpy(), outcome)

@@ -12,7 +12,7 @@ from core import io
 from core.expected import scoring_rows
 from core.grid import neighbours
 from core.observed import Observed
-from detectors._common import PARAMS, _provenance
+from detectors._common import PARAMS
 
 _KEY = ["cell_id", "date", "event_type"]
 
@@ -279,4 +279,4 @@ def run_cells() -> None:
         io.read_snapshot()["T"],
         exposure=io.read_stage("coverage/exposure"),
     )
-    io.write_stage("fuse/cells", scores, _provenance("aggregate/observed"))  # type: ignore[arg-type]
+    io.write_stage("fuse/cells", scores, io.read_provenance("aggregate/observed"))  # type: ignore[arg-type]

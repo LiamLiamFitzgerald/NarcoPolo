@@ -9,7 +9,7 @@ from shapely.geometry import box
 import coverage as cv
 from core import io
 from core.config import load
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from core.schemas import check
 from sim.simulate import simulate
 
@@ -90,7 +90,7 @@ def test_a_pass_not_downloaded_is_unobserved_even_when_calm(sim):
 
 def test_post_storm_needs_24_stormy_hours_in_the_last_72():
     cells = gpd.GeoDataFrame(
-        geometry=[box(*_origin(), _origin()[0] + FINE, _origin()[1] + FINE)], crs=32629
+        geometry=[box(*origin(), origin()[0] + FINE, origin()[1] + FINE)], crs=32629
     )
     t = np.datetime64("2026-08-01T00:00", "ns") + np.arange(100) * np.timedelta64(1, "h")
     from core.crs import to_wgs84
@@ -137,7 +137,7 @@ def _one_cell_era5(hours: int) -> tuple[gpd.GeoDataFrame, dict[str, np.ndarray]]
 
     cells = gpd.GeoDataFrame(
         {"cell_id": ["2000_0_0"], "level": [2000]},
-        geometry=[box(*_origin(), _origin()[0] + FINE, _origin()[1] + FINE)],
+        geometry=[box(*origin(), origin()[0] + FINE, origin()[1] + FINE)],
         crs=32629,
     )
     c = cells.centroid

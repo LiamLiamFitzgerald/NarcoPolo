@@ -28,11 +28,15 @@ _GPKG = {
 _STAMP = b"narco"
 
 
+def data_root() -> Path:
+    """data/ (or $NARCO_DATA): where every stage file lives."""
+    return Path(os.environ.get("NARCO_DATA", ROOT / "data"))
+
+
 def stage_path(name: str) -> Path:
     if name not in SCHEMAS:
         raise KeyError(f"unknown stage file {name!r}")
-    root = Path(os.environ.get("NARCO_DATA", ROOT / "data"))
-    return root / ("reference/layers.gpkg" if name in _GPKG else f"{name}.parquet")
+    return data_root() / ("reference/layers.gpkg" if name in _GPKG else f"{name}.parquet")
 
 
 RASTERS = ("reference/sea_250m", "reference/land_mask_10m", "reference/static_mask_10m")
@@ -42,7 +46,7 @@ def raster_path(name: str) -> Path:
     """Where P3 writes and P4/P7 read the reference rasters (#85); check them with core.schemas.check_raster."""
     if name not in RASTERS:
         raise KeyError(f"unknown raster {name!r}")
-    return stage_path("aggregate/observed").parent.parent / f"{name}.tif"
+    return data_root() / f"{name}.tif"
 
 
 def raw_root() -> Path:
@@ -50,9 +54,23 @@ def raw_root() -> Path:
     return Path(os.environ.get("NARCO_RAW", ROOT / "raw"))
 
 
+def raw_is_real() -> bool:
+    """True when raw/manifest.json lists files and none is a simulator copy ("simulated") or an ingest stub ("stub").
+    Without a manifest there is nothing real to build from."""
+    path = raw_root() / "manifest.json"
+    if not path.exists():
+        return False
+    files = json.loads(path.read_text()).get("files", {})
+    fake = any(
+        f.get("request", {}).get("simulated") or f.get("request", {}).get("stub")
+        for f in files.values()
+    )
+    return bool(files) and not fake
+
+
 def truth_path() -> Path:
     """sim/truth.parquet under the data root; only validate reads it."""
-    return stage_path("aggregate/observed").parent.parent / "sim" / "truth.parquet"
+    return data_root() / "sim" / "truth.parquet"
 
 
 _KNOWN: dict[tuple[str, int], frozenset[str]] = {}
@@ -90,7 +108,7 @@ def write_snapshot(manifest: Mapping[str, Any]) -> Path:
     """data/snapshot.json: T and each feed's latest date, so modules that may not read raw/ (P5) still know them (A11).
     Written by ingest.fetch_all after it updates the manifest, and by the simulator."""
     dates = latest_dates(manifest)
-    path = stage_path("aggregate/observed").parent.parent / "snapshot.json"
+    path = data_root() / "snapshot.json"
     path.write_text(
         json.dumps(
             {
@@ -105,7 +123,7 @@ def write_snapshot(manifest: Mapping[str, Any]) -> Path:
 
 def read_snapshot() -> dict[str, date]:
     """Keys: T, radar, gfw_presence, gfw_sar, era5."""
-    raw = json.loads((stage_path("aggregate/observed").parent.parent / "snapshot.json").read_text())
+    raw = json.loads((data_root() / "snapshot.json").read_text())
     return {k: date.fromisoformat(v) for k, v in raw.items()}
 
 
@@ -233,7 +251,7 @@ def read_stage(name: str) -> pd.DataFrame:
 def json_path(name: str) -> Path:
     if name not in JSON_CHECKS:
         raise KeyError(f"unknown JSON stage file {name!r}")
-    return stage_path("aggregate/observed").parent.parent / f"{name}.json"
+    return data_root() / f"{name}.json"
 
 
 def write_json_stage(

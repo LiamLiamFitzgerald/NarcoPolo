@@ -235,25 +235,11 @@ def _read_passes(s1: Path) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["pass_id", "time_utc", "footprint", "downloaded"])
 
 
-def _raw_is_real() -> bool:
-    """True when raw/manifest.json lists files and none is a simulator copy ("simulated") or an ingest stub ("stub").
-    Without a manifest there is nothing real to build from."""
-    path = io.raw_root() / "manifest.json"
-    if not path.exists():
-        return False
-    files = json.loads(path.read_text()).get("files", {})
-    fake = any(
-        f.get("request", {}).get("simulated") or f.get("request", {}).get("stub")
-        for f in files.values()
-    )
-    return bool(files) and not fake
-
-
 def run() -> None:
     """make all. Simulator (or ingest stubs): `make sim` already wrote coverage/exposure and coverage/weather_daily;
     check them and stop. Real raw/: one row per 2 km cell and pass from raw/s1 metadata and raw/era5.nc (unknown
     weather if missing), and the daily weather per 2 km cell (#208)."""
-    if not _raw_is_real():
+    if not io.raw_is_real():
         io.read_stage("coverage/exposure")
         io.read_stage("coverage/weather_daily")
         return

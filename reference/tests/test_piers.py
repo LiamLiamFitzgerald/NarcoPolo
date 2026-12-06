@@ -8,7 +8,7 @@ from shapely.geometry.base import BaseGeometry
 
 from core import io
 from core.config import load
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from reference import piers as rp
 from sim.simulate import simulate
 
@@ -16,7 +16,7 @@ KN = 0.514444
 
 
 def _x0y0() -> tuple[float, float]:
-    return _origin()
+    return origin()
 
 
 def test_road_access_within_200_m_and_names_kept():

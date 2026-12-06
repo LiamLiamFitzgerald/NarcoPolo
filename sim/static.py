@@ -10,7 +10,7 @@ import geopandas as gpd
 import numpy as np
 from shapely.geometry import LineString, box
 
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from core.io import raw_root
 from sim.world import SimWorld
 
@@ -82,7 +82,7 @@ def write_static(world: SimWorld) -> None:
 
     root = raw_root()
     (root / "inshore").mkdir(parents=True, exist_ok=True)
-    x0, y0 = _origin()
+    x0, y0 = origin()
     m = _make_map(world.config)
     shore_y = y0 + (NY - 1) * FINE + SHORE_FRAC * FINE
     right, top = x0 + NX * FINE, y0 + NY * FINE
