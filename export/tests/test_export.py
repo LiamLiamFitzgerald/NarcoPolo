@@ -16,19 +16,6 @@ from core.crs import to_utm, to_wgs84
 from core.schemas import SCHEMAS, check_json
 from export import (
     ACTIVITIES,
-    _backdrop,
-    _basemap,
-    _closed_area_features,
-    _daily,
-    _event_activity,
-    _fisheries_candidates,
-    _fisheries_sites,
-    _Grid,
-    _legends,
-    _mission_mix,
-    _scan,
-    _timeline,
-    _weeks,
     basemap,
     build_snapshot,
     dashboard_extras,
@@ -36,6 +23,10 @@ from export import (
     heatmap_values,
     scan_identities,
 )
+from export.backdrop import _backdrop, _basemap, _closed_area_features, _raw_backdrop, _scenes
+from export.scene3d import _event_activity, _Grid
+from export.sites import _fisheries_candidates, _fisheries_sites, _mission_mix, _timeline
+from export.snapshot import _daily, _legends, _scan, _weeks
 from sim.simulate import simulate
 
 WEEK = "2026-W48"  # Monday 2026-11-23 to Sunday 2026-11-29
@@ -744,7 +735,6 @@ def _decode(png):
 
 
 def test_raw_backdrop_latest_scene_wins_and_uncovered_is_transparent(tmp_path):
-    from export import _raw_backdrop
 
     # a: x 500000-500200 (old, dark); b: x 500100-500300 (new, bright); c is after T and never shown
     _scene(tmp_path, "a", "2026-11-20T06:00:00Z", 500_000.0, -2500)
@@ -769,7 +759,6 @@ def test_raw_backdrop_latest_scene_wins_and_uncovered_is_transparent(tmp_path):
 
 
 def test_raw_backdrop_leaves_gaps_transparent_and_credits_real_scenes(tmp_path):
-    from export import _raw_backdrop
 
     _scene(tmp_path, "a", "2026-11-20T06:00:00Z", 500_000.0, -2500, simulated=False)
     _scene(tmp_path, "b", "2026-11-21T06:00:00Z", 500_400.0, -1500, simulated=False)  # a 200 m gap
@@ -784,7 +773,6 @@ def test_raw_backdrop_leaves_gaps_transparent_and_credits_real_scenes(tmp_path):
 
 def test_simulator_scenes_make_a_labelled_backdrop_up_to_T(world):
     # #387: the simulator writes raw/s1 like P2 does; the composite covers its scenes up to T and says it is simulated
-    from export import _raw_backdrop, _scenes
 
     t = io.read_snapshot()["T"]
     scenes = _scenes(io.raw_root(), t)
