@@ -59,7 +59,9 @@ def test_every_stage_file_reads_back_valid(world):
     data, mp = world
     mp.setenv("NARCO_DATA", str(data))
     for name in io.SCHEMAS:
-        if name.startswith("fuse/"):  # the real fuse writes these, never the simulator (#428)
+        if name.startswith(
+            ("fuse/", "engine/")
+        ):  # the real fuse / engine write these, never the simulator (#428, #481)
             assert not io.stage_path(name).exists()
         else:
             assert len(io.read_stage(name)) > 0
