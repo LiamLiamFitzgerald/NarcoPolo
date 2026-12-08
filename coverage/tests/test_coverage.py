@@ -9,7 +9,7 @@ from shapely.geometry import box
 import coverage as cv
 from core import io
 from core.config import load
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from core.schemas import check
 from sim.simulate import simulate
 
@@ -90,7 +90,7 @@ def test_a_pass_not_downloaded_is_unobserved_even_when_calm(sim):
 
 def test_post_storm_needs_24_stormy_hours_in_the_last_72():
     cells = gpd.GeoDataFrame(
-        geometry=[box(*_origin(), _origin()[0] + FINE, _origin()[1] + FINE)], crs=32629
+        geometry=[box(*origin(), origin()[0] + FINE, origin()[1] + FINE)], crs=32629
     )
     t = np.datetime64("2026-08-01T00:00", "ns") + np.arange(100) * np.timedelta64(1, "h")
     from core.crs import to_wgs84
@@ -137,7 +137,7 @@ def _one_cell_era5(hours: int) -> tuple[gpd.GeoDataFrame, dict[str, np.ndarray]]
 
     cells = gpd.GeoDataFrame(
         {"cell_id": ["2000_0_0"], "level": [2000]},
-        geometry=[box(*_origin(), _origin()[0] + FINE, _origin()[1] + FINE)],
+        geometry=[box(*origin(), origin()[0] + FINE, origin()[1] + FINE)],
         crs=32629,
     )
     c = cells.centroid
@@ -175,7 +175,7 @@ def test_weather_daily_without_era5_is_empty_not_zero():
 
 
 def _fine_cells() -> gpd.GeoDataFrame:
-    x0, y0 = _origin()
+    x0, y0 = origin()
     return gpd.GeoDataFrame(
         {"cell_id": ["2000_0_0", "2000_1_0"], "level": [2000, 2000], "sea_frac": [1.0, 1.0]},
         geometry=[box(x0 + i * FINE, y0, x0 + (i + 1) * FINE, y0 + FINE) for i in range(2)],
@@ -183,11 +183,13 @@ def _fine_cells() -> gpd.GeoDataFrame:
     )
 
 
-def test_no_pass_at_all_gives_an_empty_exposure_not_a_crash(tmp_path):
-    """#434: an empty raw/s1 (e.g. ingest had no ERA5 to pick passes with) writes no rows."""
+def test_no_pass_at_all_gives_an_empty_exposure_not_a_crash(tmp_path, caplog):
+    """#434: an empty raw/s1 (e.g. ingest had no ERA5 to pick passes with) writes no rows, and says so."""
     passes = cv._read_passes(tmp_path / "s1")
-    out = check("coverage/exposure", cv.build_exposure(passes, _fine_cells(), None))
+    with caplog.at_level("WARNING", logger="coverage"):
+        out = check("coverage/exposure", cv.build_exposure(passes, _fine_cells(), None))
     assert out.empty
+    assert "no Sentinel-1 passes" in caplog.text
 
 
 def test_a_listed_pass_never_downloaded_is_observed_with_zero_exposure(tmp_path):
@@ -197,7 +199,7 @@ def test_a_listed_pass_never_downloaded_is_observed_with_zero_exposure(tmp_path)
 
     from core.crs import to_wgs84
 
-    x0, y0 = _origin()
+    x0, y0 = origin()
     lon, lat = to_wgs84([x0 + 10, x0 + FINE - 10], [y0 + 10, y0 + FINE - 10])
     # a little past cell 0's west and south edges
     wkt = box(min(lon) - 0.01, min(lat) - 0.01, max(lon), max(lat)).wkt

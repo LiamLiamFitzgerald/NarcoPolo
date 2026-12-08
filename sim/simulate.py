@@ -19,7 +19,7 @@ from shapely.geometry import Point, box
 
 from core import io
 from core.config import Config
-from core.grid import COARSE, FINE, _origin, cell_id, parent
+from core.grid import COARSE, FINE, cell_id, origin, parent
 from core.stats import bh, tail_pmid
 from sim._scores import cusum, gi_star
 from sim.raw import _refuse_real_raw, write_raw
@@ -64,7 +64,7 @@ def _ids(ix: np.ndarray, iy: np.ndarray, s: int = FINE) -> np.ndarray:
 
 def _make_map(cfg: Config) -> dict:
     """Cells in fine-grid order (ix major), piers, and the planted site's cell."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     ix, iy = np.meshgrid(np.arange(NX), np.arange(NY), indexing="ij")
     ix, iy = ix.ravel(), iy.ravel()
     edge = (
@@ -198,7 +198,7 @@ def _fishing(
     boats in the closure during illegal_fishing_weeks), observed with the small boats' rules (calm passes, p_det).
     Two seed streams of their own, so every other stream draws exactly what it drew before."""
     s, days = cfg["sim"], int(cfg["sim"]["days"])
-    x0, y0 = _origin()
+    x0, y0 = origin()
     n = len(fine)
     rng = _rng(cfg, "fishing", seed)
     normal = rng.poisson(np.broadcast_to(_fishing_rate(cfg, fine), (days, n)))
@@ -370,7 +370,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
     # #273: ships (and so slowdowns) cover the whole ship history, as the real GFW fetch does; radar stays at `days`.
     # Day numbers before the radar start are negative: h0 = days - ship_history_days.
     h0 = min(0, days - int(config["ship_history_days"]))
-    x0, y0 = _origin()
+    x0, y0 = origin()
     m = _make_map(config)
     fine, cells, piers, areas = m["fine"], m["cells"], m["piers"], m["closed_areas"]
     n = len(fine)
