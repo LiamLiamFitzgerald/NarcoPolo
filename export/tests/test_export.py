@@ -179,6 +179,11 @@ def world(tmp_path_factory):
     mp.setenv("NARCO_DATA", str(root / "data"))
     mp.setenv("NARCO_REPORTS", str(root / "reports"))
     simulate(load(io.CONFIG_PATH)[0], 20261127)
+    import detectors
+    import fuse
+
+    detectors.run_cells()  # real fuse output: the simulator writes no fuse/* (#428)
+    fuse.run()
     sites = io.read_stage("fuse/sites")
     s = sites.iloc[0]
     stop = lambda i, t, x, y: {"id": i, "arrival_utc": t, "dwell_h": 1.0, "x_m": x, "y_m": y}

@@ -25,6 +25,9 @@ def sim_world(tmp_path_factory):
     mp.setenv("NARCO_DATA", str(tmp / "data"))
     mp.setenv("NARCO_REPORTS", str(tmp / "reports"))
     simulate(load(io.CONFIG_PATH)[0], 20261127)
+    from scripts.run_all import main as run_all
+
+    run_all(["detectors", "fuse"])  # the real fuse/sites; the simulator writes none (#428)
     yield tmp
     mp.undo()
 
@@ -132,9 +135,15 @@ def test_detect_prob_report_on_the_simulator(sim_world):
     assert rep["mean_p_detect"] and all(v is None for v in rep["mean_p_detect"].values())
 
 
-def test_simulator_recovery_finds_the_planted_site_and_the_rates(sim_world):
+def test_simulator_recovery_ranks_the_real_fuse_sites_and_finds_the_rates(sim_world):
+    """#428: the rank comes from fuse.run's own fuse/sites. On the default world the pick-ups are 6-15 m and almost
+    never detected (#266), so the planted site need not rank first; the rank must be the one in the stage file."""
     rec = simulator_recovery()
-    assert rec["planted_site_rank"] == 1
+    sites = io.read_stage("fuse/sites").sort_values("S", ascending=False).reset_index(drop=True)
+    drop = pd.read_parquet(io.truth_path()).query("kind == 'drop'").iloc[0]
+    near = np.hypot(sites["x_m"] - drop["x_m"], sites["y_m"] - drop["y_m"]) <= 3000
+    assert rec["n_sites"] == len(sites) > 0 and near.any()
+    assert rec["planted_site_rank"] == int(np.flatnonzero(near)[0]) + 1
     for event_type, ratio in rec["observed_over_expected"].items():
         assert 0.8 <= ratio <= 1.2, event_type
 

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import detectors
 from core import io
 from core.config import load
 from core.grid import FINE, centroid, neighbours
@@ -26,6 +27,7 @@ def sim(tmp_path_factory):
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
     simulate(load(cfg)[0], 20261127)
+    detectors.run_cells()  # the real fuse/cells; the simulator writes none (#428)
     names = ["fuse/cells", "aggregate/observed", "match/events"]
     yield {n: io.read_stage(n) for n in names} | {"T": io.read_snapshot()["T"]}
     mp.undo()

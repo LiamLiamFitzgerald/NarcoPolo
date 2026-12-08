@@ -6,6 +6,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 import pytest
 from shapely.geometry import box
 from shapely.geometry.base import BaseGeometry
@@ -52,7 +53,10 @@ def sim(tmp_path_factory):
     simulate(load(io.CONFIG_PATH)[0], 20261127)
     # 15 passes (of ~90, ~1 s each) keep the test quick and are enough for a 60% rule; names are hashes, so this is a mixed set
     chips = [_read_chip(p) for p in sorted((raw / "s1").glob("*.tif"))[:15]]
-    site = io.read_stage("fuse/sites").iloc[0]
+    truth = pd.read_parquet(io.truth_path())
+    site = truth[truth["kind"] == "drop"].iloc[
+        0
+    ]  # the planted drop site (#428: no fuse/sites from the simulator)
     mp.undo()
     return chips, (float(site["x_m"]), float(site["y_m"]))
 

@@ -7,7 +7,6 @@ import pytest
 
 from core import io
 from core.config import load
-from core.grid import FINE, cell_id, cell_index
 from sim.simulate import simulate
 from validate.null import _NAMES, _shift, null_test
 
@@ -56,9 +55,8 @@ def test_null_share_near_or_below_q(frames):
 def test_null_loop_with_a_stand_in_fuse(frames, monkeypatch):
     """Stand-in for fuse.run: flag when a dark small boat follows a slowdown at the planted site within 4 days (the
     pick-up delay). Checks the loop (count, Wilson interval, A13 cut-back), not P6's statistics."""
-    site = io.read_stage("fuse/sites").iloc[0]
-    ix, iy = cell_index(site["x_m"], site["y_m"], FINE)
-    cell = cell_id(int(ix), int(iy), FINE)
+    truth = pd.read_parquet(io.truth_path())
+    cell = str(truth.loc[truth["kind"] == "drop", "cell_id"].iloc[0])  # the planted site (#428)
 
     def run(observed, expected, layers, travel, events, cells=None, T=None):
         t = events[events["cell_id"] == cell].assign(day=events["time_utc"].dt.floor("D"))
