@@ -8,6 +8,7 @@ from typing import NamedTuple
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyogrio
 import shapely
 from numpy.typing import NDArray
 from shapely.geometry import box
@@ -16,7 +17,7 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_utm
-from core.grid import _origin
+from core.grid import origin
 from reference import cells as rc
 from reference import masks
 from reference import piers as rp
@@ -52,9 +53,17 @@ def _inshore(raw: Path, cells: gpd.GeoDataFrame) -> pd.Series:
     layers = [p for p in sorted(folder.glob("*.gpkg")) if p != extent]
     if not (layers and extent.exists()):
         return pd.Series(np.nan, index=cells.index, name="inshore_frac")
-    ext = gpd.read_file(extent).to_crs(32629).union_all()
-    grounds = pd.concat([gpd.read_file(p).to_crs(32629) for p in layers], ignore_index=True)
+    ext = _layers(extent).union_all()
+    grounds = pd.concat([_layers(p) for p in layers], ignore_index=True)
     return rc.inshore_frac(cells, gpd.GeoDataFrame(grounds, crs=32629), ext)
+
+
+def _layers(path: Path) -> gpd.GeoDataFrame:
+    """Every layer of a GeoPackage in UTM: ingest keeps all layers of a multi-layer source in one file (#434), and
+    gpd.read_file alone reads only the first."""
+    names = [str(n) for n, _ in pyogrio.list_layers(path)]
+    frames = [gpd.read_file(path, layer=n).to_crs(32629) for n in names]
+    return gpd.GeoDataFrame(pd.concat(frames, ignore_index=True), crs=32629)
 
 
 def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:
@@ -64,7 +73,7 @@ def _scenes(raw: Path, limit: int | None) -> Iterator[masks.Scene]:
     once. The file's nodata (-32768, outside the swath) becomes NaN = not looked, never a -327 dB "seen" pixel."""
     import rasterio
 
-    x0, y0 = _origin()
+    x0, y0 = origin()
     for tif in sorted((raw / "s1").glob("*.tif"))[:limit]:
         with rasterio.open(tif) as src:
             raw_vv = src.read(1)
@@ -139,7 +148,7 @@ def write_raster(name: str, array: NDArray[np.uint8], pixel_m: int) -> Path:
 
     from core.schemas import check_raster
 
-    x0, y0 = _origin()
+    x0, y0 = origin()
     check_raster(name, array, pixel_m=pixel_m, origin=(x0, y0))
     path = io.raster_path(name)
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -26,14 +26,11 @@ from scipy.special import expit
 
 from core import io
 from core.config import Config, load
-from core.split import Split, folds
+from core.split import Split, small_boat_split
 from fuse.features import AGENTS as _AGENTS
 from fuse.features import _midp  # noqa: F401  (validate/tests/test_train.py checks it)
 from fuse.features import weekly_scores as _scores
-
-
-def model_path() -> Path:
-    return Path(os.environ.get("NARCO_DATA", io.ROOT / "data")) / "models" / "site_model.json"
+from fuse.learn import model_path
 
 
 def _params(cfg: Config) -> dict[str, float]:
@@ -78,11 +75,6 @@ def _labels(rows: pd.DataFrame, truth: pd.DataFrame) -> pd.Series:
     return pd.Series([k in hit for k in keys], index=rows.index)
 
 
-def _split(cfg: Config, T: Any) -> Split:
-    s = cfg["split"]
-    return Split(folds(T, s["n_folds_small"])[-1].cutoff, s["embargo_days"], s["test_days"])
-
-
 def _site_weeks(cfg: Config, regime: str, seed: int) -> tuple[pd.DataFrame, Split]:
     """Simulate one season; its site-weeks with agent scores and labels, and its level-2 split."""
     with _scratch():
@@ -90,7 +82,7 @@ def _site_weeks(cfg: Config, regime: str, seed: int) -> tuple[pd.DataFrame, Spli
         rows = _scores(io.read_stage("aggregate/observed"), io.read_stage("forecast/expected"))
         rows["label"] = _labels(rows, pd.read_parquet(io.truth_path()))
         T = io.read_snapshot()["T"]
-    return rows.assign(regime=regime, seed=seed), _split(cfg, T)
+    return rows.assign(regime=regime, seed=seed), small_boat_split(T, cfg["split"])
 
 
 def _train(rows: pd.DataFrame, split: Split) -> pd.DataFrame:

@@ -21,6 +21,7 @@ from scipy import ndimage
 from core import io
 from core.config import load
 from core.crs import to_utm
+from core.grid import any_within
 from detect.cfar import background
 from detect.pipeline import run_pass
 from detect.scene import apply_masks, load_scene
@@ -53,16 +54,6 @@ def _ais_px(sar: pd.DataFrame, pass_id: str, meta: dict[str, Any]) -> np.ndarray
     ships = sar[sar["matched"].astype(bool) & (sar["scene_id"] == pass_id)]
     x, y = to_utm(ships["lon"].to_numpy(float), ships["lat"].to_numpy(float))
     return np.column_stack([(meta["y_top"] - y) / PX_M, (x - meta["x_left"]) / PX_M])
-
-
-def _near(cands: pd.DataFrame, pts: np.ndarray, px: float) -> np.ndarray:
-    if not len(pts) or not len(cands):
-        return np.zeros(len(cands), dtype=bool)
-    d = np.hypot(
-        cands["row"].to_numpy()[:, None] - pts[:, 0][None, :],
-        cands["col"].to_numpy()[:, None] - pts[:, 1][None, :],
-    )
-    return (d <= px).any(axis=1)
 
 
 def _masks(cfg: Any, vv: np.ndarray, meta: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
@@ -125,7 +116,8 @@ def injection_test(
                 )
                 hit = (d <= match_px).any(axis=1)
                 found += int((d <= match_px).any(axis=0).sum())
-            neg = ~_near(cands, spots, neg_px) & ~_near(cands, _ais_px(sar, p, meta), neg_px)
+            rc = cands[["row", "col"]].to_numpy(float)
+            neg = ~any_within(rc, spots, neg_px) & ~any_within(rc, _ais_px(sar, p, meta), neg_px)
             keep = hit | neg
             train.append(
                 cands.loc[keep, TRAIN_COLUMNS].assign(
