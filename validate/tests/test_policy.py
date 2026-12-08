@@ -142,21 +142,13 @@ def test_block_splits_train_and_held_out(monkeypatch):
              "prior_strength": 5, "discount": 0.9}  # fmt: skip
     monkeypatch.setattr(policy, "load", lambda _: ({"learn": learn}, ""))
     b = _block(DEPS)
-    assert b is not None
     assert {r["regime"] for r in b["train"]} == {"fixed"}
     assert {r["regime"] for r in b["held_out"]} == {"null"}
     assert all(r["n_seeds"] == 2 for r in b["train"])
 
 
-def test_block_is_none_while_dependencies_are_missing(monkeypatch):
-    monkeypatch.setattr(policy, "_real_deps", lambda: None)
-    assert _block() is None
-
-
 @pytest.mark.slow
 def test_end_to_end_on_the_simulator():
-    if policy._real_deps() is None:
-        pytest.skip("needs sim.patrol_outcome (#150), patrol.bandit (#151), fuse.learn (#152)")
     f = policy.evaluate("oracle", "fixed", [0])
     assert list(f.columns) == policy.COLUMNS
     assert (f["regret"] == 0).all()
