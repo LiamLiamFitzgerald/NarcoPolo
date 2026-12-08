@@ -11,7 +11,6 @@ that recovers a spot is a positive; one more than validate.pboat_negative_m from
 (GFW SAR matched detections in the same scene) is a negative; candidates in between are left out.
 """
 
-import importlib
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +21,9 @@ from scipy import ndimage
 from core import io
 from core.config import load
 from core.crs import to_utm
+from detect.cfar import background
+from detect.pipeline import run_pass
+from detect.scene import apply_masks, load_scene
 
 COLUMNS = ["brightness_db", "recall", "false_alarms_per_km2"]
 PX_M = 10.0  # docs/shared.md, Data dictionary: raw/s1 and the reference masks are 10 m pixels
@@ -88,13 +90,6 @@ def _masks(cfg: Any, vv: np.ndarray, meta: dict[str, Any]) -> tuple[np.ndarray, 
 def injection_test(
     pass_ids: list[str], brightness_db: list[float], n_per_pass: int, seed: int
 ) -> pd.DataFrame:
-    try:
-        run_pass = importlib.import_module("detect.pipeline").run_pass
-        scene = importlib.import_module("detect.scene")
-        background = importlib.import_module("detect.cfar").background
-        load_scene, apply_masks = scene.load_scene, scene.apply_masks
-    except (ImportError, AttributeError):  # P4's detector not on integration yet
-        return pd.DataFrame(columns=COLUMNS)
     cfg, _ = load(io.CONFIG_PATH)
     match_px = float(cfg["validate"]["injection_match_m"]) / PX_M
     neg_px = float(cfg["validate"]["pboat_negative_m"]) / PX_M

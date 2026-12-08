@@ -111,6 +111,10 @@ validate:
   power_alpha: 0.001         # TODO(P1) #351: per-cell test level; the issue's illustration, not a NarcoPolo value
   power_min: 0.8             # TODO(P1) #351: a cell "can flag" when its power is at least this
   pboat_negative_m: 500      # docs/specs/P4.md (p_boat training): a negative is > 500 m from any injection or AIS ship
+  # #427 pass rules (reports/validation.json `checks`)
+  recovery_max_rank: 1       # docs/specs/P1.md Validation table: the planted drop site ranks 1st
+  recovery_rate_tol: 0.2     # docs/specs/P1.md Validation table: planted rates recovered within 20%
+  interval_coverage_tol: null  # TODO(P1) #427: the spec says "about 0.9" (A14) with no tolerance; null = reported, no pass/fail
   quick:                     # #343: `make validate-quick`; the report says mode "quick" so it is never shown as the full result
     null_runs: 20            # TODO(P1): demo-speed value, not a calibrated choice (full: the spec's 200)
     n_folds_slowdown: 4      # TODO(P1): demo-speed value, not a calibrated choice (full: split.n_folds_slowdown)
