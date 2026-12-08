@@ -269,6 +269,10 @@ reads:
   patrol/plan: [x0, y0, region_bbox, seed, patrol, learn]
   patrol/bandit_state: [x0, y0, region_bbox, seed, patrol, learn]
   export/snapshot: [x0, y0, region_bbox, patrol, p6, export]
+  engine/looks: [x0, y0, region_bbox, split, coverage, p4, engine]        # #481
+  engine/regions: [x0, y0, region_bbox, seed, engine]
+  engine/maps: [x0, y0, region_bbox, split, interval, engine]
+  engine/evidence: [x0, y0, region_bbox, split, seed, interval, engine]
 
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:
