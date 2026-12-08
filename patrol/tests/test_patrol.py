@@ -25,6 +25,8 @@ from patrol import (
     aircraft_plan,
     bandit,
     greedy_route,
+    planner_hours,
+    planner_matrix,
     sea_hours,
     ship_plan,
     two_opt,
@@ -102,6 +104,21 @@ def test_sea_hours_unreachable_is_infinite_and_a_pier_on_land_snaps_to_sea():
     mask = np.ones((3, 5))
     mask[0, 0] = 0  # a pier on the shore: the node sits on land, one pixel from the sea
     assert np.isfinite(sea_hours([_node(0, 0), _node(4, 2)], _sea(mask))[0, 1])
+
+
+def test_planner_hours_use_the_plans_own_sea_and_air_times_and_none_for_unreachable():
+    # #441: the dashboard adds up these hours instead of its own straight lines; a wall makes the ship
+    # leg None (unreachable), never a number, while the aircraft flies straight over it
+    mask = np.ones((3, 5))
+    mask[:, 2] = 0
+    nodes = [{"key": "a", **_node(0, 1)}, {"key": "b", **_node(4, 1)}, {"key": "c", **_node(1, 1)}]
+    out = planner_hours(nodes, _sea(mask))
+    assert out["keys"] == ["a", "b", "c"]
+    assert out["hours"]["ship"][0][1] is None and out["hours"]["ship"][0][2] == pytest.approx(
+        RES / KN12_M_PER_H, abs=1e-4
+    )
+    assert out["hours"]["aircraft"][0][1] == pytest.approx(4 * RES / (180 * KN_MS * 3600), abs=1e-4)
+    assert out["assets"]["aircraft"]["kn"] == load(io.CONFIG_PATH)[0]["patrol"]["aircraft_kn"]
 
 
 # base at 0, sites on a line at 1, 2 and 3 hours out
@@ -226,6 +243,27 @@ def test_simulator_ship_stops_are_reachable_by_sea(world):
     nodes = [{"x_m": s["x_m"], "y_m": s["y_m"]} for s in plan["ship"]]
     h = sea_hours(nodes, _sea_from_cells(io.read_stage("reference/cells")))
     assert np.isfinite(h).all()
+
+
+def test_simulator_planner_hours_cover_the_shortlist_and_recover_the_plans_legs(world):
+    _, plan = world
+    m = planner_matrix()
+    keys, ship = m["keys"], m["hours"]["ship"]
+    top = set(_greedy_inputs(io.read_stage("fuse/sites"))["site_id"])
+    assert (
+        keys[0] == "base" and {k.split(":", 1)[1] for k in keys if k.startswith("dropoff:")} == top
+    )
+    assert all(len(row) == len(keys) for row in ship) and all(
+        ship[i][i] == 0 for i in range(len(keys))
+    )
+    stops = plan["ship"]
+    i = [keys.index("base" if s["id"] == "base" else f"dropoff:{s['id']}") for s in stops]
+    t = pd.to_datetime([s["arrival_utc"] for s in stops])
+    for k in range(1, len(stops)):  # every leg of the plan takes the hours the matrix gives
+        dwell = stops[k - 1]["dwell_h"]
+        assert (t[k] - t[k - 1]).total_seconds() / 3600 == pytest.approx(
+            ship[i[k - 1]][i[k]] + dwell, abs=1e-3
+        )
 
 
 def test_patrol_plan_feeds_the_export(world):
