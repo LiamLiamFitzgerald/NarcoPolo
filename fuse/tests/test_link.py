@@ -201,4 +201,58 @@ def test_link_rows_carry_no_ship_identity(sim):
         sim["fuse/cells"], sim["aggregate/observed"], sim["match/events"], sim["T"]
     )
     assert "ship_key" not in links.columns
-    assert list(links.columns) == ["event_id", "cell_id", "date", "U", "X", "L", "age_days"]
+    assert list(links.columns) == [
+        "event_id",
+        "cell_id",
+        "date",
+        "U",
+        "X",
+        "L",
+        "age_days",
+        "pending",
+    ]
+
+
+def test_slowdown_inside_its_followup_window_is_pending_not_linked_not_unobserved(grid):
+    """#439: 2 days before T the 7-day window is open: followup_pending, no L (never a zero-filled score), out of S."""
+    _, _, c, near, _ = grid
+    obs, cells = _frames(
+        [(near, 1, 1.0, 1.0, 0.9)]
+    )  # partly observed follow-up: X > 0, a real pick-up
+    links = _link_slowdowns(
+        pd.concat([cells, _slow_cells([c])]), obs, _events([c]), D0 + timedelta(days=2)
+    )
+    assert links["pending"].iloc[0] and links["X"].iloc[0] > 0 and np.isnan(links["L"].iloc[0])
+    site = sites(links).iloc[0]
+    assert site["n_slowdowns"] == 1 and site["followup_pending"] == 1
+    assert site["followup_unobserved"] == 0 and site["S"] == 0.0 and site["recurrence"] == 0
+    # exactly link_days before T the window has just closed
+    closed = _link_slowdowns(
+        pd.concat([cells, _slow_cells([c])]), obs, _events([c]), D0 + timedelta(days=7)
+    )
+    assert not closed["pending"].iloc[0] and closed["L"].iloc[0] > 0
+
+
+def test_slowdown_ten_days_before_T_is_evaluated_normally(grid):
+    _, _, c, near, _ = grid
+    obs, cells = _frames([(near, 1, 1.0, 1.0, 0.9)])
+    links = _link_slowdowns(
+        pd.concat([cells, _slow_cells([c])]), obs, _events([c]), D0 + timedelta(days=10)
+    )
+    assert not links["pending"].iloc[0]
+    assert links["L"].iloc[0] == pytest.approx(0.8 * 0.9 * math.exp(-1 / 3))
+    site = sites(links).iloc[0]
+    assert site["followup_pending"] == 0 and site["followup_unobserved"] == 0 and site["S"] > 0
+
+
+def test_pending_slowdowns_are_left_out_of_the_permutation(grid):
+    from fuse.link import permutation
+
+    _, nbrs, c, near, _ = grid
+    obs, cells = _frames([(near, 1, 1.0, 1.0, 0.9)])
+    cells = pd.concat([cells, _slow_cells([c])])
+    table = link_table(_u_small(cells, obs), _exposure(obs), nbrs)
+    slow = _link_slowdowns(cells, obs, _events([c]), D0 + timedelta(days=10))
+    assert permutation(slow, table, n=20, shift_days=3, seed=1)[c] < 1.0  # tested
+    slow["pending"] = True
+    assert permutation(slow, table, n=20, shift_days=3, seed=1)[c] == 1.0  # not tested

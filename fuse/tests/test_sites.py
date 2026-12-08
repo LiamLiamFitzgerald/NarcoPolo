@@ -46,6 +46,7 @@ def test_sites_one_row_per_cell_with_unobserved_counted():
             "X": [1.0, 0.0, np.nan],
             "L": [0.6, np.nan, np.nan],
             "age_days": [0.0, 1.0, 5.0],
+            "pending": False,
         }
     )
     from fuse import link
@@ -237,6 +238,7 @@ def test_site_flags_off_gives_no_flags_and_says_why(monkeypatch):
             "n_slowdowns": 3,
             "recurrence": 1,
             "followup_unobserved": 0,
+            "followup_pending": 0,
         }
     )
     text = " ".join(link.reasons(site, {"flags_off": True, "n_tested": 15, "significant": False}))

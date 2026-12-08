@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from core import io
-from core.config import load
+from core.config import load, section
 from sim.simulate import simulate
 from validate.null import _NAMES, _shift, null_test
 
@@ -43,11 +43,9 @@ def test_shift_rotates_each_series_inside_the_date_range(frames):
 @pytest.mark.slow
 def test_null_share_near_or_below_q(frames):
     first = null_test(runs=5, seed=0)
-    if first["runs"] == 0:
-        pytest.skip("fuse.run missing or still a stub (no cells)")
-    # TODO(P1): fdr_q is not in config.yaml yet; 0.1 is the spec's q
-    q = load(io.CONFIG_PATH)[0].get("p6", {}).get("fdr_q", 0.1)
-    assert first["lo"] <= q  # shifting breaks the planted site
+    q = section(load(io.CONFIG_PATH)[0], "p6")["fdr_q"]
+    assert first["runs"] == 5
+    assert first["lo"] <= q  # shifting breaks the planted site: the null share is not above q
     assert null_test(runs=5, seed=0) == first
 
 
