@@ -284,9 +284,8 @@ def run(quick: bool = False) -> Path:
     from scripts.run_all import main as run_all
 
     q = load(io.CONFIG_PATH)[0]["validate"]["quick"] if quick else None
-    run_all(
-        ["detectors", "fuse"]
-    )  # #428: recovery ranks the real fuse/sites, never a simulator stand-in
+    # #428: recovery ranks the real fuse/sites, never a simulator stand-in
+    run_all(["detectors", "fuse"])
     det = io.read_stage("detect/detections")
     truth = pd.read_parquet(io.truth_path())
     exposure = io.read_stage("coverage/exposure")
