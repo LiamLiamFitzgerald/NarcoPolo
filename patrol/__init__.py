@@ -524,7 +524,7 @@ def planner_hours(nodes: list[dict], sea: _Sea) -> dict:
 
 def _matrix_path() -> Path:
     """P7-only plain JSON (not a stage file), like plan_mixes.json: export copies it into meta.planner."""
-    return _data_root() / "patrol" / "plan_hours.json"
+    return io.data_root() / "patrol" / "plan_hours.json"
 
 
 def planner_matrix() -> dict:

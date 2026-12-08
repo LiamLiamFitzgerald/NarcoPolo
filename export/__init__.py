@@ -600,7 +600,7 @@ def _mission_mix(cfg: Any, mixes: dict | None, t: date, lens: dict[str, str]) ->
 def _read_planner(t: date) -> dict | None:
     """patrol's plan_hours.json (#441), the travel hours the dashboard's planner adds up, when it was made
     for this T; None otherwise, and the dashboard then says the route cannot be changed."""
-    path = _data_root() / "patrol" / "plan_hours.json"
+    path = io.data_root() / "patrol" / "plan_hours.json"
     hours = json.loads(path.read_text()) if path.exists() else None
     if hours is None or hours.get("T") != t.isoformat():
         return None
