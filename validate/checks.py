@@ -13,6 +13,7 @@ import pandas as pd
 from core import io
 from core.config import load, section
 from core.grid import any_within
+from core.stats import nb_sf
 from validate.backtest import backtest
 from validate.fixed_targets import block as fixed_targets_block
 from validate.injection import from_config as injection_from_config
@@ -140,14 +141,9 @@ def calibration(
 
 
 def _cdf(c: np.ndarray, mu: np.ndarray, phi: np.ndarray) -> np.ndarray:
-    """P(X <= c), X negative binomial with mean mu and variance phi * mu (n = mu / (phi - 1), p = 1 / phi) when
-    phi > 1, else Poisson(mu), the same choice as forecast's intervals. scipy floors a soft count (accepted, #226)."""
-    from scipy import stats
-
-    nb = phi > 1
-    out = stats.poisson.cdf(c, mu)
-    out[nb] = stats.nbinom.cdf(c[nb], mu[nb] / (phi[nb] - 1), 1 / phi[nb])
-    return out
+    """P(X <= c) = 1 - core.stats.nb_sf: X negative binomial with mean mu and variance phi * mu when phi > 1,
+    else Poisson(mu), the same choice as forecast's intervals. scipy floors a soft count (accepted, #226)."""
+    return 1 - nb_sf(c, mu, phi)
 
 
 def interval_coverage(

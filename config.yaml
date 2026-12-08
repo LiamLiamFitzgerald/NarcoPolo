@@ -230,6 +230,7 @@ p6:
   cusum_rho: 2               # A1
   cusum_h: 0.5               # TODO(P6): not in the spec (#124); D2 calibrates it on null-regime runs
   cusum_alarms_per_quarter: 1.0  # TODO(P6): D2 target false-alarm rate per cell on null runs (#124)
+  cusum_h_week: .inf         # TODO(P6): the trainer's weekly CUSUM (fuse.features) never resets (#438). cusum_h is per day; D2's target on weekly sums of null runs gives h = 0, which keeps no build-up and loses the planted site (validate/tests/test_train.py top-k)
   top_frac: 0.1
   inshore_max: 0.1           # context facts, docs/specs/P6.md step 4
   coast_min_m: 2000
