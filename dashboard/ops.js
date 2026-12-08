@@ -3,15 +3,11 @@
 // and a detail drawer on the right. Draws only what the snapshot holds; nothing leaves the browser.
 (() => {
 "use strict";
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const { esc, pad, place } = window.NPU;
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const R = Math.PI / 180;
-const km = (a, b) => { const q = Math.sin((b.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lon - a.lon) * R / 2) ** 2; return 12742 * Math.asin(Math.sqrt(q)); };
-const bearing = (a, b) => { const y = Math.sin((b.lon - a.lon) * R) * Math.cos(b.lat * R), x = Math.cos(a.lat * R) * Math.sin(b.lat * R) - Math.sin(a.lat * R) * Math.cos(b.lat * R) * Math.cos((b.lon - a.lon) * R); return (Math.atan2(y, x) / R + 360) % 360; };
-const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-const pad = n => String(n).padStart(2, "0");
 const HEAT = {
-  unusual: { label: "Unusual score (only cells above 0.6)", key: "unusual", min: 0.6, ramp: [null, null, null, "#ffc078", "#fd7e14", "#d9480f"] },
+  unusual: { label: "Unusual score", key: "unusual", ramp: [null, null, null, "#ffc078", "#fd7e14", "#d9480f"] },
   normal: { label: "Normal ship activity", key: "normal", ramp: ["#eef3fd", "#d0ddfa", "#a9c0f3", "#7d9ee8", "#4f7fe0", "#2f5fc4"] },
   none: { label: "No shading" },
 };
@@ -20,37 +16,22 @@ function start(host, snap, api, cfg = {}) {
   const product = cfg.product ?? "sec", LENS = product === "fish" ? "fisheries" : "dropoff", FISH = product === "fish";
   const sites = snap.sites.filter(s => s.lon != null && (s.lens ?? "dropoff") === LENS);
   const piers = (snap.piers ?? []).filter(p => p.lon != null);
-  // a readable place name for every site: "12 km E of Drogheda"
-  for (const s of sites) {
-    const p = piers.map(p => [km(s, p), p]).sort((a, b) => a[0] - b[0])[0];
-    s._area = p ? p[1].name : "Open sea";
-    s._name = window.NPNAME ? window.NPNAME(snap, s) : (p ? `${Math.round(p[0])} km ${COMPASS[Math.round(bearing(p[1], s) / 45) % 8]} of ${p[1].name}` : `${s.lat.toFixed(2)}° N ${Math.abs(s.lon).toFixed(2)}° W`);
-  }
-  // What each place could be (Coastal Security): a rough guess from where it is and the small craft around it.
-  // shortcut: hand-set distances and ratios; tune them once crews report back.
+  // export's readable place name ("12 km E of Drogheda"), its nearest harbour, and for drop-off places export's
+  // rough guess of what the place could be (#441: worked out in export, thresholds in config.yaml)
+  for (const s of sites) { s._name = place(s); s._area = s.area ?? "No harbour listed"; s._kind = FISH ? undefined : s.kind; s._coast = s.coast_km; }
   const KINDS = {
     dropoff: { sym: "◆", label: "Possible drop-off at sea", why: "a ship slowed offshore, then small craft with no AIS appeared nearby" },
     inshore: { sym: "▲", label: "Possible inshore landing", why: "the same pattern close to the shore or a harbour, where a landing could follow" },
     meeting: { sym: "■", label: "Possible ship-to-ship meeting", why: "ships slow here, with fewer small craft than a drop-off would bring" },
     routine: { sym: "○", label: "Likely routine traffic", why: "inside a harbour or anchorage area: routine traffic comes first" },
   };
-  const GUESS = { coast_km: 3, harbour_km: 5, near_km: 6, dropoff_ratio: 3 };
-  const coastPts = []; // every third coastline point is plenty for "how far from the coast"
-  for (const f of (snap.basemap?.features ?? []).filter(f => f.properties?.kind === "land"))
-    for (const p of (f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates])) for (let i = 0; i < p[0].length; i += 3) coastPts.push({ lon: p[0][i][0], lat: p[0][i][1] });
-  if (!FISH) for (const s of sites) {
-    const coast = Math.min(Infinity, ...coastPts.map(p => km(s, p))), harb = Math.min(Infinity, ...piers.map(p => km(s, p)));
-    const obs = +((s.reasons?.[0] ?? "").match(/^(\d+)/)?.[1] ?? 0), exp = +((s.reasons?.[0] ?? "").match(/against ([\d.]+)/)?.[1] ?? 0);
-    s._coast = coast;
-    s._kind = /Inside the known/.test(s.reasons?.[2] ?? "") ? "routine"
-      : coast < GUESS.coast_km || harb < GUESS.harbour_km ? "inshore"
-      : exp > 0 && obs / exp >= GUESS.dropoff_ratio ? "dropoff" : "meeting";
-  }
   let kindOn = new Set(Object.keys(KINDS));
   const ranked = [...sites].sort((a, b) => (b.S ?? 0) - (a.S ?? 0));
   ranked.forEach((s, i) => { s._rank = i + 1; });
   const week = snap.meta.week, cellsWk = (snap.cells.weeks?.[week] ?? []);
   const geom = snap.cells.geometry, legends = snap.cells.legends ?? {};
+  const umin = legends.unusual?.min; // export's unusual threshold; without it the unusual shading is off
+  HEAT.unusual.label = umin != null ? `Unusual score (only cells at ${umin} or above)` : "Unusual score (not in this snapshot)";
   const land = (snap.basemap?.features ?? []).filter(f => f.properties?.kind === "land").flatMap(f => (f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates]).map(p => p[0]));
   const passes = snap.cells?.scene3d?.passes ?? [];
   const TL = snap.cells?.timeline ?? null; let tSel = -1, tPlay = null; // -1: now (no week selected)
@@ -72,8 +53,8 @@ function start(host, snap, api, cfg = {}) {
   <div class="ops-kpis">
     ${FISH ? `<button class="kpi" data-go="fisheries"><span>Areas above normal</span><b>${nFish}</b>${fishBars}<em>dark fishing activity against normal</em></button>`
       : `<button class="kpi" data-go="dropoff"><span>Places worth checking</span><b>${nDrop}</b>${areaBars}</button>`}
-    ${FISH ? `<button class="kpi" data-go="freports"><span>Your reports</span><b>${reps.length}</b><em>${repWeek} this week · shared with Coastal Security</em></button>`
-      : `<div class="kpi"><span>Reports from Fisheries</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>`}
+    ${FISH ? `<button class="kpi" data-go="freports"><span>Your reports</span><b>${reps.length}</b><em>${repWeek} this week · saved on this device</em></button>`
+      : `<div class="kpi"><span>Fisheries reports on this device</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>`}
     <div class="kpi"><span>Next radar pass</span><b>${nextPass ? `${esc(nextPass.dow)} ${pad(nextPass.hours[0])}:00` : "–"}</b>${passStrip}</div>
     <button class="kpi" data-go="${FISH ? "fplan" : "plan"}"><span>Patrol plan · ship</span><b class="kpi-plan">–</b><div class="kpi-budget"><i></i></div><em class="kpi-plan-sub">open the planner</em></button>
   </div>
@@ -131,7 +112,8 @@ function start(host, snap, api, cfg = {}) {
   const cellsById = new Map(cellsWk.map(c => [c.cell_id, c]));
   function heatColor(c) {
     const H0 = HEAT[heat]; if (!H0.key || !c || c.observed === false) return null;
-    const v = c[H0.key], br = legends[H0.key]?.breaks; if (v == null || !br || (H0.min != null && v < H0.min)) return null;
+    const min = H0.key === "unusual" ? umin : null; if (H0.key === "unusual" && min == null) return null;
+    const v = c[H0.key], br = legends[H0.key]?.breaks; if (v == null || !br || (min != null && v < min)) return null;
     let i = 0; while (i < br.length - 1 && v > br[i]) i++;
     return H0.ramp[Math.min(H0.ramp.length - 1, i)];
   }
@@ -227,9 +209,8 @@ function start(host, snap, api, cfg = {}) {
     else if (kind === "meeting") { const q = r * 0.95; g.rect(x - q, y - q, 2 * q, 2 * q); }
     else g.arc(x, y, r, 0, 7);
   }
-  function scale() { // a round distance near 110 px
-    const [a, b] = [fromS(W / 2, H / 2), fromS(W / 2 + 110, H / 2)], d = km({ lon: a[0], lat: a[1] }, { lon: b[0], lat: b[1] });
-    const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].reduce((p, c) => (c <= d ? c : p), 1);
+  function scale() { // a round distance near 110 px: one projected unit is one degree of latitude, 111.32 km
+    const d = 110 / view.s * 111.32, nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].filter(c => c <= d).pop() ?? 1;
     $(".ops-scale i").style.width = `${110 * nice / d}px`; $(".ops-scale span").textContent = `${nice} km`;
   }
   function legend() {
@@ -245,7 +226,7 @@ function start(host, snap, api, cfg = {}) {
   }
 
   // ---------- watchlist ----------
-  function visibleSites() { return ranked.filter(s => FISH || kindOn.has(s._kind)).filter(s => lens === "all" || (s.lens ?? "dropoff") === lens).filter(s => !query || `${s._name} ${s._area} ${s.id}`.toLowerCase().includes(query)); }
+  function visibleSites() { return ranked.filter(s => FISH || !s._kind || kindOn.has(s._kind)).filter(s => lens === "all" || (s.lens ?? "dropoff") === lens).filter(s => !query || `${s._name} ${s._area} ${s.id}`.toLowerCase().includes(query)); }
   function list() {
     const vis = visibleSites(), groups = new Map();
     for (const s of vis) { if (!groups.has(s._area)) groups.set(s._area, []); groups.get(s._area).push(s); }
@@ -265,8 +246,8 @@ function start(host, snap, api, cfg = {}) {
   }
   // seen vs normal as two thin bars (the number the reader needs is the gap, not the digits)
   function vsBar(s) {
-    const fish = s.lens === "fisheries", obs = fish ? +s.y_fish : +((s.reasons?.[0] ?? "").match(/^(\d+)/)?.[1] ?? 0), norm = fish ? 1 : +((s.reasons?.[0] ?? "").match(/against ([\d.]+)/)?.[1] ?? 0);
-    const mx = Math.max(obs, norm, 1e-9), times = norm > 0 ? obs / norm : null;
+    const fish = s.lens === "fisheries", obs = fish ? +s.y_fish : s.seen ?? 0, norm = fish ? 1 : s.normal ?? 0;
+    const mx = Math.max(obs, norm, 1e-9), times = fish ? null : s.times_normal;
     return `<span class="vs"><i class="${fish ? "t" : "o"}" style="width:${100 * obs / mx}%"></i><i class="n" style="width:${100 * norm / mx}%"></i><small>${fish ? `${obs.toFixed(1)}× normal dark activity` : `${obs} seen vs ${norm} normal${times ? ` · ${times >= 10 ? Math.round(times) : times.toFixed(1)}×` : ""}`}</small></span>`;
   }
   const zoomToSites = ss => { const lo = ss.map(s => s.lon), la = ss.map(s => s.lat); const v = fit(Math.min(...lo) - 0.08, Math.min(...la) - 0.05, Math.max(...lo) + 0.08, Math.max(...la) + 0.05, 70); v.s = Math.min(v.s, 900); flyTo(v); };
@@ -286,10 +267,10 @@ function start(host, snap, api, cfg = {}) {
     drawer.innerHTML = `
       <div class="ops-dh"><span class="ops-rank ${fish ? "t" : "o"}">${s._rank}</span><div><div class="ops-kicker">${fish ? "Dark fishing above normal" : "Consistent with a drop-off"}</div><h3>${esc(s._name)}</h3><div class="muted">${s.lat.toFixed(3)}° N ${Math.abs(s.lon).toFixed(3)}° ${s.lon < 0 ? "W" : "E"} · ${esc(s.id)}</div></div>
         <button type="button" class="ops-x" aria-label="Close">×</button></div>
-      <div class="ops-big">${(() => { const obs = fish ? +s.y_fish : +((s.reasons?.[0] ?? "").match(/^(\d+)/)?.[1] ?? 0), norm = fish ? 1 : +((s.reasons?.[0] ?? "").match(/against ([\d.]+)/)?.[1] ?? 0), mx = Math.max(obs, norm, fish ? +s.y_fish_hi : 0, 1e-9);
+      <div class="ops-big">${(() => { const obs = fish ? +s.y_fish : s.seen ?? 0, norm = fish ? 1 : s.normal ?? 0, mx = Math.max(obs, norm, fish ? +s.y_fish_hi : 0, 1e-9);
         return `<div class="bars"><div><span>${fish ? "This week" : "Seen"}</span><i class="${fish ? "t" : "o"}" style="width:${100 * obs / mx}%"></i><b>${fish ? obs.toFixed(1) + "×" : obs}</b></div><div><span>Normal</span><i class="n" style="width:${100 * norm / mx}%"></i><b>${fish ? "1×" : norm}</b></div></div><div class="ops-big-l">${fish ? `Dark fishing boats against normal · likely range ${Number(s.y_fish_lo).toFixed(1)}–${Number(s.y_fish_hi).toFixed(1)}×` : "Boats with no AIS after ship slowdowns, against the normal number"}</div>`; })()}</div>
       ${s._kind ? `<div class="ops-type"><span class="k-sym k-${s._kind}">${KINDS[s._kind].sym}</span><div><b>${KINDS[s._kind].label}</b><small>${KINDS[s._kind].why}. A rough guess from position and timing, worth checking.</small></div></div>
-      <div class="muted" style="font-size:11.5px">${s._coast < 1 ? "At the coast" : `${s._coast.toFixed(0)} km from the coast`}.</div>` : ""}
+      <div class="muted" style="font-size:11.5px">${s._coast == null ? "" : s._coast < 1 ? "At the coast." : `${s._coast.toFixed(0)} km from the coast.`}</div>` : ""}
       <p class="ops-why">${esc(s.reasons?.[0] ?? "")}</p>
       ${checks ? `<h4>Evidence</h4><ul class="ops-checks">${checks}</ul>` : ""}
       ${spark ? `<h4>When the pattern happened</h4>${spark}` : ""}
@@ -307,7 +288,7 @@ function start(host, snap, api, cfg = {}) {
     drawer.querySelector(".ops-zoomhere").onclick = () => { const v = fit(s.lon - 0.05, s.lat - 0.03, s.lon + 0.05, s.lat + 0.03, 60); v.s = Math.min(v.s, 2500); flyTo(v); };
     drawer.querySelector(".ops-open").onclick = () => {
       const slot = drawer.querySelector(".ops-report");
-      if (FISH && window.NPREP) { slot.replaceChildren(window.NPREP.form(s, "fish", () => { slot.innerHTML = '<p class="rep-ok">Saved. Shared with Coastal Security.</p>'; list(); ask(); })); slot.scrollIntoView({ block: "nearest" }); }
+      if (FISH && window.NPREP) { slot.replaceChildren(window.NPREP.form(s, "fish", () => { slot.innerHTML = '<p class="rep-ok">Saved on this device.</p>'; list(); ask(); })); slot.scrollIntoView({ block: "nearest" }); }
       else api.open?.(s);
     };
   }

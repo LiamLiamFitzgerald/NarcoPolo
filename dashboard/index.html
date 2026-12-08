@@ -787,8 +787,8 @@ function route() {
   if (name === "plan" && snap && window.NPPLAN) window.NPPLAN.open(document.getElementById("planner"), snap, "sec");
   nextStep(name);
 }
-// Two services in one app: Coastal Security (government) and Fisheries Watch (free for crews). Fisheries reports feed
-// Coastal Security. Each overview (ops.js) is built once per snapshot and refreshed when its plan or reports change.
+// Two services in one app: Coastal Security (government) and Fisheries Watch (free for crews). Fisheries reports show
+// on Coastal Security in the same browser only (localStorage, nothing is sent). Each overview (ops.js) is built once per snapshot and refreshed when its plan or reports change.
 const PRODUCT_OF = { ops: "sec", dropoff: "sec", plan: "sec", scene3d: "sec", "this-week": "sec", fish: "fish", fisheries: "fish", fplan: "fish", freports: "fish" };
 const opsViews = {};
 function openOps(product = "sec") {
@@ -881,7 +881,7 @@ const ICONS = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
 // Overview, planner and their styles (#415): loaded by relative path, nothing from the internet.
-const EXTRA_FILES = ["ops.css", "reports.js", "planner.js", "ops.js"];
+const EXTRA_FILES = ["ops.css", "util.js", "reports.js", "planner.js", "ops.js"]; // util.js first: the others use it
 async function loadExtras() {
   for (const f of EXTRA_FILES) {
     await new Promise(ok => {
@@ -1253,7 +1253,7 @@ function selectSite(id, { fromMap = false } = {}) {
   if (!fromMap) { const prod = s.lens === "fisheries" ? "fish" : "sec"; go(prod === "fish" ? "fish" : "ops"); setTimeout(() => opsViews[prod]?.view.focus?.(s.id), 60); }
 }
 
-const nameOf = s => (window.NPNAME ? window.NPNAME(snap, s) : s.id); // "32 km NE of Drogheda"
+const nameOf = s => (window.NPU ? window.NPU.place(s) : s.id); // export's "32 km NE of Drogheda"
 // A site card for This week and Fisheries watch (#313): plain reason first, numbers behind "Why, in detail".
 function siteCard(s, i) {
   if (s.lens === "fisheries") return fisheriesCard(s, i);

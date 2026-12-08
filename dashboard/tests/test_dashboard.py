@@ -25,13 +25,53 @@ def test_every_spec_function_is_defined():
         assert re.search(rf"(async )?function {name}\(", HTML), name
 
 
+# The page and every script it loads (#441), but not the vendored three.js.
+PAGE = {"index.html": HTML} | {
+    p.name: p.read_text() for p in sorted((Path(__file__).parents[1]).glob("*.js"))
+}
+# statistics, distances and bearings (log10 too); the browser only sorts, adds up export's hours and formats
+COMPUTE = re.compile(r"Math\.(log\w*|exp\w*|sqrt|cbrt|pow|asin|acos|atan2?)\b|\.reduce\(")
+# map zoom only (wheel steps and the fly-to easing), not a statistic
+ALLOWED = {("ops.js", "Math.pow")}
+
+
 def test_page_loads_nothing_from_the_internet():
-    assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", HTML)
+    for name, src in PAGE.items():
+        assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", src), name
+        assert name == "index.html" or not re.search(r"fetch\(|XMLHttpRequest", src), name
 
 
 def test_page_computes_no_scores():
-    # the browser may sort and format; it must not derive any statistic (docs/specs/P7.md)
-    assert not re.search(r"Math\.(log|exp|sqrt|pow)\b|\.reduce\(", HTML)
+    # the browser may sort and format; it must not derive any statistic (docs/specs/P7.md, #441)
+    assert {"index.html", "ops.js", "planner.js", "reports.js", "map3d.js", "util.js"} <= set(PAGE)
+    found = {(n, m.group(0).rstrip("(")) for n, src in PAGE.items() for m in COMPUTE.finditer(src)}
+    assert found <= ALLOWED, found - ALLOWED
+    assert COMPUTE.search("Math.log10(x)") and COMPUTE.search(
+        "Math.atan2(y, x)"
+    )  # the regex catches them
+
+
+def test_planner_uses_patrols_hours_not_its_own_distances():
+    # #441: no straight-line ship legs or hard-coded speeds; the legs are meta.planner's hours
+    src = PAGE["planner.js"]
+    assert "meta.planner" in src and "S.P.hours[S.asset]" in src
+    assert not re.search(r"km/h|\b250\b|speed:", src)
+
+
+def test_reports_say_where_they_are_kept_and_claim_no_sharing():
+    for name, src in PAGE.items():
+        assert not re.search(r"shared with coastal security", src, re.IGNORECASE), name
+    assert "Saved on this device" in PAGE["reports.js"]
+
+
+def test_shared_helpers_load_before_the_scripts_that_use_them():
+    files = re.search(r"const EXTRA_FILES = \[(.*?)\];", HTML).group(1)  # pyright: ignore[reportOptionalMemberAccess]
+    names = re.findall(r'"([^"]+)"', files)
+    assert names.index("util.js") < min(
+        names.index(f) for f in ("reports.js", "planner.js", "ops.js")
+    )
+    for f in ("ops.js", "planner.js", "reports.js", "map3d.js"):
+        assert "window.NPU" in PAGE[f] and "const esc = " not in PAGE[f], f
 
 
 def test_site_list_ranks_by_p_site_then_s():
@@ -304,8 +344,12 @@ def test_fallback_server_records_an_outcome_in_the_stage_file(tmp_path, monkeypa
 # keeps the page's rules: colours from tokens, no statistics, no requests of its own, the fixed vocabulary.
 DASH = Path(__file__).parents[1]
 SCENE = (DASH / "map3d.js").read_text()
-VENDOR = ["three.min.js", "OrbitControls.js", "CopyShader.js", "LuminosityHighPassShader.js",
-          "EffectComposer.js", "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js"]  # fmt: skip
+VENDOR = ["three.min.js", "OrbitControls.js", "LICENSE-three.txt"]
+
+
+def test_only_the_vendored_files_the_page_loads_are_kept():
+    # #441: the bloom passes were never loaded
+    assert sorted(p.name for p in (DASH / "vendor").iterdir()) == sorted(VENDOR)
 
 
 def test_scene_files_are_vendored_and_loaded_by_relative_path():
@@ -326,7 +370,7 @@ def test_scene_files_are_vendored_and_loaded_by_relative_path():
 
 def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
     assert not HEX.findall(SCENE) and not re.search(r"\brgba?\(|\bhsla?\(", SCENE)
-    assert not re.search(r"Math\.(log|exp|sqrt|pow)\b|\.reduce\(", SCENE)
+    assert not COMPUTE.search(SCENE)
     assert not re.search(r"https?://|fetch\(|XMLHttpRequest", SCENE)
     assert not BANNED.search(SCENE)
     tokens, _ = _token_block()

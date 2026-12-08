@@ -51,6 +51,14 @@ patrol:
   # base_port: {lon: -8.32, lat: 51.84}  # TODO(P7) #103: approximate (from memory), Haulbowline, Cork Harbour
   # start_hour_utc: 0                    # TODO(P7) #103: plans start this many hours into the day after T
 
+# #441: the overview's rough guess of what each drop-off place could be, moved from dashboard/ops.js into export
+export:
+  site_kind:
+    at_km: 2            # TODO(P7): a place this close to a harbour is named "At <harbour>" (was hand-set in the dashboard)
+    coast_km: 3         # TODO(P7): inshore if closer to the coast than this (hand-set; tune once crews report back)
+    harbour_km: 5       # TODO(P7): ... or closer to a road-access harbour than this (hand-set)
+    dropoff_ratio: 3    # TODO(P7): drop-off if seen / normal is at least this, else ship-to-ship meeting (hand-set)
+
 # #272 (Liam, 28 Nov): baseline per event type (D8)
 forecast:
   model_by_type: auto        # choose GLM or EWMA per type on backtest folds before the evaluation window
@@ -258,7 +266,7 @@ reads:
   fuse/fisheries: [x0, y0, region_bbox, seed, radar_history_days, p6, learn]   # #346: the same keys as fuse/sites
   patrol/plan: [x0, y0, region_bbox, seed, patrol, learn]
   patrol/bandit_state: [x0, y0, region_bbox, seed, patrol, learn]
-  export/snapshot: [x0, y0, region_bbox, patrol, p6]
+  export/snapshot: [x0, y0, region_bbox, patrol, p6, export]
 
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:
