@@ -25,7 +25,7 @@ def _snap():
     return {
         "meta": {"region": region},
         "basemap": {"features": [{"properties": {"kind": "land"}, "geometry": mapping(land)}]},
-        "cells": {"legends": {"unusual": {"breaks": [0.0, 1.0]}}},
+        "legends": {"unusual": {"breaks": [0.0, 1.0]}},
         "piers": [{"id": "p", "name": "Harbour", **_ll(500_000, 5_700_000)}],
         "sites": [{"id": "s", "lens": "dropoff", "reasons": [drop], **_ll(509_000, 5_700_000)}],
         "plan": {"ship": [{"id": "base", **_ll(500_000, 5_700_000)}], "aircraft": []},

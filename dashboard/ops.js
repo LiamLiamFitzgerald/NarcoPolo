@@ -29,12 +29,12 @@ function start(host, snap, api, cfg = {}) {
   const ranked = [...sites].sort((a, b) => (b.S ?? 0) - (a.S ?? 0));
   ranked.forEach((s, i) => { s._rank = i + 1; });
   const week = snap.meta.week, cellsWk = (snap.cells.weeks?.[week] ?? []);
-  const geom = snap.cells.geometry, legends = snap.cells.legends ?? {};
+  const geom = snap.cells.geometry, legends = snap.legends ?? {};
   const umin = legends.unusual?.min; // export's unusual threshold; without it the unusual shading is off
   HEAT.unusual.label = umin != null ? `Unusual score (only cells at ${umin} or above)` : "Unusual score (not in this snapshot)";
   const land = (snap.basemap?.features ?? []).filter(f => f.properties?.kind === "land").flatMap(f => (f.geometry.type === "MultiPolygon" ? f.geometry.coordinates : [f.geometry.coordinates]).map(p => p[0]));
-  const passes = snap.cells?.scene3d?.passes ?? [];
-  const TL = snap.cells?.timeline ?? null; let tSel = -1, tPlay = null; // -1: now (no week selected)
+  const passes = snap.scene3d?.passes ?? [];
+  const TL = snap.timeline ?? null; let tSel = -1, tPlay = null; // -1: now (no week selected)
   let lens = "all", heat = "normal", show = { sites: true, route: true, harbours: true, reports: true }, selected = null, hoverKey = null, query = "";
 
   // ---------- layout ----------

@@ -277,7 +277,7 @@ def dashboard_extras(snap: dict, land: BaseGeometry | None, cfg: Any) -> None:
                 _num(s["seen"] / s["normal"]) if s["seen"] is not None and s["normal"] else None
             )
             s["kind"] = _site_kind(s, s["coast_km"], harbour_km, k)
-    snap["cells"]["legends"]["unusual"]["min"] = _UNUSUAL_U
+    snap["legends"]["unusual"]["min"] = _UNUSUAL_U
 
 
 def _read_mixes() -> dict | None:

@@ -15,6 +15,8 @@ SNAP = {
     "piers": [],
     "plan": PLAN,
     "validation": {},
+    "legends": {},
+    "scene3d": {},
 }
 
 
@@ -50,6 +52,17 @@ def test_plan_and_snapshot_checks():
         check_json("export/snapshot", {**SNAP, "meta": {"data_label": "fake"}})
     with pytest.raises(ValueError, match="keys"):
         check_json("export/snapshot", {k: v for k, v in SNAP.items() if k != "plan"})
+
+
+def test_snapshot_keys_legends_scene3d_required_timeline_optional():
+    """#446: legends, scene3d and timeline are top-level keys, no longer hidden inside cells. timeline is
+    written by export.timeline after the snapshot, so it may be missing; any other key is refused."""
+    check_json("export/snapshot", {**SNAP, "timeline": {"weeks": []}})
+    for missing in ("legends", "scene3d"):
+        with pytest.raises(ValueError, match="keys"):
+            check_json("export/snapshot", {k: v for k, v in SNAP.items() if k != missing})
+    with pytest.raises(ValueError, match="keys"):
+        check_json("export/snapshot", {**SNAP, "radar": {}})
 
 
 def test_json_stage_round_trip_and_staleness(tmp_path, monkeypatch):

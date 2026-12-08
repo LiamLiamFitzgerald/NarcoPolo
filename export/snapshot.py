@@ -300,7 +300,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
         },
         "basemap": {
             **_basemap(unary_union(list(fine.geometry)), land, areas),
-            # a GeoJSON foreign member, so the snapshot keeps exactly its seven top-level keys
+            # a GeoJSON foreign member: the backdrop is drawn under the basemap
             **({"backdrop": bd} if (bd := _read_backdrop(t)) else {}),
         },
         "cells": {
@@ -312,8 +312,6 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
                 "lane": list(fine.loc[fine["lane"], "cell_id"]),
                 "exclusion": list(fine.loc[fine["exclusion"], "cell_id"]),
             },
-            # Not a top-level key: core.schemas.check_json requires exactly the seven spec keys.
-            "legends": _legends(cell_weeks),
             # per day from the first shown Monday to T, for the trend and coverage charts
             "daily": _daily(
                 f["fuse/cells"],
@@ -321,13 +319,14 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
                 list(fine["cell_id"]),
                 [first + timedelta(days=k) for k in range((t - first).days + 1)],
             ),
-            # #409: the 3D view; inside `cells` because check_json allows exactly the seven spec keys
-            "scene3d": _scene3d(f, events, fish, raw_plan, land, t, cfg),
         },
         "sites": sites,
         "piers": _piers(f["reference/piers"], f["fuse/piers"]),
         "plan": plan,
         "validation": json.loads(vpath.read_text()) if vpath.exists() else None,  # not run yet
+        # colour-scale breaks for the heat maps, and the 3D view (#409); top-level since #446
+        "legends": _legends(cell_weeks),
+        "scene3d": _scene3d(f, events, fish, raw_plan, land, t, cfg),
     }
     dashboard_extras(snap, land, cfg)
     _scan(snap)

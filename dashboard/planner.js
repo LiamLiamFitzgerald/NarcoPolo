@@ -30,7 +30,7 @@ function init(snap, product = "sec") {
     assets[a] = Object.assign({ base: { key: "base", lon: base.lon, lat: base.lat, name: base.stand_in ? "Base (stand-in)" : "Base" }, depart: base.arrival_utc?.slice(0, 16),
       kn: cfg.kn ?? null, budget: cfg.budget_h ?? snap.meta.figures?.[`${a}_budget_h`] ?? null, dwell: cfg.dwell_h ?? st[1]?.dwell_h ?? null, stops: suggested, suggested, plan: st }, saved ?? {});
   }
-  S = { snap, sites, byKey, at, P, asset: "ship", assets, product, passes: snap.cells?.scene3d?.passes ?? null };
+  S = { snap, sites, byKey, at, P, asset: "ship", assets, product, passes: snap.scene3d?.passes ?? null };
   if (P && product === "fish") for (const a of Object.keys(ASSET)) { // fisheries: from the quickest harbour, every area, in a short order
     const A = assets[a];
     if (!A.stops.length || A.stops.some(k => !byKey.has(k))) {

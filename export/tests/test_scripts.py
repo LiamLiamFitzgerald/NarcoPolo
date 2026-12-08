@@ -44,7 +44,7 @@ def test_timeline_main_flags_the_planted_week_and_keeps_the_rest_of_the_snapshot
     timeline.main([str(raw), str(src), str(dst)])
     snap = json.loads(dst.read_text())
     assert snap["meta"] == {"T": "x"}
-    weeks = snap["cells"]["timeline"]["weeks"]
+    weeks = snap["timeline"]["weeks"]
     past = [w for w in weeks if w["kind"] == "past"]
     assert (
         len(past) == timeline.PAST

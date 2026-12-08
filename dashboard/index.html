@@ -1090,7 +1090,7 @@ function hatchUnobserved() {
 
 // A value's colour token: one of 5 sequential steps by the snapshot's breaks, or one of 9 diverging steps.
 function colour(name, v) {
-  const lg = snap.cells.legends[name];
+  const lg = snap.legends[name];
   if (MAPS[name].div) {
     const k = Math.round(Math.max(-1, Math.min(1, v / lg.clip)) * 4);
     return k === 0 ? "var(--div-0)" : `var(--div-${k < 0 ? "n" : "p"}${Math.abs(k)})`;
@@ -1101,10 +1101,10 @@ function colour(name, v) {
   return `var(--seq-${n > 1 ? Math.round((i * 4) / (n - 1)) : 4})`;
 }
 
-const hatchedValue = (name, c) => c[name] === null || (name === "exposure" && !c.observed) || !snap.cells.legends[name].breaks.length;
+const hatchedValue = (name, c) => c[name] === null || (name === "exposure" && !c.observed) || !snap.legends[name].breaks.length;
 
 function drawLegend(name, week) {
-  const lg = snap.cells.legends[name], box = document.getElementById("legend");
+  const lg = snap.legends[name], box = document.getElementById("legend");
   const head = h("div", { className: "title" }, `${MAPS[name].long}, week ${week}`);
   const unit = h("div", {}, MAPS[name].unit);
   if (!lg.breaks.length) {

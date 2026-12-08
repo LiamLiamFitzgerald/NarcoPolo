@@ -434,13 +434,18 @@ def _plan(obj: Mapping[str, Any]) -> None:
                 raise ValueError(f"plan: {asset} stop {i} day must be 0-6")
 
 
-_SNAPSHOT_KEYS = {"meta", "basemap", "cells", "sites", "piers", "plan", "validation"}
+# legends, scene3d (export) and timeline (export.timeline, run after it) are top-level since #446
+_SNAPSHOT_KEYS = {
+    "meta", "basemap", "cells", "sites", "piers", "plan", "validation", "legends", "scene3d",
+}  # fmt: skip
+_SNAPSHOT_OPTIONAL = {"timeline"}
 
 
 def _snapshot(obj: Mapping[str, Any]) -> None:
-    if set(obj) != _SNAPSHOT_KEYS:
+    if not _SNAPSHOT_KEYS <= set(obj) <= _SNAPSHOT_KEYS | _SNAPSHOT_OPTIONAL:
         raise ValueError(
-            f"snapshot: keys must be exactly {sorted(_SNAPSHOT_KEYS)}, got {sorted(obj)}"
+            f"snapshot: keys must be {sorted(_SNAPSHOT_KEYS)} plus optionally "
+            f"{sorted(_SNAPSHOT_OPTIONAL)}, got {sorted(obj)}"
         )
     if obj["meta"].get("data_label") not in ("simulated", "real", "mixed"):
         raise ValueError("snapshot: meta.data_label must be simulated, real or mixed")
