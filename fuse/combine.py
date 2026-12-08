@@ -1,4 +1,5 @@
-"""L3 (docs/learning.md): Cauchy-combined p per site, BH (plus site_model.json's threshold) -> comb_flag, merged agreement."""
+"""L3 (docs/learning.md): Cauchy-combined p per site, BH -> comb_flag, merged agreement. No calibrated p_comb threshold and
+no regret weights (reports/attention.json): nothing writes them (#429), so every merged group votes equally."""
 
 import json
 import logging
@@ -43,38 +44,12 @@ def null_pvalue(scores: pd.Series, null) -> pd.Series:
     return pd.Series(p, index=scores.index, name=scores.name)
 
 
-def attention() -> dict[str, float] | None:
-    """Regret weight per merged group from reports/attention.json (L6, docs/learning.md L3 step 4a), keyed by the
-    group's agents joined with "+" (e.g. "oe+midp"). None, logged, when it is missing, unreadable or fitted under
-    another config: then every group votes equally."""
-    path = Path(os.environ.get("NARCO_REPORTS", io.ROOT / "reports")) / "attention.json"
-    if not path.exists():
-        log.info("no reports/attention.json: equal votes per merged group")
-        return None
-    try:
-        body = json.loads(path.read_text())
-        if body.get("config_hash") != load(io.CONFIG_PATH)[1]:
-            log.warning("reports/attention.json config_hash is stale: equal votes per merged group")
-            return None
-        return {g: float(v["weight"]) for g, v in body["groups"].items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        log.warning("reports/attention.json unreadable (%s): equal votes per merged group", e)
-        return None
-
-
 def weights(columns, merged: list[list[str]]) -> pd.Series:
-    """CCT weight per agent. Each merged group gets its regret weight from attention() (a group the file does not
-    list gets learn.attention_floor), or 1 when there is no file; group weights are renormalised over the groups
-    with a column and split equally over the group's agents present, so three agents driven by the same counts
-    share one vote. Weights are fixed from simulator backtests before they are applied (L3 4a), so CCT stays valid."""
-    present = [[a for a in g if a in columns] for g in merged]
-    keyed = [("+".join(g), p) for g, p in zip(merged, present, strict=True) if p]
-    att = attention()
-    floor = float(load(io.CONFIG_PATH)[0]["learn"]["attention_floor"]) if att is not None else 1.0
-    gw = {k: (att.get(k, floor) if att is not None else 1.0) for k, _ in keyed}
-    total = sum(gw.values())
-    w = {a: gw[k] / total / len(p) for k, p in keyed for a in p} if total > 0 else {}
-    return pd.Series(w, dtype=float)
+    """CCT weight per agent: each merged group with a column gets an equal vote, split equally over its agents
+    present, so three agents driven by the same counts share one vote. Fixed before they are applied, so CCT stays
+    valid."""
+    present = [p for p in ([a for a in g if a in columns] for g in merged) if p]
+    return pd.Series({a: 1 / len(present) / len(p) for p in present for a in p}, dtype=float)
 
 
 def cct(pvalues: pd.DataFrame, weights: pd.Series) -> pd.Series:
@@ -93,12 +68,9 @@ def cct(pvalues: pd.DataFrame, weights: pd.Series) -> pd.Series:
     return pd.Series(np.clip(out, 0.0, 1.0), index=pvalues.index, name="p_comb")
 
 
-def flags(p_comb: pd.Series, q: float, threshold: float | None = None) -> pd.Series:
-    """comb_flag: BH at q across sites; with a calibrated threshold also p_comb <= threshold."""
-    f = bh(p_comb.to_numpy(float), q)
-    if threshold is not None:
-        f &= p_comb.to_numpy(float) <= threshold
-    return pd.Series(f, index=p_comb.index, name="comb_flag")
+def flags(p_comb: pd.Series, q: float) -> pd.Series:
+    """comb_flag: BH at q across sites."""
+    return pd.Series(bh(p_comb.to_numpy(float), q), index=p_comb.index, name="comb_flag")
 
 
 def agreement_merged(pvalues: pd.DataFrame, merged: list[list[str]], q: float) -> pd.Series:

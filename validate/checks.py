@@ -3,7 +3,7 @@
 import json
 import math
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,14 +11,17 @@ import numpy as np
 import pandas as pd
 
 from core import io
-from core.config import load
+from core.config import load, section
 from core.grid import any_within
 from core.stats import nb_sf
 from validate.backtest import backtest
+from validate.fixed_targets import block as fixed_targets_block
 from validate.injection import from_config as injection_from_config
 from validate.null import null_test
 from validate.policy import _block as policy_block
 from validate.power import _power_block
+from validate.signals import write_signals_report
+from validate.train import fit_site_model
 
 LENGTH_BINS = [("<8", 0, 8), ("8-12", 8, 12), ("12-15", 12, 15), ("15-24", 15, 24)]
 KEYS = ("recall", "injection", "skill", "calibration", "brier", "null")
@@ -250,26 +253,129 @@ def _clean(x: Any) -> Any:
     return None if isinstance(x, float) and math.isnan(x) else x
 
 
-def write_report(results: Mapping[str, Any]) -> Path:
-    """reports/validation.json with the keys P7 reads; a missing key becomes an empty result."""
-    out = {
-        k: results.get(
-            k,
-            {"runs": 0, "share_with_any_flag": None}
-            if k == "null"
-            else None
-            if k == "brier"
-            else [],
-        )
-        for k in KEYS
+def not_run(reason: str) -> dict[str, str]:
+    """A block that did not run: labelled, never an empty result that looks real (#427)."""
+    return {"not run": reason}
+
+
+def _ran(block: Any) -> bool:
+    return not (isinstance(block, Mapping) and "not run" in block)
+
+
+def _verdict(rule: str, ok: bool | None, value: Any = None) -> dict[str, Any]:
+    """One check: its rule and "pass" / "fail", or "reported" where the spec sets no pass rule (ok None)."""
+    return {
+        "rule": rule,
+        "result": "reported" if ok is None else "pass" if ok else "fail",
+        "value": value,
     }
-    out |= {
-        k: v for k, v in results.items() if k not in KEYS
-    }  # extra results (interval coverage, recovery) ride along
+
+
+def _skill_check(skill: pd.DataFrame, simulated: bool) -> dict[str, Any]:
+    """Spec: on real data skill > 0 for the chosen baseline; on the simulator finite and reported, not required > 0
+    (its rates are constant per cell, so flat is the true model: DECISIONS 27 Nov 19:20 and #437)."""
+    chosen = skill[skill["chosen"].astype(bool)]
+    means = dict(zip(chosen["event_type"], chosen["mean"].astype(float), strict=True))
+    finite = bool(len(chosen)) and bool(
+        np.isfinite(chosen[["mean", "min", "max"]].to_numpy(float)).all()
+    )
+    if simulated:
+        rule = "chosen baseline's skill finite; skill > 0 not applicable: simulator (DECISIONS 27 Nov 19:20, #437)"
+        return _verdict(rule, finite, means)
+    return _verdict(
+        "chosen baseline's mean skill > 0 (real data)",
+        finite and all(m > 0 for m in means.values()),
+        means,
+    )
+
+
+def evaluate(results: Mapping[str, Any], simulated: bool) -> dict[str, dict[str, Any]]:
+    """Each block's pass rule from docs/specs/P1.md (Validation table); thresholds from config.yaml.
+    A block passed as not_run(reason) gets the result "not run: <reason>" and its rule is not applied."""
+    cfg, _ = load(io.CONFIG_PATH)
+    v = section(cfg, "validate")
+    q = float(section(cfg, "p6")["fdr_q"])
+    max_rank, tol = int(v["recovery_max_rank"]), float(v["recovery_rate_tol"])
+    tol_cov, level = v["interval_coverage_tol"], float(cfg["interval"])
+
+    def recovery(rec: Mapping[str, Any]) -> dict[str, Any]:
+        rank, ratios = rec["planted_site_rank"], rec["observed_over_expected"]
+        ok = rank is not None and rank <= max_rank
+        ok = ok and all(abs(float(r) - 1) <= tol for r in ratios.values())  # NaN fails
+        rule = f"planted site rank <= {max_rank}; every observed / expected ratio within 1 +- {tol}"
+        return _verdict(rule, ok, {"planted_site_rank": rank, "observed_over_expected": ratios})
+
+    def null(n: Mapping[str, Any]) -> dict[str, Any]:
+        rule = f"share of null runs with any flag <= about q = {q} (Wilson lower bound <= q)"
+        return _verdict(rule, n["runs"] > 0 and n["lo"] <= q, n["share_with_any_flag"])
+
+    def coverage(cov: float) -> dict[str, Any]:
+        if tol_cov is None:
+            return _verdict(
+                f"PIT coverage about {level} (validate.interval_coverage_tol unset)", None, cov
+            )
+        return _verdict(
+            f"PIT coverage within {level} +- {tol_cov}", bool(abs(cov - level) <= tol_cov), cov
+        )
+
+    def reported(rule: str) -> Callable[[Any], dict[str, Any]]:
+        return lambda _: _verdict(rule, None)
+
+    rules: dict[str, Callable[[Any], dict[str, Any]]] = {
+        "recall": reported("reported with sample sizes; no pass/fail"),
+        "injection": reported("recall and false alarms reported per brightness"),
+        "calibration": reported("reliability table and Brier; bins with < 20 merged"),
+        "recovery": recovery,
+        "null": null,
+        "skill": lambda t: _skill_check(t, simulated),
+        "interval_coverage": coverage,
+        "recovery_visible_pickups": reported(
+            "reported (#266; the spec's recovery rule is on the default world)"
+        ),
+        "power": reported("reported (#351 diagnostic)"),
+        "policy": reported("reported (L6)"),
+        "fixed_targets": reported("reported (#334 evidence for p4.fixed_target_history)"),
+        "learning": reported("reported (L2 signals and the L4 site model, #429)"),
+    }
+    out = {}
+    for name, rule in rules.items():
+        block = results[name]
+        out[name] = (
+            rule(block)
+            if _ran(block)
+            else {"result": f"not run: {block['not run']}", "value": None}
+        )
+    return out
+
+
+def write_report(results: Mapping[str, Any]) -> Path:
+    """reports/validation.json with the keys P7 reads. Every key in KEYS must be there: a block that did not run is
+    passed as not_run(reason), never filled with an empty result (#427)."""
+    missing = [k for k in KEYS if k not in results]
+    if missing:
+        raise KeyError(
+            f"validation report without {missing}; pass not_run(reason) for a block that did not run"
+        )
     path = Path(os.environ.get("NARCO_REPORTS", io.ROOT / "reports")) / "validation.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(_clean(out), indent=1, allow_nan=False))
+    path.write_text(json.dumps(_clean(dict(results)), indent=1, allow_nan=False))
     return path
+
+
+def _learning(q: Mapping[str, Any] | None) -> dict[str, Any]:
+    """#429: L2 then L4 on the simulator, so fuse's learning layer has its inputs. write_signals_report writes
+    reports/signals.json (merged groups, null samples; fuse.combine and fit_site_model read it), then fit_site_model
+    writes fuse.learn.site_model_path() (fuse.learn and validate.policy read it). Seeds: learn.n_seeds_quick, or
+    validate.quick.learn_seeds in quick mode."""
+    learn = load(io.CONFIG_PATH)[0]["learn"]
+    seeds = list(range(int(learn["n_seeds_quick"] if q is None else q["learn_seeds"])))
+    signals = json.loads(write_signals_report(seeds).read_text())
+    model = fit_site_model(list(learn["regimes"]["train"]), seeds)
+    return {
+        "seeds": seeds,
+        "merged": signals["merged"],
+        "site_model": {k: model[k] for k in ("rung", "features", "metrics")},
+    }
 
 
 def run(quick: bool = False) -> Path:
@@ -293,32 +399,35 @@ def run(quick: bool = False) -> Path:
             grp[["x_m", "y_m"]].to_numpy(), b[["x_m", "y_m"]].to_numpy(), 300.0
         )
     table, brier = calibration(real["p_boat"].to_numpy(), outcome)
+    learning = _learning(q)  # before policy_block, which applies the site model it writes
     coverage = interval_coverage(
         io.read_stage("forecast/expected"), io.read_stage("aggregate/observed")
     )
+    results: dict[str, Any] = {
+        "recall": recall,
+        "calibration": table,
+        "brier": brier,
+        "interval_coverage": coverage,
+        "recovery": simulator_recovery(),
+        "recovery_visible_pickups": visible_recovery()
+        if q is None or q["visible_worlds"] > 0
+        else not_run("quick mode (validate.quick.visible_worlds = 0)"),  # #266
+        "injection": injection_from_config(),
+        "null": null_test() if q is None else null_test(runs=q["null_runs"]),
+        "skill": pd.concat(
+            [
+                backtest("slowdown", n_folds=q and q["n_folds_slowdown"]),
+                backtest("dark_small", n_folds=q and q["n_folds_small"]),
+            ],
+            ignore_index=True,
+        ),
+        "power": _power_block(),  # #351: which cells can ever flag
+        "fixed_targets": fixed_targets_block(),  # #334, wired in by #429
+        "learning": learning,
+        "policy": policy_block() if q is None else policy_block(n_seeds=q["policy_seeds"]),  # L6
+        "mode": "full" if q is None else "quick",
+    }
+    checks = evaluate(results, io.read_provenance("aggregate/observed") == "simulated")
     return write_report(
-        {
-            "recall": recall,
-            "calibration": table,
-            "brier": brier,
-            "interval_coverage": coverage,
-            "recovery": simulator_recovery(),
-            "recovery_visible_pickups": visible_recovery()
-            if q is None or q["visible_worlds"] > 0
-            else None,  # #266
-            "injection": injection_from_config(),
-            "null": null_test() if q is None else null_test(runs=q["null_runs"]),
-            "skill": pd.concat(
-                [
-                    backtest("slowdown", n_folds=q and q["n_folds_slowdown"]),
-                    backtest("dark_small", n_folds=q and q["n_folds_small"]),
-                ],
-                ignore_index=True,
-            ),
-            "power": _power_block(),  # #351: which cells can ever flag
-            "policy": policy_block()
-            if q is None
-            else policy_block(n_seeds=q["policy_seeds"]),  # L6; None until #150, #151 and #152 land
-            "mode": "full" if q is None else "quick",
-        }
+        {**results, "checks": checks, "passed": all(c["result"] != "fail" for c in checks.values())}
     )

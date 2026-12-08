@@ -12,7 +12,7 @@ from shapely.geometry import Polygon
 
 from core import io
 from core.config import load
-from core.crs import to_utm
+from core.crs import to_utm, to_wgs84
 from core.schemas import SCHEMAS, check_json
 from export import (
     ACTIVITIES,
@@ -31,6 +31,7 @@ from export import (
     _weeks,
     basemap,
     build_snapshot,
+    dashboard_extras,
     data_label,
     heatmap_values,
     scan_identities,
@@ -460,8 +461,8 @@ def test_timeline_lists_each_slowdown_with_the_passes_after_it():
                        "covered_frac": [0.6, 0.6, 0.0], "exposure_small": [0.5, 0.0, 0.0]})  # fmt: skip
     tl = _timeline(links, ex, date(2026, 11, 27), date(2026, 11, 10), 7)
     assert tl["a"] == [{"date": "2026-11-23", "L": 0.4, "passes": [
-        {"date": "2026-11-24", "state": "calm", "seen": None},
-        {"date": "2026-11-25", "state": "rough", "seen": None}]}]  # fmt: skip
+        {"date": "2026-11-24", "state": "calm"},
+        {"date": "2026-11-25", "state": "rough"}]}]  # fmt: skip
     assert tl["b"] == [
         {"date": "2026-11-25", "L": 0.0, "passes": []}
     ]  # no pass: an empty list, not "nothing seen"
@@ -486,7 +487,6 @@ def test_site_cards_carry_placeholder_checks_and_pier_times_until_p6_writes_them
         hours = row.get("top_piers_hours")
         want = [None] * len(s["top_piers"]) if hours is None else [round(h * 60, 4) for h in hours]
         assert s["top_pier_minutes"] == want[:3]
-        assert all(p["seen"] is None for e in s["timeline"] for p in e["passes"])
         assert all(e["date"] >= "2026-11-02" for e in s["timeline"])  # within the shown weeks
 
 
@@ -500,6 +500,70 @@ def test_plan_stops_carry_their_lens_and_only_the_zero_mix_is_ready(world):
     assert mm["ready"] == [0] and mm["plans"] == {} and 0 in mm["wanted"]
     want = load(io.CONFIG_PATH)[0]["patrol"].get("mission_mixes", [0])
     assert mm["wanted"] == sorted({0, *want})
+
+
+def _extras_snap(sites):
+    lon, lat = to_wgs84(500_000, 5_700_000)
+    return {"piers": [{"id": "p", "name": "Harbour", "lon": float(lon), "lat": float(lat)}], "sites": sites,
+            "cells": {"legends": {"unusual": {"breaks": [0.0, 1.0]}}}}  # fmt: skip
+
+
+def _at(dx, dy, **kw):
+    lon, lat = to_wgs84(500_000 + dx, 5_700_000 + dy)
+    return {"id": "s", "lon": float(lon), "lat": float(lat), "lens": "dropoff", **kw}
+
+
+def test_dashboard_extras_recover_hand_made_places_kinds_and_numbers():
+    # #441: what ops.js and planner.js used to work out, now from export, checked on known positions
+    cfg = load(io.CONFIG_PATH)[0]
+    k = cfg["export"]["site_kind"]
+    land = Polygon(
+        [(480_000, 5_650_000), (490_000, 5_650_000), (490_000, 5_750_000), (480_000, 5_750_000)]
+    )
+    far = 1000 * (k["harbour_km"] + 20)
+    drop = "59 radar vessels with no AIS appeared ... against 5.9 expected."
+    snap = _extras_snap([
+        _at(far * 0.7071, far * 0.7071, reasons=[drop, "x", "Not near a known harbour or anchorage."]),
+        _at(far, 0, reasons=["9 radar vessels ... against 5.9 expected.", "x", "Not near"]),
+        _at(0, 500, reasons=[drop, "x", "Not near"]),
+        _at(far, 0, reasons=[drop, "x", "Inside the known Harbour area: routine harbour traffic first."]),
+        _at(far, 0, lens="fisheries", reasons=["Dark fishing"]),
+    ])  # fmt: skip
+    dashboard_extras(snap, land, cfg)
+    ne, meet, at, routine, fish = snap["sites"]
+    assert ne["place"] == f"{round(far / 1000)} km NE of Harbour" and ne["area"] == "Harbour"
+    assert (ne["seen"], ne["normal"], ne["times_normal"]) == (59, 5.9, 10.0) and ne[
+        "kind"
+    ] == "dropoff"
+    assert ne["coast_km"] == pytest.approx((far * 0.7071 + 10_000) / 1000, rel=1e-3)
+    assert meet["kind"] == "meeting" and meet["coast_km"] == pytest.approx(
+        (far + 10_000) / 1000, rel=1e-3
+    )
+    assert at["place"] == "At Harbour" and at["kind"] == "inshore"
+    assert routine["kind"] == "routine"
+    assert "kind" not in fish and "seen" not in fish and fish["place"].endswith("km E of Harbour")
+    assert (
+        snap["cells"]["legends"]["unusual"]["min"] == 0.9
+    )  # export's own "unusual" threshold, not 0.6
+    snap = _extras_snap([_at(far, 0, reasons=[drop])])
+    dashboard_extras(snap, None, cfg)  # no land layer: the coast distance is unknown, not a number
+    assert snap["sites"][0]["coast_km"] is None and snap["sites"][0]["kind"] == "dropoff"
+
+
+def test_planner_hours_reach_the_snapshot_only_for_this_T(world, monkeypatch):
+    root, snap = world
+    assert (
+        snap["meta"]["planner"] is None
+    )  # the fixture's patrol wrote no hours: the planner says so
+    path = root / "data" / "patrol" / "plan_hours.json"
+    hours = {"keys": ["base"], "assets": {}, "hours": {"ship": [[0]], "aircraft": [[0]]}}
+    path.write_text(json.dumps({"T": "2000-01-03", **hours}))
+    assert (
+        build_snapshot()["meta"]["planner"] is None
+    )  # an older run's hours never pass as this week's
+    path.write_text(json.dumps({"T": snap["meta"]["T"], **hours}))
+    assert build_snapshot()["meta"]["planner"] == hours
+    path.unlink()
 
 
 def test_headline_figures_match_a_hand_count_on_the_simulator(world):
@@ -566,7 +630,16 @@ def test_fisheries_sites_carry_their_fields_and_no_made_up_drop_off_numbers():
     assert s["in_closed_area"] is None  # NA: no closed-areas layer covers the cell, never "outside"
     assert s["top_piers"] == ["p1", "p2"] and s["top_pier_minutes"] == [30.0, 75.0]
     assert abs(s["lon"] + 8.9857) < 1e-3  # the cell centre, 1 km east of its corner
-    for k in ("S", "p_perm", "bh_flag", "recurrence", "agreement", "followup_unobserved", "p_site"):
+    for k in (
+        "S",
+        "p_perm",
+        "bh_flag",
+        "recurrence",
+        "agreement",
+        "followup_unobserved",
+        "followup_pending",
+        "p_site",
+    ):
         assert s[k] is None, k
     assert s["links"] == [] and s["timeline"] == [] and set(s["checks"].values()) == {None}
 
@@ -748,8 +821,8 @@ _SCENE_KEYS = {
 
 
 def _scene_text(scene: dict) -> str:
-    """The scene as text, with the one allowed hypothesis wording taken out, for the banned-word check."""
-    return json.dumps(scene).replace(ACTIVITIES[1], "")
+    """The scene as text for the banned-word check: no label is exempt (#442)."""
+    return json.dumps(scene)
 
 
 def test_scene3d_has_its_keys_allowed_labels_and_no_identities(world):

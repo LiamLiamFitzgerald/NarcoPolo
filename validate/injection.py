@@ -11,7 +11,6 @@ that recovers a spot is a positive; one more than validate.pboat_negative_m from
 (GFW SAR matched detections in the same scene) is a negative; candidates in between are left out.
 """
 
-import importlib
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +22,9 @@ from core import io
 from core.config import load
 from core.crs import to_utm
 from core.grid import any_within
+from detect.cfar import background
+from detect.pipeline import run_pass
+from detect.scene import apply_masks, load_scene
 
 COLUMNS = ["brightness_db", "recall", "false_alarms_per_km2"]
 PX_M = 10.0  # docs/shared.md, Data dictionary: raw/s1 and the reference masks are 10 m pixels
@@ -79,13 +81,6 @@ def _masks(cfg: Any, vv: np.ndarray, meta: dict[str, Any]) -> tuple[np.ndarray, 
 def injection_test(
     pass_ids: list[str], brightness_db: list[float], n_per_pass: int, seed: int
 ) -> pd.DataFrame:
-    try:
-        run_pass = importlib.import_module("detect.pipeline").run_pass
-        scene = importlib.import_module("detect.scene")
-        background = importlib.import_module("detect.cfar").background
-        load_scene, apply_masks = scene.load_scene, scene.apply_masks
-    except (ImportError, AttributeError):  # P4's detector not on integration yet
-        return pd.DataFrame(columns=COLUMNS)
     cfg, _ = load(io.CONFIG_PATH)
     match_px = float(cfg["validate"]["injection_match_m"]) / PX_M
     neg_px = float(cfg["validate"]["pboat_negative_m"]) / PX_M
@@ -125,7 +120,7 @@ def injection_test(
             neg = ~any_within(rc, spots, neg_px) & ~any_within(rc, _ais_px(sar, p, meta), neg_px)
             keep = hit | neg
             train.append(
-                cands.loc[keep, TRAIN_COLUMNS].assign(
+                cands.loc[keep, [*TRAIN_COLUMNS, "row", "col"]].assign(
                     date=cands.loc[keep, "time_utc"].dt.date, label=hit[keep]
                 )
             )
@@ -165,12 +160,18 @@ def run() -> None:
 
 
 def _write_training(train: list[pd.DataFrame]) -> None:
-    """validate/pboat_training, keeping candidates in a reference cell (others have no exposure to join)."""
+    """validate/pboat_training, keeping candidates in a reference cell (others have no exposure to join), each
+    negative once."""
     train = [f for f in train if len(f)]  # an empty chip's frame has no dtypes to keep
     if not train:
         return
     frame = pd.concat(train, ignore_index=True)
-    frame = frame[frame["cell_id"].isin(io.read_cells()["cell_id"])].reset_index(drop=True)
+    # #429: every brightness level reruns the same chips, so a clutter candidate (a negative) comes back once per
+    # level; keep it once. Positives sit at that level's own random spots, so they are distinct candidates.
+    neg = ~frame["label"]
+    once = ~(neg & frame.duplicated(["pass_id", "row", "col", "label"]))
+    frame = frame[once & frame["cell_id"].isin(io.read_cells()["cell_id"])]
+    frame = frame.drop(columns=["row", "col"]).reset_index(drop=True)
     io.write_stage("validate/pboat_training", frame, io.read_provenance("reference/cells"))
 
 
