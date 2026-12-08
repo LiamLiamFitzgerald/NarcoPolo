@@ -47,7 +47,7 @@ def test_same_seed_same_files(world, tmp_path_factory):
         p.relative_to(other): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in other.rglob("*.parquet")
     }
-    assert first == second and len(first) == 15  # 14 stage files + truth
+    assert first == second and len(first) == 10  # 9 stage files + truth; no fuse/* (#428)
     assert io.read_stage("reference/cells").equals(cells)
     run(
         tmp_path_factory.mktemp("c"), mp, seed=1
@@ -59,7 +59,10 @@ def test_every_stage_file_reads_back_valid(world):
     data, mp = world
     mp.setenv("NARCO_DATA", str(data))
     for name in io.SCHEMAS:
-        assert len(io.read_stage(name)) > 0
+        if name.startswith("fuse/"):  # the real fuse writes these, never the simulator (#428)
+            assert not io.stage_path(name).exists()
+        else:
+            assert len(io.read_stage(name)) > 0
     assert (
         io.read_stage("forecast/expected")["fold"] == 0
     ).all()  # live forecast, like forecast.run (#172)
