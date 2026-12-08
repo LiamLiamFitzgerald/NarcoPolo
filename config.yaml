@@ -89,6 +89,8 @@ gfw:                         # #212: values from GFW's own API (GET /v3/datasets
   vessel_types:              # #239: slowdowns use cargo (tankers assumed inside it) + carrier; both are in the presence vessel_type enum
     cargo: "vessel_type in ('cargo')"
     carrier: "vessel_type in ('carrier')"
+    fishing: "vessel_type in ('fishing')"  # 8 Dec (Liam): AIS fishing baseline for the forecast engine; reference
+                                           # leaves fishing out of lanes (cells._FISHING), match keeps only presence_vessel_types
   speed_bins:                # every speed_range bin the presence dataset offers (knots): P4 needs "<2", P3 the fast bins for lanes
     "<2": "speed_range in ('<2')"
     "2-4": "speed_range in ('2-4')"
