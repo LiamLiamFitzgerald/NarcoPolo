@@ -26,7 +26,6 @@ from export import (
     _Grid,
     _legends,
     _mission_mix,
-    _provenance,
     _scan,
     _timeline,
     _weeks,
@@ -206,7 +205,7 @@ def world(tmp_path_factory):
 
 
 def test_provenance_comes_from_the_stage_file_stamps(world):
-    assert {_provenance(n) for n in ("fuse/sites", "reference/cells")} == {"simulated"}
+    assert {io.read_provenance(n) for n in ("fuse/sites", "reference/cells")} == {"simulated"}
 
 
 def test_snapshot_has_the_spec_keys_and_a_data_driven_label(world):

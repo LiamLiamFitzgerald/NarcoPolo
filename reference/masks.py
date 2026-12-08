@@ -22,7 +22,7 @@ from shapely.geometry.base import BaseGeometry
 
 from core.config import load
 from core.crs import to_utm
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 
 PX = 10  # m per pixel
 _BLOCK = 256  # pixels per side when rasterising: whole blocks inside or outside land skip the per-pixel test
@@ -45,7 +45,7 @@ def _grid_shape() -> tuple[int, int]:
     cfg, _ = load(Path(__file__).resolve().parent.parent / "config.yaml")
     b = cfg["region_bbox"]
     x, y = to_utm([b["lon_min"], b["lon_max"]] * 2, [b["lat_min"]] * 2 + [b["lat_max"]] * 2)
-    x0, y0 = _origin()
+    x0, y0 = origin()
     return int(np.ceil((y.max() - y0) / PX)), int(np.ceil((x.max() - x0) / PX))
 
 
@@ -57,7 +57,7 @@ def land_mask_10m(coastline: BaseGeometry, buffer_m: float = 300) -> NDArray[np.
         return out
     land = coastline.buffer(buffer_m)
     shapely.prepare(land)
-    x0, y0 = _origin()
+    x0, y0 = origin()
     for r in range(0, rows, _BLOCK):
         for c in range(0, cols, _BLOCK):
             r1, c1 = min(r + _BLOCK, rows), min(c + _BLOCK, cols)

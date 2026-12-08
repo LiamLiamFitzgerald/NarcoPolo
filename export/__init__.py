@@ -12,7 +12,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 from shapely import transform, unary_union
 from shapely.geometry import mapping
 from shapely.geometry.base import BaseGeometry
@@ -44,23 +43,8 @@ _IDENTITY = re.compile(
 )
 
 
-def _data_root() -> Path:
-    return io.stage_path("aggregate/observed").parent.parent  # NARCO_DATA, default data/
-
-
 def _num(v: Any) -> float | None:
     return None if v is None or pd.isna(v) else round(float(v), 4)
-
-
-def _provenance(name: str) -> str:
-    """'simulated' or 'real', from the stamp core.io wrote into the stage file.
-    shortcut: reads core.io's stamp layout directly; ask P1 for a public read_stamp."""
-    path = io.stage_path(name)
-    if name.startswith("reference/"):  # a GeoPackage layer: the stamp is a sidecar file
-        raw = path.with_name(f"layers.{name.split('/')[1]}.stamp.json").read_bytes()
-    else:
-        raw = (pq.read_schema(path).metadata or {})[b"narco"]
-    return json.loads(raw)["provenance"]
 
 
 def _weeks(t: date) -> list[str]:
@@ -614,7 +598,7 @@ def _mission_mix(cfg: Any, mixes: dict | None, t: date, lens: dict[str, str]) ->
 
 
 def _read_mixes() -> dict | None:
-    path = _data_root() / "patrol" / "plan_mixes.json"
+    path = io.data_root() / "patrol" / "plan_mixes.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 
@@ -940,7 +924,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
         validation_path
         or Path(os.environ.get("NARCO_REPORTS", io.ROOT / "reports")) / "validation.json"
     )
-    label = data_label(_provenance(n) for n in _INPUTS)
+    label = data_label(io.read_provenance(n) for n in _INPUTS)
 
     year, wk = weeks[0].split("-W")
     first = date.fromisocalendar(int(year), int(wk), 1)
@@ -953,7 +937,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
     top = int(cfg.get("patrol", {}).get("top_sites", 15))  # the spec's default
     fish = _read_optional("fuse/fisheries")  # #321: switches on when P6's file exists
     if fish is not None:
-        label = data_label([label, _provenance("fuse/fisheries")])
+        label = data_label([label, io.read_provenance("fuse/fisheries")])
         sites += _fisheries_sites(_fisheries_candidates(fish, t, top), ref)
     areas = _read_optional("reference/closed_areas")  # #322
     raw_plan = io.read_json_stage("patrol/plan")
@@ -962,7 +946,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
     # #409 (Liam, 29 Nov): the 3D view's events come from match/events, the one extra input it reads
     events = _read_optional("match/events")
     if events is not None:
-        label = data_label([label, _provenance("match/events")])
+        label = data_label([label, io.read_provenance("match/events")])
     cell_weeks = {
         w: heatmap_values(f["forecast/expected"], f["fuse/cells"], f["coverage/exposure"], w)
         for w in weeks

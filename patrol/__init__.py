@@ -7,11 +7,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 from scipy.ndimage import distance_transform_edt
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
@@ -44,10 +43,6 @@ class _Sea:
     x0: float
     y0: float
     res: float
-
-
-def _data_root() -> Path:
-    return io.stage_path("aggregate/observed").parent.parent  # NARCO_DATA, default data/
 
 
 def _sea_from_raster() -> _Sea | None:
@@ -348,7 +343,7 @@ def _mixes(cfg: Mapping[str, Any]) -> list[int]:
 def _mixes_path() -> Path:
     """P7-only plain JSON with the plans for mixes other than 0 % (not a stage file): export copies them
     into meta.mission_mix; plan.json keeps only the 0 % plan, the one patrol/plan's contract allows."""
-    return _data_root() / "patrol" / "plan_mixes.json"
+    return io.data_root() / "patrol" / "plan_mixes.json"
 
 
 def _write_mixes(asset: str, plans: dict[int, list[dict]], t) -> None:
@@ -367,16 +362,6 @@ def _write_mixes(asset: str, plans: dict[int, list[dict]], t) -> None:
     path.write_text(json.dumps({"T": t.isoformat(), "plans": keep}, indent=1))
 
 
-def _provenance(name: str) -> Literal["simulated", "real"]:
-    """shortcut: reads core.io's stamp layout directly; ask P1 for a public read_stamp (issue 89)."""
-    path = io.stage_path(name)
-    if name.startswith("reference/"):
-        raw = path.with_name(f"layers.{name.split('/')[1]}.stamp.json").read_bytes()
-    else:
-        raw = (pq.read_schema(path).metadata or {})[b"narco"]
-    return json.loads(raw)["provenance"]
-
-
 def _base(cfg: Mapping[str, Any]) -> tuple[tuple[float, float], bool]:
     """((x_m, y_m), stand_in). The base is `patrol.base_port` {lon, lat} in config.yaml (a top-level
     `base_port` is read too): the spec's Haulbowline, Cork Harbour (decision on issue 103, to be checked on
@@ -386,7 +371,7 @@ def _base(cfg: Mapping[str, Any]) -> tuple[tuple[float, float], bool]:
     if bp:
         x, y = to_utm(bp["lon"], bp["lat"])
         return (float(x), float(y)), False
-    if _provenance("reference/piers") == "real":
+    if io.read_provenance("reference/piers") == "real":
         raise ValueError("patrol.base_port {lon, lat} is not in config.yaml: see issue 103")
     piers = io.read_stage("reference/piers")
     p = piers[piers["road_access"]].sort_values("pier_id").geometry.iloc[0]
@@ -399,7 +384,7 @@ def _start(cfg: Mapping[str, Any]) -> tuple[pd.Timestamp, bool]:
     hour = cfg.get("patrol", {}).get("start_hour_utc")
     stand_in = hour is None
     if stand_in:
-        if _provenance("fuse/sites") == "real":
+        if io.read_provenance("fuse/sites") == "real":
             raise ValueError("patrol.start_hour_utc is not in config.yaml: see issue 103")
         hour = 0
     start = pd.Timestamp(io.read_snapshot()["T"], tz="UTC") + pd.Timedelta(
@@ -414,7 +399,7 @@ def _write(asset: str, stops: list[dict]) -> dict:
     except ValueError:  # no plan yet, or one made with an older config: start again
         plan = {}
     plan[asset] = stops
-    io.write_json_stage("patrol/plan", plan, _provenance("fuse/sites"))
+    io.write_json_stage("patrol/plan", plan, io.read_provenance("fuse/sites"))
     return plan
 
 
@@ -475,7 +460,7 @@ def _bandit(cfg: Mapping[str, Any], sites: pd.DataFrame, seed: int) -> dict[str,
     state = {**bandit.prior(_greedy_inputs(sites), learn["prior_strength"]), **state}
     plan_week = "{}-W{:02d}".format(*iso_week(_start(cfg)[0].date()))
     state = _learn(state, _read_outcomes(), plan_week, float(learn["discount"]))
-    io.write_json_stage("patrol/bandit_state", state, _provenance("fuse/sites"))
+    io.write_json_stage("patrol/bandit_state", state, io.read_provenance("fuse/sites"))
     return {
         "theta": bandit.sample(state, seed),
         "exploit": bandit._mean(state),

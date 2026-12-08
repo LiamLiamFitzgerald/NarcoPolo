@@ -13,7 +13,7 @@ from shapely.geometry.base import BaseGeometry
 
 from core import io
 from core.config import load
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from core.schemas import check_raster
 from reference import masks as rm
 from sim.simulate import simulate
@@ -37,7 +37,7 @@ def _read_chip(path: Path) -> tuple[np.ndarray, float, float]:
 
 def _scene(vv_north_up: np.ndarray, xmin: float, ymax: float) -> rm.Scene:
     """A north-up chip placed on the mask grid (row 0 = south, like the masks)."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     h = vv_north_up.shape[0]
     return rm.Scene(
         row0=round((ymax - h * 10 - y0) / 10), col0=round((xmin - x0) / 10), vv_db=vv_north_up[::-1]
@@ -62,13 +62,13 @@ def sim(tmp_path_factory):
 
 
 def _land() -> BaseGeometry:
-    x0, y0 = _origin()
+    x0, y0 = origin()
     return box(x0 + 100_000, y0 + 40_000, x0 + 120_000, y0 + 60_000)
 
 
 def test_land_mask_buffers_300_m_and_fits_the_contract():
     land = rm.land_mask_10m(_land())
-    check_raster("reference/land_mask_10m", land, pixel_m=10, origin=_origin())
+    check_raster("reference/land_mask_10m", land, pixel_m=10, origin=origin())
     r, c = 4_500, 10_000 - 29  # 290 m west of the land's west edge
     assert land[r, c] == 1 and land[r, c - 2] == 0  # 290 m is buffered, 310 m is not
     assert land[5_000, 11_000] == 1  # inside the land
@@ -79,7 +79,7 @@ def test_land_mask_buffers_300_m_and_fits_the_contract():
 def test_planted_drop_site_never_masked_and_a_fixed_object_is(sim):
     chips, (sx, sy) = sim
     assert len(chips) == 15
-    x0, y0 = _origin()
+    x0, y0 = origin()
     scenes = []
     fixed = None
     for vv, xmin, ymax in chips:
@@ -91,7 +91,7 @@ def test_planted_drop_site_never_masked_and_a_fixed_object_is(sim):
         scenes.append(s)
     land = np.zeros(rm._grid_shape(), np.uint8)
     static = rm.static_mask_10m(scenes, land)
-    check_raster("reference/static_mask_10m", static, pixel_m=10, origin=_origin())
+    check_raster("reference/static_mask_10m", static, pixel_m=10, origin=origin())
     rs, cs = int((sy - y0) // 10), int((sx - x0) // 10)
     assert (
         static[rs - 30 : rs + 30, cs - 30 : cs + 30].sum() == 0
@@ -129,7 +129,7 @@ def test_land_is_never_static():
 def test_static_frac_is_the_masked_share_of_each_cell():
     mask = np.zeros(rm._grid_shape(), np.uint8)
     mask[200:300, 400:600] = 1  # half of cell (2, 1)
-    x0, y0 = _origin()
+    x0, y0 = origin()
     cells = gpd.GeoDataFrame(
         {"cell_id": ["2000_2_1", "2000_0_0"]},
         geometry=[
@@ -151,11 +151,11 @@ def test_real_scenes_are_read_lazily_and_nodata_is_not_looked(tmp_path):
     import rasterio
     from rasterio.transform import from_origin
 
-    from core.grid import _origin
+    from core.grid import origin
     from reference import _real
 
     (tmp_path / "s1").mkdir()
-    x0, y0 = _origin()
+    x0, y0 = origin()
     db100 = np.array([[-1500, -32768], [-2000, -1200]], np.int16)  # one off-swath pixel
     for name in ("a", "b"):
         with rasterio.open(

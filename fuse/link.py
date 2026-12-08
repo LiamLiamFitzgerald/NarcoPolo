@@ -11,7 +11,7 @@ from statsmodels.stats.multitest import multipletests
 from core import io
 from core.grid import FINE, centroid, neighbours
 from core.schemas import SCHEMAS
-from fuse._common import _CFG, PARAMS, RADAR_HISTORY_DAYS, _provenance
+from fuse._common import _CFG, PARAMS, RADAR_HISTORY_DAYS
 from fuse.features import site_features
 from fuse.learn import _add_learning_columns
 
@@ -714,7 +714,7 @@ def run_sites() -> None:
     sites_, piers, links = _all(
         *frames, cells=cells, T=io.read_snapshot()["T"], piers=io.read_stage("reference/piers")
     )
-    prov = _provenance("aggregate/observed")
+    prov = io.read_provenance("aggregate/observed")
     io.write_stage("fuse/sites", sites_, prov)  # type: ignore[arg-type]
     io.write_stage("fuse/piers", piers, prov)  # type: ignore[arg-type]
     io.write_stage("fuse/links", links, prov)  # type: ignore[arg-type]

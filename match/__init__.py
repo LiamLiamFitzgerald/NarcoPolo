@@ -7,8 +7,7 @@ import pandas as pd
 
 from core import io
 from core.crs import to_utm
-from core.grid import FINE, centroid
-from match._common import cell_ids
+from core.grid import FINE, cell_ids, centroid
 from match.events import (
     _dark_medium_events,
     dark_small_events,
@@ -67,7 +66,7 @@ def run() -> None:
         return
     dets = io.read_stage("detect/detections")
     dets["cell_id"] = cell_ids(
-        dets["x_m"].to_numpy(), dets["y_m"].to_numpy()
+        dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE
     )  # not a detections column
     cells = _cells()
     known = dets["cell_id"].isin(cells["cell_id"])

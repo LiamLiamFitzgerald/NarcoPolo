@@ -244,7 +244,6 @@ def test_patrol_plan_feeds_the_export(world):
 
 
 def test_base_and_start_come_from_config_never_from_a_guess(world, monkeypatch):
-    import patrol
 
     (x, y), stand_in = _base({"patrol": {"base_port": {"lon": -8.0, "lat": 51.5}}})
     assert _base({"base_port": {"lon": -8.0, "lat": 51.5}})[0] == (x, y)  # top-level form read too
@@ -259,7 +258,7 @@ def test_base_and_start_come_from_config_never_from_a_guess(world, monkeypatch):
     assert (px, py) == (first.x, first.y) and stand_in
     assert _start({})[0] == pd.Timestamp("2026-11-28 00:00", tz="UTC") and _start({})[1]
     # no config: real data refuses to run
-    monkeypatch.setattr(patrol, "_provenance", lambda name: "real")
+    monkeypatch.setattr(io, "read_provenance", lambda name: "real")
     for call in (_base, _start):
         with pytest.raises(ValueError, match="issue 103"):
             call({})
