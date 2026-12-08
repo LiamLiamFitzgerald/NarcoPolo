@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 
 _SITE_COLUMNS = {
     "site_id": str, "x_m": float, "y_m": float, "n_slowdowns": int, "S": float, "p_perm": float,
-    "bh_flag": bool, "recurrence": int, "followup_unobserved": int, "agreement": int, "reasons": object,
+    "bh_flag": bool, "recurrence": int, "followup_unobserved": int, "followup_pending": int, "agreement": int, "reasons": object,
     "top_piers": object,
 }  # fmt: skip
 _CELL_COLUMNS = {
@@ -115,7 +115,8 @@ def _empty_sites() -> pd.DataFrame:
 def sites(slowdowns: pd.DataFrame) -> pd.DataFrame:
     """One site per 2 km cell of its slowdowns (A2, no DBSCAN). slowdowns: _link_slowdowns rows (cell_id, X, L,
     age_days). L NaN adds nothing to S or recurrence but counts in n_slowdowns; X = 0, or X > 0 with L NaN
-    (exposure but no score, #439), counts as follow-up unobserved. p_perm, bh_flag and agreement are neutral here and filled by the permutation step."""
+    (exposure but no score, #439), counts as follow-up unobserved, unless `pending` (window still open at T,
+    L NaN): then it counts as followup_pending only. p_perm, bh_flag and agreement are neutral here and filled by the permutation step."""
     if slowdowns.empty:
         return _empty_sites()
     median_L = float(np.nanmedian(slowdowns["L"])) if slowdowns["L"].notna().any() else math.inf
@@ -132,7 +133,10 @@ def sites(slowdowns: pd.DataFrame) -> pd.DataFrame:
                 "p_perm": 1.0,
                 "bh_flag": False,
                 "recurrence": recurrence(g["L"], median_L),
-                "followup_unobserved": int(((g["X"] == 0) | ((g["X"] > 0) & g["L"].isna())).sum()),
+                "followup_unobserved": int(
+                    (~g["pending"] & ((g["X"] == 0) | ((g["X"] > 0) & g["L"].isna()))).sum()
+                ),
+                "followup_pending": int(g["pending"].sum()),
                 "agreement": 0,
                 "reasons": [],
                 "top_piers": [],
@@ -235,7 +239,9 @@ def _link_slowdowns(
     L; it counts only toward n_slowdowns. X = 0: follow-up unobserved, L NaN (never 0). Rows with an L are the
     future fuse/links.parquet (#98, site_id = cell_id under A2). ship_key is never carried. A slowdown whose
     own cell-day has no slowdown U in `cells`, or whose window has no scored small-boat row, gets L NaN even
-    when X > 0; sites() counts it as follow-up unobserved too (#439)."""
+    when X > 0; sites() counts it as follow-up unobserved too (#439). `pending` (date + link_days > T): the
+    follow-up window is still open, so L is NaN whatever X is and the slowdown is counted as followup_pending
+    only, left out of S, recurrence and the permutation until its window closes (#439)."""
     slow = events[events["event_type"] == "slowdown"]
     fine = observed.loc[observed["level"] == FINE, "cell_id"]
     nbrs = neighbours(sorted(set(fine) | set(slow["cell_id"])), PARAMS["link_radius_m"])
@@ -245,9 +251,11 @@ def _link_slowdowns(
     u_slow = cells[cells["event_type"] == "slowdown"].assign(date=lambda f: _days(f["date"]))
     out = out.merge(u_slow[["cell_id", "date", "U"]], on=["cell_id", "date"], how="left")
     best, X = _lookup(table, out["cell_id"], out["date"])
-    L = np.where((X > 0) & np.isfinite(best), out["U"].to_numpy() * best, np.nan)
     age = (pd.Timestamp(T) - pd.DatetimeIndex(out["date"])).days.to_numpy(float)
-    return out.assign(X=X, L=L, age_days=age)
+    # #439: date + link_days > T: the window is still open, so "not seen yet" must not read as a low L
+    pending = age < PARAMS["link_days"]
+    L = np.where((X > 0) & np.isfinite(best) & ~pending, out["U"].to_numpy() * best, np.nan)
+    return out.assign(X=X, L=L, age_days=age, pending=pending)
 
 
 def _shuffle_scores(
@@ -294,6 +302,8 @@ def permutation(
     d = (_days(slowdowns["date"]) - link_table.day0).days.to_numpy()
     U = slowdowns["U"].to_numpy(float)
     ok = (ci >= 0) & (d >= 0) & (d < link_table.X.shape[1]) & np.isfinite(U)
+    if "pending" in slowdowns:  # #439: open windows have no L, so they are not tested or shuffled
+        ok &= ~slowdowns["pending"].to_numpy(bool)
     if not ok.any():
         return p
     site_ids = all_sites.get_indexer(pd.Index(slowdowns["cell_id"].astype(str)))[ok]
@@ -491,6 +501,10 @@ def reasons(site, inputs) -> list[str]:
     if int(site["recurrence"]) > 1:
         out.append(
             f"Reused: {int(site['recurrence'])} slowdowns with a stronger-than-median follow-up."
+        )
+    if int(site["followup_pending"]) > 0:
+        out.append(
+            f"{int(site['followup_pending'])} slowdown(s) still inside their follow-up window."
         )
     if int(site["followup_unobserved"]) > 0:
         out.append(

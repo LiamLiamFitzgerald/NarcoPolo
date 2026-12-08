@@ -485,6 +485,7 @@ def _sites(
             if pd.isna(r.get("agreement_merged"))
             else int(r["agreement_merged"]),
             "followup_unobserved": int(r["followup_unobserved"]),
+            "followup_pending": int(r["followup_pending"]),
             # D1 (#176): the dashboard ranks sites by p_site; None where the site model gave none
             "p_site": _num(r.get("p_site")),
             "links": links.get(str(r["site_id"]), []),
@@ -548,7 +549,7 @@ def _fisheries_sites(fish: pd.DataFrame, ref: pd.DataFrame) -> list[dict]:
                 "top_piers": [str(x) for x in r["top_harbours"]][:3],
                 "top_pier_minutes": _minutes(r["top_harbours_hours"], len(r["top_harbours"])),
                 "S": None, "p_perm": None, "bh_flag": None, "recurrence": None, "agreement": None,
-                "agreement_merged": None, "followup_unobserved": None, "p_site": None,
+                "agreement_merged": None, "followup_unobserved": None, "followup_pending": None, "p_site": None,
                 "links": [], "timeline": [], "checks": {k: None for k, _ in _CHECKS},
             }
         )  # fmt: skip

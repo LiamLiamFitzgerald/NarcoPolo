@@ -11,7 +11,7 @@ from fuse.link import _EVIDENCE, _evidence, _finish, _rare_slowdown
 
 _SITE = {
     "site_id": "a", "x_m": 0.0, "y_m": 0.0, "n_slowdowns": 1, "S": 1.0, "p_perm": 0.5, "bh_flag": True,
-    "recurrence": 0, "followup_unobserved": 0, "agreement": 0, "reasons": [], "top_piers": [],
+    "recurrence": 0, "followup_unobserved": 0, "followup_pending": 0, "agreement": 0, "reasons": [], "top_piers": [],
 }  # fmt: skip
 DAY = pd.Timestamp("2026-11-01")
 

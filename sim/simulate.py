@@ -29,7 +29,7 @@ from sim.world import SimWorld
 
 SITE_COLS = [
     "site_id", "x_m", "y_m", "n_slowdowns", "S", "p_perm", "bh_flag", "recurrence",
-    "followup_unobserved", "agreement", "reasons", "top_piers",
+    "followup_unobserved", "followup_pending", "agreement", "reasons", "top_piers",
 ]  # fmt: skip
 # #322 / #346: simulated closed areas as inclusive (ix_lo, ix_hi, iy_lo, iy_hi) blocks of 2 km cells, outside the
 # planted site's ix range (10-65), so neither the drop site nor a stand-in site can fall inside one. The closure spans
@@ -911,6 +911,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
                 "bh_flag": True,
                 "recurrence": npk_j,
                 "followup_unobserved": npk_j - seen_j,
+                "followup_pending": 0,  # planted windows are all closed
                 "agreement": 4,
                 "reasons": ["planted drop site (simulated)"],
                 "top_piers": top,
@@ -952,6 +953,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
                 "bh_flag": k <= n_in // 4,
                 "recurrence": rec,
                 "followup_unobserved": rec * (k % 2),
+                "followup_pending": 0,
                 "agreement": (n_in - k) % 5,
                 "reasons": ["stand-in site (simulated, no planted drops)"],
                 "top_piers": top,
@@ -967,7 +969,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "p_perm": float,
             "bh_flag": bool,
         }
-        | {"recurrence": int, "followup_unobserved": int, "agreement": int}
+        | {"recurrence": int, "followup_unobserved": int, "followup_pending": int, "agreement": int}
     )  # typed even when `null` leaves it empty
 
     # reference/travel_hours: straight-line distance at the simulated boat speed
