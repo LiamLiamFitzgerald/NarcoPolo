@@ -42,7 +42,8 @@ def test_unknown_weather_gives_zero_small_boat_exposure(sim):
             "downloaded": [True, False],
         }
     )
-    out = coverage.build_exposure(passes, cells, era5=None)
+    land = gpd.GeoDataFrame(io.read_stage("reference/land"), crs=32629).geometry.union_all()
+    out = coverage.build_exposure(passes, cells, era5=None, land=land)
     assert len(out) == 2 * (cells["level"] == 2000).sum()
     first = out[out["cell_id"] == "2000_0_0"]
     assert first["covered_frac"].tolist() == pytest.approx([0.5, 0.5])
