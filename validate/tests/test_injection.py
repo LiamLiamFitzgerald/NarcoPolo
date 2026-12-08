@@ -67,6 +67,13 @@ def test_injection_writes_labelled_training_candidates(pass_ids, monkeypatch):  
         t["recall"].iloc[0] * 10 * len(pass_ids)
     )  # every recovered spot
 
+    # #429: a second brightness level reruns the same chips; its far candidates are the same negatives, kept once,
+    # while its spots are new positives
+    t2 = injection_test(pass_ids, [15.0, 15.0], 10, 7)
+    tr2 = io.read_stage("validate/pboat_training")
+    assert (~tr2["label"]).sum() == len(pass_ids)
+    assert tr2["label"].sum() >= round(t2["recall"].sum() * 10 * len(pass_ids))
+
 
 def test_run_keeps_the_simulators_training_file(pass_ids):  # #430: make all's step on the simulator
     from validate import injection

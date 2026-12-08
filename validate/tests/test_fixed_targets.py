@@ -67,3 +67,14 @@ def test_the_median_needs_enough_earlier_passes(cfg):
     stack = fixed_target_stack(cfg, SEED)
     with pytest.raises(ValueError, match="earlier passes"):
         median_ratio(stack.images, 2, 3)
+
+
+def test_block_is_the_summary_on_the_configs_stack(cfg, result):  # #429: make validate reports it
+    from validate.fixed_targets import block
+
+    rows = {r["method"]: r for r in block()}
+    want = summary(result[1])
+    assert set(rows) == {"baseline", "median_ratio"}
+    for m in rows:
+        assert rows[m]["recall"] == want.loc[m, "recall"]
+        assert rows[m]["fa_fixed"] == want.loc[m, "fa_fixed"]

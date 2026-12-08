@@ -8,12 +8,9 @@ fuse/fisheries schema) and #322 (closed areas). The radar cannot tell that a boa
 
 import numpy as np
 import pandas as pd
-from statsmodels.stats.multitest import multipletests
 
 from core.grid import FINE
-from detectors.scores import (
-    tail_pmid,
-)  # tach: fuse depends on detectors (#269); one mid-p formula, not two
+from core.stats import bh, tail_pmid
 from fuse._common import PARAMS
 from fuse.link import _days, _fmt, _road_travel
 
@@ -37,7 +34,7 @@ def _weekly(observed: pd.DataFrame, expected: pd.DataFrame) -> pd.DataFrame:
     The range divides by the sums of the daily 90% bounds: y_fish_lo = (count + 0.5) / (sum hi90 + 0.5) and
     y_fish_hi = (count + 0.5) / (sum lo90 + 0.5). That is a simple bound, not an exact 90% interval of the weekly
     ratio (summing daily quantiles over-states the width).
-    p_mid is the mid-p tail of the weekly count (detectors.scores.tail_pmid) with variance phi x mu: for a
+    p_mid is the mid-p tail of the weekly count (core.stats.tail_pmid) with variance phi x mu: for a
     constant daily phi that is exact for the sum of independent days. If phi varies within a cell-week the largest
     is used, which can only make the tail heavier (p_mid larger, fewer flags)."""
     o = _medium(observed[(observed["level"] == FINE) & (observed["exposure"] > 0)])
@@ -60,11 +57,7 @@ def _weekly(observed: pd.DataFrame, expected: pd.DataFrame) -> pd.DataFrame:
     w["y_fish_lo"] = top / (w["hi"] + 0.5)
     w["y_fish_hi"] = top / (w["lo"] + 0.5)
     w["p_mid"] = tail_pmid(w["count"], w["mu"], w["phi"]) if len(w) else np.zeros(0)
-    w["flag"] = (
-        multipletests(w["p_mid"], alpha=PARAMS["fdr_q"], method="fdr_bh")[0]
-        if len(w)
-        else np.zeros(0, bool)
-    )
+    w["flag"] = bh(w["p_mid"], PARAMS["fdr_q"])
     return w.drop(columns=["lo", "hi", "phi"])
 
 

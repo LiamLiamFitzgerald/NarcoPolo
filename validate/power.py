@@ -12,20 +12,16 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 from core import io
 from core.config import load
 from core.expected import KEY, scoring_rows
+from core.stats import nb_sf
 
 
 def _sf(x: np.ndarray, mean: np.ndarray | float, phi: np.ndarray | float) -> np.ndarray:
     """P(X >= x), X with this mean and variance phi * mean."""
-    x, mean, phi = np.broadcast_arrays(*(np.asarray(a, float) for a in (x, mean, phi)))
-    out = stats.poisson.sf(x - 1, mean)
-    nb = phi > 1
-    out[nb] = stats.nbinom.sf(x[nb] - 1, mean[nb] / (phi[nb] - 1), 1 / phi[nb])
-    return out
+    return nb_sf(np.asarray(x, float) - 1, mean, phi)
 
 
 def _power(M: np.ndarray, phi: np.ndarray, ratio: float, alpha: float) -> np.ndarray:

@@ -164,6 +164,9 @@ def test_run_writes_a_report_with_every_key(sim_world, monkeypatch):
     # covers it, and this test checks the report's keys and blocks, so the policy block is left out here
     monkeypatch.setattr(validate.checks, "policy_block", dict)
     monkeypatch.setattr(
+        validate.checks, "_learning", lambda q: {}
+    )  # test_learning_writes_signals_then_the_site_model_with_the_same_seeds covers it
+    monkeypatch.setattr(
         validate.checks, "visible_recovery", lambda: {"planted_site_rank": None}
     )  # test_recovery covers it
     path = run()
@@ -219,6 +222,19 @@ def test_quick_mode_has_the_full_keys_and_says_quick(sim_world, monkeypatch):
     monkeypatch.setattr(validate.checks, "backtest", backtest)
     monkeypatch.setattr(validate.checks, "visible_recovery", lambda: {"planted_site_rank": 1})
     monkeypatch.setattr(validate.checks, "injection_from_config", lambda: pd.DataFrame())
+
+    def write_signals_report(seeds):
+        seen["learn_seeds"] = len(seeds)
+        path = sim_world / "signals.json"
+        path.write_text(json.dumps({"merged": [["oe"]]}))
+        return path
+
+    monkeypatch.setattr(validate.checks, "write_signals_report", write_signals_report)
+    monkeypatch.setattr(
+        validate.checks,
+        "fit_site_model",
+        lambda regimes, seeds: {"rung": 0, "features": [], "metrics": {}},
+    )
     full = json.loads(run().read_text())
     seen.clear()
     quick = json.loads(run(quick=True).read_text())
@@ -228,6 +244,7 @@ def test_quick_mode_has_the_full_keys_and_says_quick(sim_world, monkeypatch):
     assert seen == {
         "runs": q["null_runs"],
         "seeds": q["policy_seeds"],
+        "learn_seeds": q["learn_seeds"],
         "slowdown": q["n_folds_slowdown"],
         "dark_small": q["n_folds_small"],
     }
@@ -273,6 +290,8 @@ def _results(**over):
         ),
         "power": {},
         "policy": {},
+        "fixed_targets": [],
+        "learning": {},
     }
     return base | over
 
@@ -345,3 +364,35 @@ def test_report_turns_nan_into_null(tmp_path, monkeypatch):
         ).read_text()
     )
     assert rep["brier"] is None and rep["recall"] == [{"recall": None}, {"recall": 0.5}]
+
+
+def test_learning_writes_signals_then_the_site_model_with_the_same_seeds(monkeypatch, tmp_path):
+    """#429: make validate runs L2 then L4 (train reads signals.json's merged groups), on learn.n_seeds_quick seeds,
+    or validate.quick.learn_seeds in quick mode."""
+    import validate.checks
+
+    calls = []
+
+    def write_signals_report(seeds):
+        calls.append(("signals", seeds))
+        (tmp_path / "signals.json").write_text(json.dumps({"merged": [["midp", "oe"], ["link"]]}))
+        return tmp_path / "signals.json"
+
+    def fit_site_model(regimes, seeds):
+        calls.append(("train", seeds))
+        return {"rung": 1, "features": ["midp"], "metrics": {"n": 1}, "weights": [0.5]}
+
+    monkeypatch.setattr(validate.checks, "write_signals_report", write_signals_report)
+    monkeypatch.setattr(validate.checks, "fit_site_model", fit_site_model)
+    cfg = load(io.CONFIG_PATH)[0]
+    full = validate.checks._learning(None)
+    n = cfg["learn"]["n_seeds_quick"]
+    assert calls == [("signals", list(range(n))), ("train", list(range(n)))]
+    assert full == {
+        "seeds": list(range(n)),
+        "merged": [["midp", "oe"], ["link"]],
+        "site_model": {"rung": 1, "features": ["midp"], "metrics": {"n": 1}},
+    }
+    calls.clear()
+    validate.checks._learning(cfg["validate"]["quick"])
+    assert calls[0][1] == list(range(cfg["validate"]["quick"]["learn_seeds"]))

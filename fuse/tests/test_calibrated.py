@@ -18,6 +18,7 @@ import pytest
 from core import io
 from core.config import load
 from core.grid import centroid
+from core.split import small_boat_split
 from fuse._common import PARAMS
 from fuse.features import AGENTS
 from fuse.link import _all
@@ -40,13 +41,13 @@ _NAMES = (
 
 def _write_model(cfg, sha) -> None:
     """Rung 1 fitted on the train regimes' level-2 training weeks, saved in train.fit_site_model's format."""
-    features = list(AGENTS)
+    features: list[str] = list(AGENTS)
     seasons = [train._site_weeks(cfg, r, SEED) for r in cfg["learn"]["regimes"]["train"]]
     rows = pd.concat([train._train(r, s) for r, s in seasons], ignore_index=True)
     X, y = rows[features].to_numpy(float), rows["label"].to_numpy(float)
     fit = train._fit(1, X, y, train._params(cfg), SEED)
     model = {"rung": 1, "features": features, **train._weights(fit, features), "config_hash": sha}
-    path = train.model_path()
+    path = train.site_model_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(train._plain(model)))
 
@@ -78,7 +79,7 @@ def _scored_weeks(cfg, regime: str) -> pd.DataFrame:
     obs, exp, layers, travel, events = (io.read_stage(n) for n in _NAMES)
     truth = pd.read_parquet(io.truth_path())
     T = pd.Timestamp(io.read_snapshot()["T"])
-    split = train._split(cfg, T)
+    split = small_boat_split(T, cfg["split"])
     start = pd.Timestamp(split.cutoff) + pd.Timedelta(days=split.embargo_days)
     ev_t = pd.to_datetime(events["time_utc"], utc=True).dt.tz_convert(None)
     out = []

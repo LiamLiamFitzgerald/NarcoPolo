@@ -51,6 +51,14 @@ patrol:
   # base_port: {lon: -8.32, lat: 51.84}  # TODO(P7) #103: approximate (from memory), Haulbowline, Cork Harbour
   # start_hour_utc: 0                    # TODO(P7) #103: plans start this many hours into the day after T
 
+# #441: the overview's rough guess of what each drop-off place could be, moved from dashboard/ops.js into export
+export:
+  site_kind:
+    at_km: 2            # TODO(P7): a place this close to a harbour is named "At <harbour>" (was hand-set in the dashboard)
+    coast_km: 3         # TODO(P7): inshore if closer to the coast than this (hand-set; tune once crews report back)
+    harbour_km: 5       # TODO(P7): ... or closer to a road-access harbour than this (hand-set)
+    dropoff_ratio: 3    # TODO(P7): drop-off if seen / normal is at least this, else ship-to-ship meeting (hand-set)
+
 # #272 (Liam, 28 Nov): baseline per event type (D8)
 forecast:
   model_by_type: auto        # choose GLM or EWMA per type on backtest folds before the evaluation window
@@ -89,6 +97,8 @@ gfw:                         # #212: values from GFW's own API (GET /v3/datasets
   vessel_types:              # #239: slowdowns use cargo (tankers assumed inside it) + carrier; both are in the presence vessel_type enum
     cargo: "vessel_type in ('cargo')"
     carrier: "vessel_type in ('carrier')"
+    fishing: "vessel_type in ('fishing')"  # 8 Dec (Liam): AIS fishing baseline for the forecast engine; reference
+                                           # leaves fishing out of lanes (cells._FISHING), match keeps only presence_vessel_types
   speed_bins:                # every speed_range bin the presence dataset offers (knots): P4 needs "<2", P3 the fast bins for lanes
     "<2": "speed_range in ('<2')"
     "2-4": "speed_range in ('2-4')"
@@ -120,6 +130,7 @@ validate:
     n_folds_slowdown: 4      # TODO(P1): demo-speed value, not a calibrated choice (full: split.n_folds_slowdown)
     n_folds_small: 2         # TODO(P1): demo-speed value, not a calibrated choice (full: split.n_folds_small)
     policy_seeds: 1          # TODO(P1): demo-speed value, not a calibrated choice (full: learn.n_seeds_quick)
+    learn_seeds: 1           # TODO(P1) #429: demo-speed value, not a calibrated choice (full: learn.n_seeds_quick); seeds for signals + site model
     visible_worlds: 0        # TODO(P1): demo-speed value, not a calibrated choice (full: 1; 0 skips recovery_visible_pickups)
 
 detect_prob:                 # #349: small-boat detection-probability curve, fitted by validate.detect_prob on injected boats (coefficients go to reports/detect_prob.json, never here)
@@ -219,6 +230,7 @@ p6:
   cusum_rho: 2               # A1
   cusum_h: 0.5               # TODO(P6): not in the spec (#124); D2 calibrates it on null-regime runs
   cusum_alarms_per_quarter: 1.0  # TODO(P6): D2 target false-alarm rate per cell on null runs (#124)
+  cusum_h_week: .inf         # TODO(P6): the trainer's weekly CUSUM (fuse.features) never resets (#438). cusum_h is per day; D2's target on weekly sums of null runs gives h = 0, which keeps no build-up and loses the planted site (validate/tests/test_train.py top-k)
   top_frac: 0.1
   inshore_max: 0.1           # context facts, docs/specs/P6.md step 4
   coast_min_m: 2000
@@ -256,7 +268,7 @@ reads:
   fuse/fisheries: [x0, y0, region_bbox, seed, radar_history_days, p6, learn]   # #346: the same keys as fuse/sites
   patrol/plan: [x0, y0, region_bbox, seed, patrol, learn]
   patrol/bandit_state: [x0, y0, region_bbox, seed, patrol, learn]
-  export/snapshot: [x0, y0, region_bbox, patrol, p6]
+  export/snapshot: [x0, y0, region_bbox, patrol, p6, export]
 
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:
@@ -276,8 +288,6 @@ learn:
   exact_max_nodes: 16         # TODO(P1)
   exact_min_gain_pct: 0       # #229 (Liam, 28 Nov): keep the exact solver; it is never worse than greedy + 2-opt
   displace_visit_days: 14     # TODO(P1): sim only; `displacing` regime: the simulator's own patrol visits the active site this often
-  attention_tau: 1.0          # TODO(P1): softness of regret-based CCT weights
-  attention_floor: 0.05       # TODO(P1): minimum weight per merged group
   horizon_weeks: 4            # TODO(P1): season-layer look-ahead
   day_slots: 7                # days in the week layer
   min_week_share: 0.5         # TODO(P1): least share of the weekly budget any week gets
