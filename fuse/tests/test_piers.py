@@ -89,8 +89,10 @@ def sim_out(tmp_path_factory):
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
     simulate(load(cfg)[0], 20261127)
+    import detectors
     import fuse
 
+    detectors.run_cells()  # the simulator writes no fuse/* (#428): the real cell scores first
     fuse.run()
     out = {
         n: io.read_stage(n)

@@ -166,8 +166,10 @@ def test_simulator_run_writes_fisheries_only_when_schema_and_inputs_exist(tmp_pa
     mp.setattr(io, "CONFIG_PATH", cfg)
     try:
         simulate(load(cfg)[0], 20261127)
+        import detectors
         import fuse
 
+        detectors.run_cells()  # fuse.run reads the real fuse/cells; the simulator writes none (#428)
         fuse.run()
         schemas.check("fuse/sites", io.read_stage("fuse/sites"))
         has_input = bool(np.any(io.read_stage("aggregate/observed")["event_type"] == "dark_medium"))

@@ -179,6 +179,11 @@ def world(tmp_path_factory):
     mp.setenv("NARCO_DATA", str(root / "data"))
     mp.setenv("NARCO_REPORTS", str(root / "reports"))
     simulate(load(io.CONFIG_PATH)[0], 20261127)
+    import detectors
+    import fuse
+
+    detectors.run_cells()  # real fuse output: the simulator writes no fuse/* (#428)
+    fuse.run()
     sites = io.read_stage("fuse/sites")
     s = sites.iloc[0]
     stop = lambda i, t, x, y: {"id": i, "arrival_utc": t, "dwell_h": 1.0, "x_m": x, "y_m": y}
@@ -251,7 +256,13 @@ def test_snapshot_positions_lie_in_the_region_and_plan_stops_have_positions(worl
     inside = lambda p: (
         r["lon_min"] <= p["lon"] <= r["lon_max"] and r["lat_min"] <= p["lat"] <= r["lat_max"]
     )
-    assert snap["sites"] and all(inside(s) for s in snap["sites"])
+    # real fuse sites (#428) can sit on the simulated grid's edge cells, which reach past region_bbox: on the grid
+    lo_x, lo_y, hi_x, hi_y = (
+        gpd.GeoDataFrame(io.read_stage("reference/cells")).to_crs(4326).total_bounds
+    )
+    assert snap["sites"] and all(
+        lo_x <= s["lon"] <= hi_x and lo_y <= s["lat"] <= hi_y for s in snap["sites"]
+    )
     assert all(inside(p) for p in snap["piers"])
     assert all(inside(s) for s in snap["plan"]["ship"])
     assert [s.get("exploration", False) for s in snap["plan"]["ship"]] == [False, True, False]
@@ -277,7 +288,9 @@ def test_snapshot_sites_match_the_stage_file(world):
     assert datetime.fromisoformat(snap["meta"]["generated_utc"])
     # D1 (#176): the merged agreement the dashboard shows comes from fuse/sites (None where it has none)
     merged = sites.set_index("site_id").get("agreement_merged")
-    for s in snap["sites"]:
+    for s in _dropoff(
+        snap
+    ):  # a fisheries card can share its cell_id with a drop-off site (#428: real fuse)
         want = None if merged is None or pd.isna(merged[s["id"]]) else int(merged[s["id"]])
         assert s["agreement_merged"] == want
 
@@ -412,7 +425,9 @@ def test_site_links_add_up_to_the_score_and_p_site_is_passed_on(world):
     _, snap = world
     sites = io.read_stage("fuse/sites")
     p_site = dict(zip(sites["site_id"], sites["p_site"], strict=True)) if "p_site" in sites else {}
-    for s in snap["sites"]:
+    for s in _dropoff(
+        snap
+    ):  # fisheries cards carry no S or p_site, and may share a drop-off site's id
         if s[
             "links"
         ]:  # S = sum of L with a 30-day half-life (Measures), so the weights add up to S

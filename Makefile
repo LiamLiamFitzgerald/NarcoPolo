@@ -3,7 +3,7 @@
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
 
-sim:  ## synthetic region with known truth, every stage file
+sim:  ## synthetic region with known truth: raw/, stages up to forecast/expected (fuse/* comes from make all, #428)
 	uv run python -m sim
 
 all:  ## reference -> coverage -> validate.injection (p_boat training) -> detect -> match -> aggregate -> forecast -> detectors -> fuse -> patrol -> export
