@@ -138,10 +138,11 @@ def _basemap(
 
 
 def _read_land() -> BaseGeometry | None:
-    try:
-        return unary_union(list(io.read_stage("reference/land").geometry))
-    except ValueError:  # the layer is optional (#133): no stamp means no land layer was written
+    """reference/land, an optional layer (#133): None when P3 has not written it. A stale or broken layer
+    fails loudly (#442), never reads as "no land"."""
+    if not io.has_stage("reference/land"):
         return None
+    return unary_union(list(io.read_stage("reference/land").geometry))
 
 
 def data_label(provenance: Iterable[str]) -> str:
@@ -395,7 +396,6 @@ def _timeline(
                     {
                         "date": p["day"].isoformat(),
                         "state": "calm" if p["exposure_small"] > 0 else "rough",
-                        "seen": None,  # PLACEHOLDER (#320): needs detect events per pass
                     }
                     for p in after.to_dict("records")
                 ],
@@ -557,16 +557,11 @@ def _fisheries_sites(fish: pd.DataFrame, ref: pd.DataFrame) -> list[dict]:
 
 def _read_optional(name: str) -> pd.DataFrame | None:
     """A stage file other modules add later (#360): None until core.schemas declares it and it exists."""
-    if name not in SCHEMAS or not io.stage_path(name).exists():
+    if name not in SCHEMAS or not io.has_stage(name):
         return None
-    if name.startswith(
-        "reference/"
-    ):  # a layer of layers.gpkg: written once its stamp sidecar exists
-        try:
-            return io.read_stage(name)
-        except ValueError:  # no stamp, so P3 has not written the layer
-            return None
-    return io.read_stage(name)  # a stale or broken file fails loudly, never reads as "no data"
+    return io.read_stage(
+        name
+    )  # a stale or broken file fails loudly (#442), never reads as "no data"
 
 
 def _closed_area_features(areas: pd.DataFrame) -> list[dict]:
@@ -643,7 +638,7 @@ _SCENE_SIMPLIFY_M = 250
 # The only activity labels the scene may carry: hypotheses worded per the language rule, never findings.
 ACTIVITIES = (
     "Pattern consistent with a drop-off",
-    "Pattern consistent with illegal fishing",
+    "Pattern consistent with unusual dark fishing",
     "Routine (harbour / anchorage / lane)",
     "Unexplained",
 )

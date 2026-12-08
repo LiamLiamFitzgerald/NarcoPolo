@@ -2,9 +2,11 @@ import json
 from datetime import date
 from itertools import pairwise
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+from shapely.geometry import box
 
 from core import io
 from core.config import load
@@ -15,8 +17,10 @@ from export import build_snapshot
 from patrol import (
     KN_MS,
     _base,
+    _greedy,
     _greedy_inputs,
     _plan_asset,
+    _read_or_start,
     _Sea,
     _sea_from_cells,
     _sea_from_raster,
@@ -24,7 +28,6 @@ from patrol import (
     air_hours,
     aircraft_plan,
     bandit,
-    greedy_route,
     sea_hours,
     ship_plan,
     two_opt,
@@ -108,24 +111,24 @@ def test_sea_hours_unreachable_is_infinite_and_a_pier_on_land_snaps_to_sea():
 LINE = np.array([[abs(i - j) for j in range(4)] for i in range(4)], float)
 
 
-def test_greedy_route_picks_by_score_per_extra_hour_and_respects_the_budget():
+def test_greedy_picks_by_score_per_extra_hour_and_respects_the_budget():
     S = np.array([0, 1.0, 1.0, 9.0])
     # budget 8: base-3-base = 6 + 1 dwell = 7, adding site 1 or 2 on the way costs only the dwell.
-    r = greedy_route([None] * 4, S, LINE, budget_h=8, dwell_h=1)
+    r = _greedy([0, 0], S, LINE, budget_h=8, dwell_h=1)
     assert (
         r[0] == r[-1] == 0 and 3 in r and len(r) == 4
     )  # base, then two stops (3 and one cheaper), base
     total = sum(LINE[a, b] for a, b in pairwise(r)) + (len(r) - 2)
     assert total <= 8
     # a tight budget keeps the high-score far site out
-    assert greedy_route([None] * 4, S, LINE, budget_h=3, dwell_h=1) == [0, 1, 0]
-    assert greedy_route([None] * 4, S, LINE, budget_h=0.5, dwell_h=1) == [0, 0]
+    assert _greedy([0, 0], S, LINE, budget_h=3, dwell_h=1) == [0, 1, 0]
+    assert _greedy([0, 0], S, LINE, budget_h=0.5, dwell_h=1) == [0, 0]
 
 
-def test_greedy_route_never_visits_an_unreachable_site():
+def test_greedy_never_visits_an_unreachable_site():
     h = LINE.copy()
     h[0, 3] = h[3, 0] = h[1, 3] = h[3, 1] = h[2, 3] = h[3, 2] = np.inf
-    r = greedy_route([None] * 4, np.array([0, 1.0, 1.0, 99.0]), h, budget_h=24, dwell_h=1)
+    r = _greedy([0, 0], np.array([0, 1.0, 1.0, 99.0]), h, budget_h=24, dwell_h=1)
     assert 3 not in r
 
 
@@ -221,11 +224,45 @@ def test_simulator_plans_stay_in_budget_start_and_end_at_the_base(world):
     assert any(s["id"] != "base" for s in plan["ship"])  # the planted site is worth a visit
 
 
-def test_simulator_ship_stops_are_reachable_by_sea(world):
+def test_simulator_sea_follows_sea_frac_so_land_blocks_ships():
+    # #442: the simulator's sea used to be every cell, so no ship check could fail. Three 2 km cells in a row:
+    # sea, land (sea_frac 0), sea; the middle one is a wall. Then a half-sea cell: its southern half only.
+    cfg = load(io.CONFIG_PATH)[0]
+    x0, y0 = cfg["x0"], cfg["y0"]
+    cell = lambda i, j, f: {"level": 2000, "sea_frac": f, "geometry": box(x0 + 2000 * i, y0 + 2000 * j, x0 + 2000 * (i + 1), y0 + 2000 * (j + 1))}  # fmt: skip
+    cells = gpd.GeoDataFrame([cell(0, 0, 1.0), cell(1, 0, 0.0), cell(2, 0, 1.0)])
+    sea = _sea_from_cells(cells)
+    assert sea.mask.shape == (8, 24) and not sea.mask[:, 8:16].any() and sea.mask[:, :8].all()
+    a, b = {"x_m": x0 + 1000, "y_m": y0 + 1000}, {"x_m": x0 + 5000, "y_m": y0 + 1000}
+    assert np.isinf(sea_hours([a, b], sea)[0, 1])
+    half = _sea_from_cells(gpd.GeoDataFrame([cell(0, 0, 0.5)])).mask
+    assert half[:4].all() and not half[4:].any()  # row 0 is the south
+
+
+def test_simulator_ship_stops_are_at_sea_and_reachable_by_sea(world):
     _, plan = world
-    nodes = [{"x_m": s["x_m"], "y_m": s["y_m"]} for s in plan["ship"]]
-    h = sea_hours(nodes, _sea_from_cells(io.read_stage("reference/cells")))
+    sea = _sea_from_cells(io.read_stage("reference/cells"))
+    assert not sea.mask.all()  # the simulated shore row is part land: the check below can fail
+    stops = plan["ship"][1:-1]
+    col = ((np.array([s["x_m"] for s in stops]) - sea.x0) // sea.res).astype(int)
+    row = ((np.array([s["y_m"] for s in stops]) - sea.y0) // sea.res).astype(int)
+    assert sea.mask[row, col].all()  # no stop on land
+    h = sea_hours([{"x_m": s["x_m"], "y_m": s["y_m"]} for s in plan["ship"]], sea)
     assert np.isfinite(h).all()
+
+
+def test_an_unreadable_plan_or_bandit_state_is_replaced_with_a_warning(
+    tmp_path, monkeypatch, caplog
+):
+    # #442: "no file yet" starts quietly; a file core.io refuses (stale or unstamped) is said out loud
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path))
+    assert _read_or_start("patrol/plan", "x") == {} and not caplog.records
+    path = io.json_path("patrol/plan")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"ship": []}))  # no stamp sidecar
+    with caplog.at_level("WARNING"):
+        assert _read_or_start("patrol/plan", "its aircraft plan is dropped") == {}
+    assert "no config stamp" in caplog.text and "its aircraft plan is dropped" in caplog.text
 
 
 def test_patrol_plan_feeds_the_export(world):

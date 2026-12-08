@@ -209,6 +209,15 @@ def write_stage(name: str, frame: pd.DataFrame, provenance: Literal["simulated",
     return path
 
 
+def has_stage(name: str) -> bool:
+    """Whether a stage file was written: the file exists, and for a layer of layers.gpkg its stamp sidecar
+    too (the GeoPackage exists as soon as any one layer is written). Says nothing about staleness:
+    read_stage still refuses a stale file."""
+    if not stage_path(name).exists():
+        return False
+    return name not in _GPKG or _sidecar(name).exists()
+
+
 def read_provenance(name: str) -> Literal["simulated", "real"]:
     """The provenance in a stage file's core.io stamp."""
     if name in _GPKG:

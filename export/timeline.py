@@ -110,10 +110,16 @@ def _build(raw: Path, snap: dict) -> dict:
     return {"grid": [DLON, DLAT], "weeks": out, "alpha": ALPHA, "min_count": MIN_COUNT}
 
 
-if __name__ == "__main__":
-    raw, src, dst = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+def main(argv: list[str] | None = None) -> None:
+    """RAW_DIR SNAPSHOT_IN SNAPSHOT_OUT: write cells.timeline into a copy of the snapshot."""
+    a = sys.argv[1:] if argv is None else argv
+    raw, src, dst = Path(a[0]), Path(a[1]), Path(a[2])
     snap = json.loads(src.read_text())
     snap["cells"]["timeline"] = _build(raw, snap)
     dst.write_text(json.dumps(snap, separators=(",", ":")))
     for w in snap["cells"]["timeline"]["weeks"]:
         print(w["id"], w["kind"], len(w["cells"]), "cells", w.get("dark", w.get("expected_dark")))
+
+
+if __name__ == "__main__":
+    main()
