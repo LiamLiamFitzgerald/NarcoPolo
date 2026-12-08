@@ -10,7 +10,6 @@ from core.grid import cell_id as _cell_id
 
 CFG = section(load(io.CONFIG_PATH)[0], "p4")
 
-KN_TO_MS = 0.514444
 RAW_ID_COLUMNS = {"ship_id", "mmsi", "imo", "call_sign", "callsign", "name", "vessel_name", "ssvid"}
 
 

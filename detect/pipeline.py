@@ -21,7 +21,7 @@ from detect.cfar import (
 )
 from detect.ghost import azimuth_heading, ghost_offset_m, is_ghost
 from detect.pboat import features, predict_pboat
-from detect.scene import _earlier_median, apply_masks, load_scene
+from detect.scene import Stack, _earlier_median, apply_masks, load_scene
 
 log = logging.getLogger(__name__)
 
@@ -51,12 +51,17 @@ def _ratio_db_at(img: np.ndarray, mu_b: np.ndarray, rows: pd.Series, cols: pd.Se
 
 
 def _suppress_fixed(
-    vv: np.ndarray, vh: np.ndarray, meta: dict[str, Any], raw: Path, n: int
+    vv: np.ndarray,
+    vh: np.ndarray,
+    meta: dict[str, Any],
+    raw: Path,
+    n: int,
+    cache: dict[str, Stack] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """This pass over the median of its n earlier same-orbit passes (#341): rocks, buoys and fish farms divide out,
     a boat new on this pass does not. Without n earlier passes the plain image is used (logged), never NaN: the
     pass's cells still count as observed in coverage/exposure, so an empty image would read as no boats."""
-    med = _earlier_median(meta | {"shape": vv.shape}, raw, n)
+    med = _earlier_median(meta | {"shape": vv.shape}, raw, n, cache)
     if med is None:
         log.warning(
             "pass %s: fewer than %d earlier passes, no fixed-target suppression",
@@ -85,17 +90,19 @@ def run_pass(
     *,
     masks: tuple[np.ndarray, np.ndarray] | None = None,
     root: Path | None = None,
+    fixed_cache: dict[str, Stack] | None = None,
 ) -> pd.DataFrame:
     """CFAR on VV and VH, merged candidates with size class, ghost flag and cell_id (no p_boat yet).
 
     img: (vv, vh, meta) in linear sigma0; validate.injection_test passes a modified chip here.
     masks: (land, static) on the scene's grid; read from the reference rasters when None.
     root: the raw/ directory (default core.io.raw_root()).
+    fixed_cache: earlier scenes kept between passes for fixed-target suppression (run_all shares one, #436).
     """
     vv, vh, meta = img if img is not None else load_scene(pass_id, root or io.raw_root())
     ghost_img = vv  # the ghost rule looks for bright targets in the plain image
     if img is None and (n := CFG["fixed_target_history"]):
-        vv, vh = _suppress_fixed(vv, vh, meta, root or io.raw_root(), int(n))
+        vv, vh = _suppress_fixed(vv, vh, meta, root or io.raw_root(), int(n), fixed_cache)
     land, static = masks if masks is not None else _read_masks(meta, vv.shape)
     a = alpha(CFG["enl"], CFG["p_fa"])
     per_pol = {}
@@ -138,7 +145,10 @@ def run_all(model: Any, exposure: pd.DataFrame, *, raw: Path | None = None) -> p
     cells have exposure, and no detections there would read as zero boats. model is the fitted fit_pboat result.
     """
     calm = exposure.loc[exposure["calm"].astype(bool), ["cell_id", "pass_id"]].drop_duplicates()
-    frames = [run_pass(p, root=raw) for p in calm["pass_id"].unique()]
+    cache: dict[
+        str, Stack
+    ] = {}  # fixed-target suppression reuses the previous pass's earlier scenes (#436)
+    frames = [run_pass(p, root=raw, fixed_cache=cache) for p in calm["pass_id"].unique()]
     dets = pd.concat(frames, ignore_index=True)
     dets = dets.merge(calm, on=["cell_id", "pass_id"], how="inner")
     dets["p_boat"] = predict_pboat(model, features(dets, exposure)) if len(dets) else []

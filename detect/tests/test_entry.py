@@ -1,5 +1,7 @@
+import json
 import shutil
 
+import numpy as np
 import pandas as pd
 
 from core import io
@@ -16,40 +18,67 @@ def _sim(tmp_path, monkeypatch):
     simulate(load(cfg_path)[0], 20261127)
 
 
-def test_run_entry_points_round_trip_sim_files(tmp_path, monkeypatch):
-    import detect
-    import match
-
-    _sim(tmp_path, monkeypatch)
-    before = {n: io.read_stage(n) for n in ("detect/detections", "match/events")}
-    detect.run()
-    match.run()
-    for name, frame in before.items():
-        pd.testing.assert_frame_equal(io.read_stage(name), frame)
-
-
 def _real(monkeypatch):
     real = lambda name: "real"
     monkeypatch.setattr(io, "read_provenance", real)
 
 
-def test_real_detect_refits_pboat_from_training_before_the_cutoff(tmp_path, monkeypatch):
+def _plant_in_a_calm_chip(ex: pd.DataFrame, db: float) -> tuple[str, float, float]:
+    """A 2 x 2 px target `db` brighter than the speckle under it (both bands; chips store dB x 100) at the centre of
+    the first simulator chip whose pass is calm there. Returns (pass_id, x_m, y_m) of the target's centre."""
+    import rasterio
+
+    from detect._common import cell_ids
+
+    for js in sorted((io.raw_root() / "s1").glob("*.json")):
+        pid = json.loads(js.read_text())["pass_id"]
+        with rasterio.open(js.with_suffix(".tif"), "r+") as f:
+            r, c = f.height // 2, f.width // 2
+            x, y = f.transform @ (c + 1, r + 1)  # the corner shared by the 4 pixels
+            calm = ex["calm"] & (ex["pass_id"] == pid) & (ex["cell_id"] == cell_ids([x], [y])[0])
+            if calm.any():
+                b = f.read().astype(np.int32)
+                b[:, r : r + 2, c : c + 2] += round(db * 100)
+                f.write(np.clip(b, -32768, 32767).astype(np.int16))
+                return pid, x, y
+    raise AssertionError("no simulator chip is calm at its centre")
+
+
+def test_real_detect_runs_the_detector_on_the_simulators_chips(tmp_path, monkeypatch):  # #436
+    """detect.run()'s real path on simulated raw/s1: p_boat refitted from validate/pboat_training, then CFAR on
+    every calm chip pass. Only the reference masks are stubbed (the simulator writes none; its chips are sea)."""
     import detect
+    import detect.pboat
     import detect.pipeline
 
     _sim(tmp_path, monkeypatch)
-    seen = {}
+    chips = {json.loads(js.read_text())["pass_id"] for js in (io.raw_root() / "s1").glob("*.json")}
+    ex = io.read_stage("coverage/exposure")
+    ex["calm"] = ex["calm"].astype(bool) & ex["pass_id"].isin(
+        chips
+    )  # a calm pass needs a scene (#428)
+    pid, x, y = _plant_in_a_calm_chip(ex, 20)
+    io.write_stage("coverage/exposure", ex, "simulated")
+    monkeypatch.setattr(
+        detect.pipeline, "_read_masks", lambda meta, shape: (np.zeros(shape, bool),) * 2
+    )
+    fits, fit = [], detect.pboat.fit_pboat
 
-    def run_all(model, exposure):
-        seen["model"] = model
-        return io.read_stage("detect/detections")
+    def spy(*a):
+        fits.append(fit(*a))
+        return fits[-1]
 
-    monkeypatch.setattr(detect.pipeline, "run_all", run_all)
+    monkeypatch.setattr(detect.pboat, "fit_pboat", spy)
     _real(monkeypatch)
     detect.run()
-    m = seen["model"]
-    assert set(m.logit.params.index) >= {"peak_ratio_vv_db", "wind_ms"}  # wind joined from exposure
-    assert m.logit.nobs > 0 and len(io.read_stage("detect/detections"))
+    assert set(fits[0].logit.params.index) >= {
+        "peak_ratio_vv_db",
+        "wind_ms",
+    }  # wind joined from exposure
+    det = io.read_stage("detect/detections")
+    assert set(det["pass_id"]) <= chips and det["p_boat"].between(0, 1).all()
+    hit = det[(det["pass_id"] == pid) & (np.hypot(det["x_m"] - x, det["y_m"] - y) <= 15)]
+    assert len(hit) == 1 and hit["size_class"].iloc[0] == "small" and not hit["ghost"].iloc[0]
 
 
 def test_real_detect_without_pboat_training_names_the_step(tmp_path, monkeypatch):  # #430

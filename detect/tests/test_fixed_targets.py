@@ -74,3 +74,29 @@ def test_median_never_uses_this_pass_or_a_later_one(raw):
     assert _earlier_median(meta | {"shape": SHAPE}, raw, 1) is None  # p0: only later passes exist
     other = meta | {"relative_orbit": 99, "start_time": "2027-01-01T00:00:00Z", "shape": SHAPE}
     assert _earlier_median(other, raw, 1) is None  # another orbit's passes never count
+
+
+def test_cache_reuses_the_previous_stack_and_gives_the_same_median(raw, monkeypatch):  # #436
+    import detect.scene
+
+    metas = {
+        k: json.loads((raw / f"s1/h{k}.json").read_text())
+        | {"x_left": 500_000.0, "y_top": 5_700_000.0, "shape": SHAPE}
+        for k in (4, 5)
+    }
+    loaded, real_load = [], detect.scene.load_scene
+
+    def counting_load(pid, raw_dir):
+        loaded.append(pid)
+        return real_load(pid, raw_dir)
+
+    plain = [_earlier_median(metas[k], raw, 3) for k in (4, 5)]
+    monkeypatch.setattr(detect.scene, "load_scene", counting_load)
+    cache: dict = {}
+    cached = [_earlier_median(metas[k], raw, 3, cache) for k in (4, 5)]
+    assert loaded == ["p3", "p2", "p1", "p4"]  # p5's stack p4, p3, p2 reloads only p4
+    assert set(cache) == {"p4", "p3", "p2"}  # memory stays at n scenes
+    for a, b in zip(plain, cached, strict=True):
+        assert a is not None and b is not None
+        np.testing.assert_array_equal(a[0], b[0])
+        np.testing.assert_array_equal(a[1], b[1])

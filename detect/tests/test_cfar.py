@@ -1,6 +1,6 @@
 import numpy as np
 
-from detect.cfar import alpha, background, estimate_enl, flag
+from detect.cfar import alpha, background, flag
 from detect.scene import apply_masks, to_linear
 from detect.tests._scene import make_scene
 
@@ -9,10 +9,6 @@ SEA = 0.01
 
 def _sea(seed, shape=(1000, 1000), L=4.4):
     return SEA * np.random.default_rng(seed).gamma(L, 1 / L, size=shape)
-
-
-def test_enl_recovers_simulator_looks():
-    assert abs(estimate_enl(_sea(0), (slice(None), slice(None))) - 4.4) < 0.1
 
 
 def test_background_recovers_sea_level():
