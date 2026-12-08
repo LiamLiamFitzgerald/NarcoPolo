@@ -1,10 +1,10 @@
-// Patrol reports: what a crew found at each stop. Fisheries crews (free tier) file them; Coastal Security sees them
-// beside its own places, so the free service feeds the government one. Kept in this browser (localStorage) for the demo;
-// the "we checked" answers on drop-off site cards still go to the server as before.
+// Patrol reports: what a crew found at each stop. Fisheries crews (free tier) file them. Kept in this browser only
+// (localStorage): nothing is sent or shared, so the Coastal Security screens show them only on the same device.
+// The "we checked" answers on drop-off site cards still go to the server as before.
 (() => {
 "use strict";
 const KEY = "np_reports";
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const { esc } = window.NPU;
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch (e) { return []; } };
 const save = rows => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch (e) { /* this visit only */ } };
 let rows = load();
@@ -32,7 +32,7 @@ function form(site, product, onSaved) {
   return box;
 }
 
-// the Reports screen of the Fisheries app: what was filed, and that it is shared with Coastal Security
+// the Reports screen of the Fisheries app: what was filed on this device
 function screen(host) {
   rows = load();
   const mine = rows.filter(r => r.product === "fish").slice().reverse();
@@ -42,7 +42,7 @@ function screen(host) {
       <div class="rep-stat"><b>${mine.length}</b><span>reports filed</span></div>
       <div class="rep-split" aria-label="Results">${Object.keys(RESULT).map(k => `<i class="r-${k}" style="flex:${by(k) || 0.0001}" title="${RESULT[k]}: ${by(k)}"></i>`).join("")}</div>
       <div class="rep-legend">${Object.entries(RESULT).map(([k, l]) => `<span><i class="r-${k}"></i>${l} · ${by(k)}</span>`).join("")}</div>
-      <div class="rep-share"><span class="dot-ok"></span>Shared with Coastal Security</div>
+      <div class="rep-share">Saved on this device only; not shared</div>
       <button type="button" class="tonal-btn rep-print" ${mine.length ? "" : "disabled"}>Print log</button>
     </div>
     ${mine.length ? `<table class="rep-table"><thead><tr><th>Date</th><th>Place</th><th>Result</th><th>Notes</th></tr></thead><tbody>
