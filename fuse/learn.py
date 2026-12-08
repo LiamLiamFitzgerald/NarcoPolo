@@ -15,14 +15,15 @@ from fuse import combine
 log = logging.getLogger(__name__)
 
 
-def model_path() -> Path:
-    """Shared with validate/train.py (#154): <data root>/models/site_model.json."""
+def site_model_path() -> Path:
+    """<data root>/models/site_model.json, the one site model path (#429): validate/train.py writes it,
+    fuse.learn and validate.policy read it."""
     return io.data_root() / "models" / "site_model.json"
 
 
 def load_model() -> dict[str, Any] | None:
     """The site model, or None (logged) when it is missing, unreadable or fitted under another config."""
-    path = model_path()
+    path = site_model_path()
     if not path.exists():
         log.info("no site model at %s: rung 0 (statistics only)", path)
         return None
@@ -116,11 +117,9 @@ def _add_learning_columns(
         log.warning("%d sites have no agent p value: p_comb = 1", int(p_comb.isna().sum()))
         p_comb = p_comb.fillna(1.0)
     model = load_model()
-    t = model.get("p_comb_threshold") if model else None
-    threshold = float(t) if t is not None else None
     out = sites.assign(
         p_comb=p_comb,
-        comb_flag=combine.flags(p_comb, q, threshold),
+        comb_flag=combine.flags(p_comb, q),
         agreement_merged=combine.agreement_merged(pv, merged, q),
     )
     x = out if features is None else pd.concat([out, features], axis=1)

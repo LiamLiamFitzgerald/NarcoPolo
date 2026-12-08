@@ -120,7 +120,7 @@ def injection_test(
             neg = ~any_within(rc, spots, neg_px) & ~any_within(rc, _ais_px(sar, p, meta), neg_px)
             keep = hit | neg
             train.append(
-                cands.loc[keep, TRAIN_COLUMNS].assign(
+                cands.loc[keep, [*TRAIN_COLUMNS, "row", "col"]].assign(
                     date=cands.loc[keep, "time_utc"].dt.date, label=hit[keep]
                 )
             )
@@ -160,12 +160,18 @@ def run() -> None:
 
 
 def _write_training(train: list[pd.DataFrame]) -> None:
-    """validate/pboat_training, keeping candidates in a reference cell (others have no exposure to join)."""
+    """validate/pboat_training, keeping candidates in a reference cell (others have no exposure to join), each
+    negative once."""
     train = [f for f in train if len(f)]  # an empty chip's frame has no dtypes to keep
     if not train:
         return
     frame = pd.concat(train, ignore_index=True)
-    frame = frame[frame["cell_id"].isin(io.read_cells()["cell_id"])].reset_index(drop=True)
+    # #429: every brightness level reruns the same chips, so a clutter candidate (a negative) comes back once per
+    # level; keep it once. Positives sit at that level's own random spots, so they are distinct candidates.
+    neg = ~frame["label"]
+    once = ~(neg & frame.duplicated(["pass_id", "row", "col", "label"]))
+    frame = frame[once & frame["cell_id"].isin(io.read_cells()["cell_id"])]
+    frame = frame.drop(columns=["row", "col"]).reset_index(drop=True)
     io.write_stage("validate/pboat_training", frame, io.read_provenance("reference/cells"))
 
 
