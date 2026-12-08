@@ -3,6 +3,7 @@ Orienteering by greedy insertion and 2-opt (docs/specs/P7.md); with a bandit dra
 nodes, the exact solver instead (D4, #176: never worse, ship +2.4% on the simulator). Ships always use sea distances."""
 
 import json
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import pairwise
@@ -22,6 +23,8 @@ from core.grid import FINE, cell_index
 from core.schemas import SCHEMAS
 from core.time import iso_week
 from patrol import bandit
+
+log = logging.getLogger(__name__)
 
 KN_MS = 0.514444  # 1 kn in m/s (docs/shared.md, Units)
 # docs/specs/P7.md Parameters, overlaid by config.yaml's `patrol:` block (#89); aircraft_kn: TODO(P7) confirm
@@ -67,17 +70,22 @@ def _sea(cells: pd.DataFrame) -> _Sea:
 
 def _sea_from_cells(cells: pd.DataFrame) -> _Sea:
     """Sea grid at 250 m from the 2 km cells of reference/layers.gpkg, for the simulator, which writes
-    no sea raster. shortcut: it is the study area, not the real coast; real data uses the raster."""
+    no sea raster: in each cell the southern sea_frac of its rows is sea, the simulator's own layout (a
+    straight coast along the northern edge, #442), and a cell with sea_frac 0 is land. shortcut: not the real
+    coast; real data uses the raster."""
     fine = cells[cells["level"] == FINE]
     c = fine.geometry.centroid
     ix, iy = cell_index(c.x, c.y, FINE)
     ix0, iy0 = ix.min(), iy.min()
-    coarse = np.zeros((iy.max() - iy0 + 1, ix.max() - ix0 + 1), bool)
-    coarse[iy - iy0, ix - ix0] = True
     k = FINE // SEA_RES_M
+    rows = np.zeros(
+        (iy.max() - iy0 + 1, ix.max() - ix0 + 1), int
+    )  # sea pixel rows per cell, from the south
+    rows[iy - iy0, ix - ix0] = np.rint(fine["sea_frac"].to_numpy(float) * k).astype(int)
+    fine_rows = np.kron(rows, np.ones((k, k), int))
     cfg, _ = load(io.CONFIG_PATH)
     return _Sea(
-        np.kron(coarse, np.ones((k, k), bool)),
+        fine_rows > (np.arange(fine_rows.shape[0]) % k)[:, None],
         cfg["x0"] + ix0 * FINE,
         cfg["y0"] + iy0 * FINE,
         float(SEA_RES_M),
@@ -153,13 +161,6 @@ def _greedy(
             return route
         route.insert(best[2], best[1])
         left.remove(best[1])
-
-
-def greedy_route(
-    nodes: list[Any], S: np.ndarray, hours: np.ndarray, budget_h: float, dwell_h: float
-) -> list[int]:
-    """Node indices, node 0 (the base) first and last. S[0] is unused."""
-    return _greedy([0, 0], S, hours, budget_h, dwell_h)
 
 
 def _exact(S: np.ndarray, hours: np.ndarray, budget_h: float, dwell_h: float) -> list[int]:
@@ -396,11 +397,23 @@ def _start(cfg: Mapping[str, Any]) -> tuple[pd.Timestamp, bool]:
     return start, stand_in
 
 
-def _write(asset: str, stops: list[dict]) -> dict:
+def _read_or_start(name: str, what: str) -> dict:
+    """A JSON stage file patrol updates: {} when none was written yet; a stale or unstamped one is
+    replaced, with a warning naming what is lost (#442: never silently)."""
+    if not io.json_path(name).exists():
+        return {}
     try:
-        plan = io.read_json_stage("patrol/plan")
-    except ValueError:  # no plan yet, or one made with an older config: start again
-        plan = {}
+        return io.read_json_stage(name)
+    except ValueError as e:
+        log.warning("%s: %s; %s", name, e, what)
+        return {}
+
+
+def _write(asset: str, stops: list[dict]) -> dict:
+    other = "aircraft" if asset == "ship" else "ship"
+    plan = _read_or_start(
+        "patrol/plan", f"its {other} plan is dropped until patrol runs for it again"
+    )
     plan[asset] = stops
     io.write_json_stage("patrol/plan", plan, io.read_provenance("fuse/sites"))
     return plan
@@ -455,10 +468,9 @@ def _bandit(cfg: Mapping[str, Any], sites: pd.DataFrame, seed: int) -> dict[str,
     """Learning L5: the saved posterior, with new top sites warm-started from their prior (sites that
     leave the top keep their state), updated with the crews' answers from earlier weeks (#317), one
     seeded Thompson draw, and the state written back."""
-    try:
-        state = io.read_json_stage("patrol/bandit_state")
-    except ValueError:  # no state yet, or one made with an older config: start from the priors
-        state = {}
+    state = _read_or_start(
+        "patrol/bandit_state", "the learnt posteriors are dropped: every site starts from its prior"
+    )
     learn = cfg["learn"]
     state = {**bandit.prior(_greedy_inputs(sites), learn["prior_strength"]), **state}
     plan_week = "{}-W{:02d}".format(*iso_week(_start(cfg)[0].date()))

@@ -461,8 +461,8 @@ def test_timeline_lists_each_slowdown_with_the_passes_after_it():
                        "covered_frac": [0.6, 0.6, 0.0], "exposure_small": [0.5, 0.0, 0.0]})  # fmt: skip
     tl = _timeline(links, ex, date(2026, 11, 27), date(2026, 11, 10), 7)
     assert tl["a"] == [{"date": "2026-11-23", "L": 0.4, "passes": [
-        {"date": "2026-11-24", "state": "calm", "seen": None},
-        {"date": "2026-11-25", "state": "rough", "seen": None}]}]  # fmt: skip
+        {"date": "2026-11-24", "state": "calm"},
+        {"date": "2026-11-25", "state": "rough"}]}]  # fmt: skip
     assert tl["b"] == [
         {"date": "2026-11-25", "L": 0.0, "passes": []}
     ]  # no pass: an empty list, not "nothing seen"
@@ -487,7 +487,6 @@ def test_site_cards_carry_placeholder_checks_and_pier_times_until_p6_writes_them
         hours = row.get("top_piers_hours")
         want = [None] * len(s["top_piers"]) if hours is None else [round(h * 60, 4) for h in hours]
         assert s["top_pier_minutes"] == want[:3]
-        assert all(p["seen"] is None for e in s["timeline"] for p in e["passes"])
         assert all(e["date"] >= "2026-11-02" for e in s["timeline"])  # within the shown weeks
 
 
@@ -822,8 +821,8 @@ _SCENE_KEYS = {
 
 
 def _scene_text(scene: dict) -> str:
-    """The scene as text, with the one allowed hypothesis wording taken out, for the banned-word check."""
-    return json.dumps(scene).replace(ACTIVITIES[1], "")
+    """The scene as text for the banned-word check: no label is exempt (#442)."""
+    return json.dumps(scene)
 
 
 def test_scene3d_has_its_keys_allowed_labels_and_no_identities(world):
