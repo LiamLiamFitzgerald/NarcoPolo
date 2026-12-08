@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from core import io
-from core.grid import _origin
+from core.grid import origin
 from core.schemas import check_json, check_raster
 
 STOP = {"id": "S01", "arrival_utc": "2026-11-27T12:00:00Z", "dwell_h": 1}
@@ -21,7 +21,7 @@ SNAP = {
 def test_rasters():
     ok = np.zeros((4, 4), np.uint8)
     check_raster("reference/sea_250m", ok, pixel_m=250)
-    check_raster("reference/land_mask_10m", ok, pixel_m=10, origin=_origin())
+    check_raster("reference/land_mask_10m", ok, pixel_m=10, origin=origin())
     for bad, kw in [
         (ok.astype(np.int16), {"pixel_m": 250}),
         (ok + 2, {"pixel_m": 250}),

@@ -188,7 +188,7 @@ def test_quick_mode_has_the_full_keys_and_says_quick(sim_world, monkeypatch):
     monkeypatch.setattr(validate.checks, "policy_block", policy_block)
     monkeypatch.setattr(validate.checks, "backtest", backtest)
     monkeypatch.setattr(validate.checks, "visible_recovery", lambda: {"planted_site_rank": 1})
-    monkeypatch.setattr(validate.checks, "_injection", lambda: pd.DataFrame())
+    monkeypatch.setattr(validate.checks, "injection_from_config", lambda: pd.DataFrame())
     full = json.loads(run().read_text())
     seen.clear()
     quick = json.loads(run(quick=True).read_text())

@@ -7,7 +7,7 @@ from shapely.geometry import Point, box
 import reference
 from core import io
 from core.config import load
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from core.schemas import check
 from reference import cells as rc
 from reference import masks, piers
@@ -30,7 +30,7 @@ def test_run_on_simulator_keeps_reference_files_valid(sim):
 
 
 def test_build_cells_keeps_only_sea_cells_on_the_core_grid():
-    x0, y0 = _origin()
+    x0, y0 = origin()
     region = box(x0, y0, x0 + 3 * FINE, y0 + 2 * FINE)
     land = box(x0, y0 + FINE, x0 + FINE, y0 + 2 * FINE)  # top-left cell is land
     out = rc.build_cells(region, land)
@@ -66,7 +66,7 @@ def test_masks_mask_nothing_yet():
 
 
 def test_sea_raster_and_travel_hours_are_schema_valid():
-    x0, y0 = _origin()
+    x0, y0 = origin()
     land = box(x0, y0, x0 + 1000, y0 + 1000)
     sea = piers.sea_raster(land)
     assert sea[0, 0] == 0 and sea[10, 10] == 1

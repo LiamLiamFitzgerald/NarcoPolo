@@ -1,3 +1,4 @@
+import json
 import shutil
 
 import pandas as pd
@@ -234,3 +235,20 @@ def test_closed_areas_layer_round_trips_with_and_without_dates():  # #322
     assert io.read_stage("reference/cells")["cell_id"].tolist() == [
         "2000_0_0"
     ]  # the other layers are untouched
+
+
+def test_raw_is_real_only_without_simulated_or_stub_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("NARCO_RAW", str(tmp_path))
+    assert not io.raw_is_real()  # no manifest
+    f = {"request": {"bbox": [0, 0, 1, 1]}, "sha256": "x"}
+    for marker, real in ((None, True), ("simulated", False), ("stub", False)):
+        req = dict(f["request"], **({marker: True} if marker else {}))
+        (tmp_path / "manifest.json").write_text(
+            json.dumps({"files": {"a.tif": {**f, "request": req}}})
+        )
+        assert io.raw_is_real() is real
+
+
+def test_data_root_follows_narco_data(tmp_path):
+    assert io.data_root() == tmp_path / "data"  # the sandbox fixture sets NARCO_DATA
+    assert io.stage_path("aggregate/observed") == tmp_path / "data/aggregate/observed.parquet"

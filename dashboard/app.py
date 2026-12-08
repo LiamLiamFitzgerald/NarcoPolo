@@ -5,7 +5,6 @@ Shows data/export/snapshot.json (or $NARCO_DATA/export/snapshot.json), written b
 import functools
 import http.server
 import json
-import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +14,9 @@ SHIPPED = HERE / "snapshot.json"  # simulated demo data (#440), never written by
 
 
 def _data_root() -> Path:
-    return Path(os.environ.get("NARCO_DATA", HERE.parent / "data"))
+    from core import io  # lazily, like the stage-file helpers below
+
+    return io.data_root()
 
 
 def _snapshot_path() -> Path:
