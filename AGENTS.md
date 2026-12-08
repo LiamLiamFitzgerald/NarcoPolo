@@ -1,6 +1,6 @@
 # Rules for every agent
 
-Several people and their Claude Code agents work on NarcoPolo. Since 4 Dec 2026 (#450) there is no module ownership: **anyone may edit any folder** in a single PR, including `core/`, schemas and config. The areas P1 … P7 remain only as issue labels and an optional commit tag. The current work is the cleanup tracked in #448.
+Several people and their Claude Code agents work on NarcoPolo. Since 4 Dec 2026 (#450) there is no module ownership: **anyone may edit any folder** in a single PR, including `core/`, schemas and config. The areas P1 … P7 remain only as issue labels and an optional commit tag. The current work is engine v2, tracked in #481 (spec `docs/specs/engine.md`).
 
 ## Before you start
 

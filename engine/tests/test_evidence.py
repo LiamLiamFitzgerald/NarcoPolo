@@ -1,0 +1,56 @@
+"""Layer 5 known-answer tests: residual excess and recurrence, thresholds from null worlds (spec "Toy results")."""
+
+import numpy as np
+import pytest
+
+from engine.evidence import fold, null_threshold, residual_llr
+from sim.worlds import recurring_burst
+
+stub = pytest.mark.xfail(
+    raises=NotImplementedError, strict=True, reason="stub until its #481 fill issue lands"
+)
+PERIODS = np.arange(5.0, 60.01, 1.0)  # a blind search: the planted period is not on the list
+WINDOWS = [3.0, 5.0]
+
+
+@stub
+def test_llr_is_zero_without_excess_and_a_clean_look_lowers_it():
+    assert residual_llr([0, 1], [0.5, 0.5], [0.0, 0.0]) == 0.0
+    y, mu = np.array([3, 2]), np.array([0.5, 0.5])
+    with_clean = residual_llr(np.r_[y, 0], np.r_[mu, 0.9], np.zeros(3))
+    assert with_clean < residual_llr(y, mu, np.zeros(2))
+
+
+def _region(w, r):
+    lk = w.looks.assign(region=w.looks["cell_id"].map(w.truth["regions"]))
+    lk = lk[lk["region"] == r]
+    days = (lk["date"] - lk["date"].min()).map(lambda d: d.days).to_numpy(float)
+    return days, lk["y"].to_numpy(float), w.truth["mu"][lk.index].to_numpy(float)
+
+
+@stub
+def test_null_threshold_holds_its_false_alarm_rate():
+    """On null worlds, regions above their own 5% threshold: 2-9% (200 regions)."""
+    rng = np.random.default_rng(0)
+    over = []
+    for seed in range(10):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
+        for r in w.truth["regions"].unique():
+            d, y, mu = _region(w, r)
+            thr = null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng)
+            over.append(fold(d, y, mu, PERIODS, WINDOWS).llr > thr)
+    assert 0.02 <= np.mean(over) <= 0.09
+
+
+@stub
+def test_strong_recurring_burst_is_found_blind():
+    """Toy 2: +10x normal for 2-5 days per cycle, period unknown, found in at least 70% of 20 worlds at 5%."""
+    rng = np.random.default_rng(1)
+    found = 0
+    for seed in range(20):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=20.0, period_days=29.53)
+        d, y, mu = _region(w, w.truth["region"])
+        found += fold(d, y, mu, PERIODS, WINDOWS).llr > null_threshold(
+            d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng
+        )
+    assert found >= 14

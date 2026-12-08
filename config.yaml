@@ -302,3 +302,13 @@ learn:
     nam_epochs: 300           # TODO(P1): full-batch Adam steps
     nam_lr: 0.01              # TODO(P1): Adam step size
     nam_l2: 0.001             # TODO(P1): weight decay
+
+engine:                       # engine v2, minimum version (docs/specs/engine.md, #481). null = not decided yet: code must raise, never default
+  known_layers: [cargo_carrier]   # AIS-labelled known behaviours; add fishing once #476's download exists
+  residual_prior_rate: null   # TODO(P1): detections per km2 per day, the same everywhere (spec "Open questions")
+  n_regions: null             # TODO(P1): about 40 in the design; spec "Open questions"
+  min_looks_trusted: 60       # TODO(P1): looked days before a cell's residual is shown (design v2, "Maps to look at")
+  periods_days: [7, 14.77, 29.53, 30.44, 365.25]  # week, spring-neap, lunar month, mean calendar month, year
+  fold_windows_days: null     # TODO(P1): burst lengths tried when phase-folding
+  false_alarms_per_region_year: null  # TODO(P1): the patrol service's budget; sets every threshold
+  null_shuffles: 999          # circular shifts per region for the recurrence null, as p6's permutation test
