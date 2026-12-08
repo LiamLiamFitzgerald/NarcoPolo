@@ -17,7 +17,7 @@ from shapely.geometry.base import BaseGeometry
 
 from core.config import PATH, load, section
 from core.crs import to_utm
-from core.grid import FINE, _origin, cell_id, cell_index
+from core.grid import FINE, cell_id, cell_index, origin
 
 KN = 0.514444  # m/s per knot (shared.md, Units)
 _TAGS = {"man_made": "pier", "leisure": "slipway"}  # plus any harbour=* (spec step 1)
@@ -77,7 +77,7 @@ def piers(
 
 def sea_raster(coastline: BaseGeometry, res_m: float = _REF["sea_raster_m"]) -> NDArray[np.uint8]:
     """1 = sea, 0 = land, over region_bbox; pixel (r, c) has centre (x0 + (c + .5) res, y0 + (r + .5) res)."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     xmax, ymax = _corner()
     xs = x0 + (np.arange(int(np.ceil((xmax - x0) / res_m))) + 0.5) * res_m
     ys = y0 + (np.arange(int(np.ceil((ymax - y0) / res_m))) + 0.5) * res_m
@@ -134,7 +134,7 @@ def travel_hours(
     """Hours by boat from each road-access pier to each 2 km cell with sea, along sea pixels. Each pier starts from
     its nearest sea pixel (a pier on a land pixel would otherwise start nowhere); each cell is reached at its sea pixel
     nearest the cell centre. Cells a pier cannot reach by sea get no row."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     g, node = _graph(sea, res_m)
     r, c = np.nonzero(node >= 0)
     order = node[r, c]

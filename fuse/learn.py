@@ -2,7 +2,6 @@
 
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +17,7 @@ log = logging.getLogger(__name__)
 
 def model_path() -> Path:
     """Shared with validate/train.py (#154): <data root>/models/site_model.json."""
-    return Path(os.environ.get("NARCO_DATA", io.ROOT / "data")) / "models" / "site_model.json"
+    return io.data_root() / "models" / "site_model.json"
 
 
 def load_model() -> dict[str, Any] | None:

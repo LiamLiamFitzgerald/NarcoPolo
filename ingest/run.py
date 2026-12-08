@@ -107,7 +107,7 @@ def fetch_all(config: Config) -> None:
     if missing := [f for f in _FEEDS if f not in latest]:
         _say(f"latest {latest}; snapshot not written, no data yet for {missing}")
     else:
-        io.stage_path("aggregate/observed").parent.parent.mkdir(parents=True, exist_ok=True)
+        io.data_root().mkdir(parents=True, exist_ok=True)
         _say(f"latest {latest}; wrote {io.write_snapshot(manifest)}")
     _say(f"{tally['downloaded']} downloaded, {tally['cached']} cached, {len(failed)} failed")
     if failed:

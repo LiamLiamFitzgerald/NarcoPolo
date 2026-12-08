@@ -4,12 +4,12 @@ import geopandas as gpd
 import numpy as np
 from shapely.geometry import Point, box
 
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from reference import _real
 
 
 def _cells() -> gpd.GeoDataFrame:
-    x0, y0 = _origin()
+    x0, y0 = origin()
     return gpd.GeoDataFrame(
         {"cell_id": ["2000_0_0", "2000_1_0", "2000_2_0"]},
         geometry=[box(x0 + i * FINE, y0, x0 + (i + 1) * FINE, y0 + FINE) for i in range(3)],
@@ -25,7 +25,7 @@ def _write(path, geom) -> None:
 def test_inshore_merges_every_layer_ingest_wrote_inside_the_survey(tmp_path):
     """ingest names each layer after its config key, not inshore_grounds: all of them count.
     Known answer: cell 0 half covered by "pots", cell 1 a quarter by "nets", cell 2 outside the survey."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     _write(tmp_path / "inshore" / "pots.gpkg", box(x0, y0, x0 + FINE / 2, y0 + FINE))
     _write(tmp_path / "inshore" / "nets.gpkg", box(x0 + FINE, y0, x0 + 1.25 * FINE, y0 + FINE))
     _write(tmp_path / "inshore" / "survey_extent.gpkg", box(x0, y0, x0 + 2 * FINE, y0 + FINE))
@@ -37,7 +37,7 @@ def test_inshore_merges_every_layer_ingest_wrote_inside_the_survey(tmp_path):
 def test_inshore_reads_every_layer_inside_one_geopackage(tmp_path):
     """ingest writes a multi-layer source into one .gpkg (#434): the second layer must count too.
     Known answer: one file, layer "pots" covers half of cell 0, layer "nets" a quarter of cell 1."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     path = tmp_path / "inshore" / "grounds.gpkg"
     path.parent.mkdir(parents=True)
     for layer, geom in [
@@ -51,7 +51,7 @@ def test_inshore_reads_every_layer_inside_one_geopackage(tmp_path):
 
 
 def test_inshore_without_maps_is_unknown_not_zero(tmp_path):
-    x0, y0 = _origin()
+    x0, y0 = origin()
     assert _real._inshore(tmp_path, _cells()).isna().all()  # no folder
     _write(tmp_path / "inshore" / "survey_extent.gpkg", box(x0, y0, x0 + 3 * FINE, y0 + FINE))
     assert _real._inshore(tmp_path, _cells()).isna().all()  # an extent but no fishing layer

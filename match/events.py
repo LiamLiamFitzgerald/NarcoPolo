@@ -10,8 +10,9 @@ import pandas as pd
 from scipy import optimize
 
 from core import io
+from core.grid import FINE, cell_ids
 from core.schemas import SCHEMAS
-from match._common import CFG, KN_TO_MS, RAW_ID_COLUMNS, cell_ids
+from match._common import CFG, KN_TO_MS, RAW_ID_COLUMNS
 
 EVENTS_COLUMNS = list(SCHEMAS["match/events"].columns)
 
@@ -180,7 +181,7 @@ def slowdowns_from_tracks(
         for r in _ship_slowdowns(t.reset_index())
     ]
     ev = pd.DataFrame(rows, columns=["time_utc", "x_m", "y_m", "duration_min", "ship_key"])
-    ev["cell_id"] = cell_ids(ev["x_m"], ev["y_m"]) if len(ev) else []
+    ev["cell_id"] = cell_ids(ev["x_m"], ev["y_m"], FINE) if len(ev) else []
     ev["date"] = ev["time_utc"].dt.tz_convert(None).dt.normalize() if len(ev) else []
     ev = _outside_exclusion_and_calm(ev, cells, era5)
     ev["event_id"] = [

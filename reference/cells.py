@@ -14,7 +14,7 @@ from shapely.geometry.base import BaseGeometry
 
 from core.config import load
 from core.crs import to_utm
-from core.grid import COARSE, FINE, _origin, cell_id, parent
+from core.grid import COARSE, FINE, cell_id, origin, parent
 
 _PRESENCE_COLS = ["cell_id", "date", "vessel_type", "speed_bin", "hours"]
 _FISHING = "fishing"  # GFW vessel_type of fishing vessels; lanes count every other type
@@ -28,7 +28,7 @@ def _ref() -> dict:
 
 def _grid(bounds: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
     """Every 2 km cell of the core grid that touches `bounds`, indexed by cell_id."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     xmin, ymin, xmax, ymax = bounds
     ix = np.arange(int((xmin - x0) // FINE), int(np.ceil((xmax - x0) / FINE)))
     iy = np.arange(int((ymin - y0) // FINE), int(np.ceil((ymax - y0) / FINE)))
@@ -211,7 +211,7 @@ def to_coarse(cells2km: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
             "sea_frac": g["sea_frac"].mean(),
         }
     ).reset_index(names="cell_id")
-    x0, y0 = _origin()
+    x0, y0 = origin()
     ij = [tuple(int(p) for p in c.split("_")[1:]) for c in out["cell_id"]]
     geom = [
         box(x0 + i * COARSE, y0 + j * COARSE, x0 + (i + 1) * COARSE, y0 + (j + 1) * COARSE)
