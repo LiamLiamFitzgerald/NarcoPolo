@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from core.schemas import SCHEMAS
+from core.schemas import SCHEMAS, check_json
 from dashboard import app
 from dashboard.app import Api
 
@@ -126,6 +126,13 @@ def test_shipped_snapshot_has_no_layer_that_export_does_not_write():
     assert "radar" not in json.loads((app.HERE / "snapshot.json").read_text())["cells"]  # #440
     for f in ("index.html", "ops.js", "map3d.js"):  # no page reads a layer export never writes
         assert "cells.radar" not in (app.HERE / f).read_text(), f
+
+
+def test_shipped_snapshot_passes_the_snapshot_check_and_pages_read_top_level_keys():
+    """#446: legends, scene3d and timeline are top-level keys; no page looks for them inside cells."""
+    check_json("export/snapshot", json.loads((app.HERE / "snapshot.json").read_text()))
+    for f in ("index.html", "ops.js", "planner.js", "map3d.js"):
+        assert not re.search(r"cells\??\.(legends|scene3d|timeline)", (app.HERE / f).read_text()), f
 
 
 def test_snapshot_path_follows_the_data_root(monkeypatch, tmp_path):

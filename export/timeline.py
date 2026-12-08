@@ -111,13 +111,13 @@ def _build(raw: Path, snap: dict) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """RAW_DIR SNAPSHOT_IN SNAPSHOT_OUT: write cells.timeline into a copy of the snapshot."""
+    """RAW_DIR SNAPSHOT_IN SNAPSHOT_OUT: write the top-level timeline (#446) into a copy of the snapshot."""
     a = sys.argv[1:] if argv is None else argv
     raw, src, dst = Path(a[0]), Path(a[1]), Path(a[2])
     snap = json.loads(src.read_text())
-    snap["cells"]["timeline"] = _build(raw, snap)
+    snap["timeline"] = _build(raw, snap)
     dst.write_text(json.dumps(snap, separators=(",", ":")))
-    for w in snap["cells"]["timeline"]["weeks"]:
+    for w in snap["timeline"]["weeks"]:
         print(w["id"], w["kind"], len(w["cells"]), "cells", w.get("dark", w.get("expected_dark")))
 
 

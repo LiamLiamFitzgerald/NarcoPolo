@@ -16,19 +16,6 @@ from core.crs import to_utm, to_wgs84
 from core.schemas import SCHEMAS, check_json
 from export import (
     ACTIVITIES,
-    _backdrop,
-    _basemap,
-    _closed_area_features,
-    _daily,
-    _event_activity,
-    _fisheries_candidates,
-    _fisheries_sites,
-    _Grid,
-    _legends,
-    _mission_mix,
-    _scan,
-    _timeline,
-    _weeks,
     basemap,
     build_snapshot,
     dashboard_extras,
@@ -36,6 +23,10 @@ from export import (
     heatmap_values,
     scan_identities,
 )
+from export.backdrop import _backdrop, _basemap, _closed_area_features, _raw_backdrop, _scenes
+from export.scene3d import _event_activity, _Grid
+from export.sites import _fisheries_candidates, _fisheries_sites, _mission_mix, _timeline
+from export.snapshot import _daily, _legends, _scan, _weeks
 from sim.simulate import simulate
 
 WEEK = "2026-W48"  # Monday 2026-11-23 to Sunday 2026-11-29
@@ -219,7 +210,10 @@ def test_snapshot_has_the_spec_keys_and_a_data_driven_label(world):
         "piers",
         "plan",
         "validation",
-    }
+        "legends",
+        "scene3d",
+    }  # timeline is added later by export.timeline (#446)
+    assert not {"legends", "scene3d", "timeline"} & set(snap["cells"])  # no longer hidden in cells
     assert snap["meta"]["data_label"] == "simulated"  # from the stamps, not typed in
     assert snap["meta"]["weeks"] == ["2026-W45", "2026-W46", "2026-W47", "2026-W48"]
     assert snap["meta"]["T"] == "2026-11-27"
@@ -326,7 +320,7 @@ def test_snapshot_carries_legends_and_the_overlay_layers(world):
     assert set(snap["cells"]["layers"]["lane"]) == set(fine.loc[fine["lane"], "cell_id"])
     assert set(snap["cells"]["layers"]["exclusion"]) == set(fine.loc[fine["exclusion"], "cell_id"])
     assert set(snap["cells"]["layers"]["inshore"]) <= geom
-    breaks = snap["cells"]["legends"]["normal"]["breaks"]
+    breaks = snap["legends"]["normal"]["breaks"]
     assert breaks == sorted(set(breaks)) and len(breaks) >= 2
 
 
@@ -520,7 +514,7 @@ def test_plan_stops_carry_their_lens_and_only_the_zero_mix_is_ready(world):
 def _extras_snap(sites):
     lon, lat = to_wgs84(500_000, 5_700_000)
     return {"piers": [{"id": "p", "name": "Harbour", "lon": float(lon), "lat": float(lat)}], "sites": sites,
-            "cells": {"legends": {"unusual": {"breaks": [0.0, 1.0]}}}}  # fmt: skip
+            "legends": {"unusual": {"breaks": [0.0, 1.0]}}}  # fmt: skip
 
 
 def _at(dx, dy, **kw):
@@ -557,9 +551,7 @@ def test_dashboard_extras_recover_hand_made_places_kinds_and_numbers():
     assert at["place"] == "At Harbour" and at["kind"] == "inshore"
     assert routine["kind"] == "routine"
     assert "kind" not in fish and "seen" not in fish and fish["place"].endswith("km E of Harbour")
-    assert (
-        snap["cells"]["legends"]["unusual"]["min"] == 0.9
-    )  # export's own "unusual" threshold, not 0.6
+    assert snap["legends"]["unusual"]["min"] == 0.9  # export's own "unusual" threshold, not 0.6
     snap = _extras_snap([_at(far, 0, reasons=[drop])])
     dashboard_extras(snap, None, cfg)  # no land layer: the coast distance is unknown, not a number
     assert snap["sites"][0]["coast_km"] is None and snap["sites"][0]["kind"] == "dropoff"
@@ -759,7 +751,6 @@ def _decode(png):
 
 
 def test_raw_backdrop_latest_scene_wins_and_uncovered_is_transparent(tmp_path):
-    from export import _raw_backdrop
 
     # a: x 500000-500200 (old, dark); b: x 500100-500300 (new, bright); c is after T and never shown
     _scene(tmp_path, "a", "2026-11-20T06:00:00Z", 500_000.0, -2500)
@@ -784,7 +775,6 @@ def test_raw_backdrop_latest_scene_wins_and_uncovered_is_transparent(tmp_path):
 
 
 def test_raw_backdrop_leaves_gaps_transparent_and_credits_real_scenes(tmp_path):
-    from export import _raw_backdrop
 
     _scene(tmp_path, "a", "2026-11-20T06:00:00Z", 500_000.0, -2500, simulated=False)
     _scene(tmp_path, "b", "2026-11-21T06:00:00Z", 500_400.0, -1500, simulated=False)  # a 200 m gap
@@ -799,7 +789,6 @@ def test_raw_backdrop_leaves_gaps_transparent_and_credits_real_scenes(tmp_path):
 
 def test_simulator_scenes_make_a_labelled_backdrop_up_to_T(world):
     # #387: the simulator writes raw/s1 like P2 does; the composite covers its scenes up to T and says it is simulated
-    from export import _raw_backdrop, _scenes
 
     t = io.read_snapshot()["T"]
     scenes = _scenes(io.raw_root(), t)
@@ -842,9 +831,7 @@ def _scene_text(scene: dict) -> str:
 
 def test_scene3d_has_its_keys_allowed_labels_and_no_identities(world):
     _, snap = world
-    sc = snap["cells"][
-        "scene3d"
-    ]  # inside `cells`: check_json allows exactly the seven top-level keys
+    sc = snap["scene3d"]  # a top-level key since #446
     assert (
         set(sc) == _SCENE_KEYS and "passes" not in sc
     )  # no stage file gives future passes: omitted
@@ -865,7 +852,7 @@ def test_scene3d_has_its_keys_allowed_labels_and_no_identities(world):
 
 def test_scene3d_cells_keep_unknown_values_empty_not_zero(world):
     _, snap = world
-    cells = snap["cells"]["scene3d"]["cells"]
+    cells = snap["scene3d"]["cells"]
     assert any(c[5] is None for c in cells) or all(c[5] is not None for c in cells)
     assert all(c[3] is None or c[3] >= 0 for c in cells)
     ids = io.read_stage("fuse/cells")
@@ -881,7 +868,7 @@ def test_scene3d_fishing_labels_recover_the_planted_closure(world):
     _, snap = world
     if "fuse/fisheries" not in SCHEMAS or not io.stage_path("fuse/fisheries").exists():
         pytest.skip("fuse/fisheries not written")
-    ev = snap["cells"]["scene3d"]["events"]
+    ev = snap["scene3d"]["events"]
     fish = [e for e in ev if e["activity"] == ACTIVITIES[1]]
     assert fish and all(e["type"] == "medium" and not e["ais"] for e in fish)
     assert all("closed" in e["why"] or "flagged" in e["why"] for e in fish)

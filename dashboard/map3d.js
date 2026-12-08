@@ -72,7 +72,7 @@ function start(host, snap, opts = {}) {
   const wk = snap.cells.weeks?.[snap.meta.week] ?? [], geom = snap.cells.geometry;
   const colCells = wk.filter(c => c.observed !== false && c.normal > 0 && geom[c.cell_id]);
   // height and colour: the bin of export's legend breaks the value falls in (#441: no scaling worked out here)
-  const br = snap.cells.legends?.normal?.breaks ?? [], qs = colCells.map(c => { let i = 0; while (i < br.length - 1 && c.normal > br[i]) i++; return br.length > 1 ? i / (br.length - 1) : 0; });
+  const br = snap.legends?.normal?.breaks ?? [], qs = colCells.map(c => { let i = 0; while (i < br.length - 1 && c.normal > br[i]) i++; return br.length > 1 ? i / (br.length - 1) : 0; });
   const colGeo = new THREE.BoxGeometry(1, 1, 1); colGeo.translate(0, 0.5, 0);
   const cols = new THREE.InstancedMesh(colGeo, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), Math.max(1, colCells.length));
   const dummy = new THREE.Object3D(), cA = new THREE.Color(P.col[0]), cB = new THREE.Color(P.col[1]), tmp = new THREE.Color();

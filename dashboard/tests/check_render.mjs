@@ -23,7 +23,7 @@ const MAPS = ["normal", "obs_vs_exp", "unusual", "exposure"];
 const failures = [], notes = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
 const expectedHatched = (snap, name) => snap.cells.weeks[snap.meta.week].filter(c =>
-  c[name] === null || (name === "exposure" && !c.observed) || !snap.cells.legends[name].breaks.length).length;
+  c[name] === null || (name === "exposure" && !c.observed) || !snap.legends[name].breaks.length).length;
 
 const browser = await chromium.launch();
 async function open(snap, opts = {}) {
