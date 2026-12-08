@@ -30,7 +30,7 @@ from core.split import Split, small_boat_split
 from fuse.features import AGENTS as _AGENTS
 from fuse.features import _midp  # noqa: F401  (validate/tests/test_train.py checks it)
 from fuse.features import weekly_scores as _scores
-from fuse.learn import model_path
+from fuse.learn import site_model_path
 
 
 def _params(cfg: Config) -> dict[str, float]:
@@ -350,7 +350,7 @@ def fit_site_model(regimes: list[str], seeds: list[int]) -> dict[str, Any]:
     )
     model.update(config_hash=sha, seeds=list(seeds), regimes=list(regimes))
     model = _plain(model)
-    path = model_path()
+    path = site_model_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(model, indent=1, sort_keys=True))
     return model

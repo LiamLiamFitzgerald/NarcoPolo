@@ -116,6 +116,7 @@ validate:
     n_folds_slowdown: 4      # TODO(P1): demo-speed value, not a calibrated choice (full: split.n_folds_slowdown)
     n_folds_small: 2         # TODO(P1): demo-speed value, not a calibrated choice (full: split.n_folds_small)
     policy_seeds: 1          # TODO(P1): demo-speed value, not a calibrated choice (full: learn.n_seeds_quick)
+    learn_seeds: 1           # TODO(P1) #429: demo-speed value, not a calibrated choice (full: learn.n_seeds_quick); seeds for signals + site model
     visible_worlds: 0        # TODO(P1): demo-speed value, not a calibrated choice (full: 1; 0 skips recovery_visible_pickups)
 
 detect_prob:                 # #349: small-boat detection-probability curve, fitted by validate.detect_prob on injected boats (coefficients go to reports/detect_prob.json, never here)
@@ -282,8 +283,6 @@ learn:
   exact_max_nodes: 16         # TODO(P1)
   exact_min_gain_pct: 0       # #229 (Liam, 28 Nov): keep the exact solver; it is never worse than greedy + 2-opt
   displace_visit_days: 14     # TODO(P1): sim only; `displacing` regime: the simulator's own patrol visits the active site this often
-  attention_tau: 1.0          # TODO(P1): softness of regret-based CCT weights
-  attention_floor: 0.05       # TODO(P1): minimum weight per merged group
   horizon_weeks: 4            # TODO(P1): season-layer look-ahead
   day_slots: 7                # days in the week layer
   min_week_share: 0.5         # TODO(P1): least share of the weekly budget any week gets

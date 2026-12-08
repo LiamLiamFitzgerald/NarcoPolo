@@ -204,7 +204,7 @@ def fitted(tmp_path_factory):
 
     mp.setattr(train, "_simulate", stand_in)
     model = train.fit_site_model(["fixed"], [1])
-    yield model, train.model_path()
+    yield model, train.site_model_path()
     mp.undo()
 
 

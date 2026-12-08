@@ -8,7 +8,6 @@ Only visited sites ever count (principle 3); scores are per site, never per vess
 """
 
 import importlib
-import json
 import logging
 import os
 import tempfile
@@ -232,11 +231,11 @@ def _real_world(regime: str, seed: int) -> _Season:  # pragma: no cover - runs o
     """Simulate one season into a temporary data root and keep everything the weekly loop needs in memory."""
     patrol = importlib.import_module("patrol")
     fuse = importlib.import_module("fuse")
-    site_value = importlib.import_module("fuse.learn").site_value
+    learn = importlib.import_module("fuse.learn")
     simulate = importlib.import_module("sim.simulate").simulate
     cfg, _ = load(io.CONFIG_PATH)
-    model_path = io.ROOT / "models" / "site_model.json"
-    model = json.loads(model_path.read_text()) if model_path.exists() else None  # None: rung 0
+    # fuse.learn.site_model_path() (#429), read before the scratch root below; None: rung 0
+    model = learn.load_model()
     old = {k: os.environ.get(k) for k in ("NARCO_DATA", "NARCO_RAW")}
     with tempfile.TemporaryDirectory(prefix="narco-policy-") as tmp:
         os.environ["NARCO_DATA"], os.environ["NARCO_RAW"] = f"{tmp}/data", f"{tmp}/raw"
@@ -268,7 +267,7 @@ def _real_world(regime: str, seed: int) -> _Season:  # pragma: no cover - runs o
             frames["reference/travel_hours"],
             ev[ev["time_utc"] < end],
         )
-        sites = sites.assign(p_site=site_value(sites, model))
+        sites = sites.assign(p_site=learn.site_value(sites, model))
         return sites.nlargest(int(cfg["learn"]["alert_budget"]), "p_site")  # the bandit's arms (L5)
 
     def route(cands: pd.DataFrame, weights: np.ndarray, cutoff: pd.Timestamp) -> tuple[dict, float]:
