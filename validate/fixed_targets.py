@@ -10,14 +10,17 @@ false alarms on fixed targets (candidates within validate.persistence_radius_m o
 sea (every other candidate), per km2.
 """
 
+from collections.abc import Hashable
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from core import io
+from core.config import load
 from core.grid import any_within
 from detect import cfar
-from sim.stack import Stack
+from sim.stack import Stack, fixed_target_stack
 
 PX_M = 10.0  # docs/shared.md, Data dictionary: 10 m pixels
 COLUMNS = ["pass", "method", "n_boats", "recall", "fa_fixed", "fa_sea_per_km2"]
@@ -75,3 +78,12 @@ def compare(stack: Stack, cfg: Any) -> pd.DataFrame:
 def summary(per_pass: pd.DataFrame) -> pd.DataFrame:
     """Mean per method over the scored passes: recall, fixed-target false alarms per pass, sea false alarms per km2."""
     return per_pass.groupby("method")[["recall", "fa_fixed", "fa_sea_per_km2"]].mean()
+
+
+def block() -> list[dict[Hashable, Any]]:
+    """reports/validation.json `fixed_targets` (#429): summary() on the config's simulated stack (sim.fixed_targets,
+    the global seed), one row per method. Reported, no pass/fail: it is the evidence for P4's p4.fixed_target_history."""
+    cfg, _ = load(io.CONFIG_PATH)
+    return (
+        summary(compare(fixed_target_stack(cfg, cfg["seed"]), cfg)).reset_index().to_dict("records")
+    )

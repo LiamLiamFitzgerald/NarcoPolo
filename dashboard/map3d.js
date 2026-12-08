@@ -4,15 +4,12 @@
 (() => {
 "use strict";
 const THREE = window.THREE;
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const { esc, place, latlon } = window.NPU;
 const LON0 = -8, LAT0 = 53.5, KX = 111.32 * Math.cos(LAT0 * Math.PI / 180), KY = 111.32;
 const X = lon => (lon - LON0) * KX, Z = lat => -(lat - LAT0) * KY;
 const IE = [-11.1, 51.0, -5.3, 55.6]; // Ireland detail box: Europe layers stay outside it
 const inIE = (lon, lat) => lon > IE[0] && lon < IE[2] && lat > IE[1] && lat < IE[3];
 const R = Math.PI / 180;
-const km = (a, b) => Math.hypot((b.lon - a.lon) * 111.32 * Math.cos(((a.lat + b.lat) / 2) * R), (b.lat - a.lat) * 111.32);
-const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-const bearing = (a, b) => { const y = Math.sin((b.lon - a.lon) * R) * Math.cos(b.lat * R), x = Math.cos(a.lat * R) * Math.sin(b.lat * R) - Math.sin(a.lat * R) * Math.cos(b.lat * R) * Math.cos((b.lon - a.lon) * R); return (Math.atan2(y, x) / R + 360) % 360; };
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const PAL = () => ({ bg: tok("--s3-bg"), sea: tok("--s3-sea"), land: tok("--s3-land-flat"), landEU: tok("--s3-land-eu"), edge: tok("--s3-coast"),
   col: [tok("--s3-col-lo"), tok("--s3-col-hi")], eu: [tok("--s3-col-lo"), tok("--s3-hot")],
@@ -23,10 +20,7 @@ function start(host, snap, opts = {}) {
   host.classList.add("m3");
   const P = PAL();
   const sites = snap.sites.filter(s => s.lon != null), piers = (snap.piers ?? []).filter(p => p.lon != null);
-  for (const s of sites) { // the same readable names as the overview
-    const p = piers.map(p => [km(s, p), p]).sort((a, b) => a[0] - b[0])[0];
-    s._name ??= p ? (p[0] < 2 ? `At ${p[1].name}` : `${Math.round(p[0])} km ${COMPASS[Math.round(bearing(p[1], s) / 45) % 8]} of ${p[1].name}`) : esc(s.id);
-  }
+  for (const s of sites) s._name ??= place(s); // export's readable names, as on the overview
   const ranked = [...sites].sort((a, b) => (b.S ?? 0) - (a.S ?? 0)); ranked.forEach((s, i) => { s._rank ??= i + 1; });
   let lens = opts.lens || "both";
 
@@ -77,12 +71,13 @@ function start(host, snap, opts = {}) {
   // ---------- Ireland: ship-activity columns on the 5 km grid ----------
   const wk = snap.cells.weeks?.[snap.meta.week] ?? [], geom = snap.cells.geometry;
   const colCells = wk.filter(c => c.observed !== false && c.normal > 0 && geom[c.cell_id]);
-  const vals = colCells.map(c => Math.log10(c.normal + 1e-4)), vmin = Math.min(...vals), vmax = Math.max(...vals);
+  // height and colour: the bin of export's legend breaks the value falls in (#441: no scaling worked out here)
+  const br = snap.cells.legends?.normal?.breaks ?? [], qs = colCells.map(c => { let i = 0; while (i < br.length - 1 && c.normal > br[i]) i++; return br.length > 1 ? i / (br.length - 1) : 0; });
   const colGeo = new THREE.BoxGeometry(1, 1, 1); colGeo.translate(0, 0.5, 0);
   const cols = new THREE.InstancedMesh(colGeo, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), Math.max(1, colCells.length));
   const dummy = new THREE.Object3D(), cA = new THREE.Color(P.col[0]), cB = new THREE.Color(P.col[1]), tmp = new THREE.Color();
   colCells.forEach((c, i) => {
-    const b = geom[c.cell_id], q = (vals[i] - vmin) / Math.max(1e-6, vmax - vmin), w = (b[2] - b[0]) * KX * 0.86, d = (b[3] - b[1]) * KY * 0.86;
+    const b = geom[c.cell_id], q = qs[i], w = (b[2] - b[0]) * KX * 0.86, d = (b[3] - b[1]) * KY * 0.86;
     dummy.position.set(X((b[0] + b[2]) / 2), -0.5, Z((b[1] + b[3]) / 2)); dummy.scale.set(w, 0.3 + 8 * q * q, d); dummy.updateMatrix();
     cols.setMatrixAt(i, dummy.matrix); cols.setColorAt(i, tmp.copy(cA).lerp(cB, q));
   });
@@ -154,10 +149,11 @@ function start(host, snap, opts = {}) {
     Promise.resolve(opts.euTiles.tile(t.id)).then(T => {
       if (!T) return;
       const grp = new THREE.Group(); scene.add(grp);
-      const v = T.cells.map(c => Math.log10(c[2] + 1e-4)), lo = Math.min(...v), hi = Math.max(...v);
+      const n = T.cells.length, rank = new Array(n); // a tile has no legend: height and colour follow the rank within it
+      T.cells.map((c, i) => i).sort((a, b) => T.cells[a][2] - T.cells[b][2]).forEach((j, r) => { rank[j] = n > 1 ? r / (n - 1) : 0; });
       const m = new THREE.InstancedMesh(colGeo, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), Math.max(1, T.cells.length));
       T.cells.forEach((c, i) => {
-        const q = (v[i] - lo) / Math.max(1e-6, hi - lo);
+        const q = rank[i];
         dummy.position.set(X(c[0]), -0.5, Z(c[1])); dummy.scale.set(T.cell[0] * 111.32 * Math.cos(c[1] * R) * 0.86, 0.3 + 8 * q * q, T.cell[1] * KY * 0.86); dummy.updateMatrix();
         m.setMatrixAt(i, dummy.matrix); m.setColorAt(i, tmp.copy(cA).lerp(cB, q));
       });
@@ -170,7 +166,7 @@ function start(host, snap, opts = {}) {
       grp.add(an);
       const bs = T.sites.map((s, i) => {
         s._rank = i + 1; s._area = T.name;
-        s._name = `${s.lat.toFixed(2)}° N ${Math.abs(s.lon).toFixed(2)}° ${s.lon < 0 ? "W" : "E"}`;
+        s._name = latlon(s);
         return makeBeacon(s, T.sites.length);
       });
       tiles.set(t.id, { grp, dots: d, bs, T });

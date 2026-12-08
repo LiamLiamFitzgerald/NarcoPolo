@@ -13,12 +13,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from shapely import transform, unary_union
-from shapely.geometry import mapping
+from shapely.geometry import Point, mapping
 from shapely.geometry.base import BaseGeometry
 
 from core import io
 from core.config import load
-from core.crs import to_wgs84
+from core.crs import to_utm, to_wgs84
 from core.schemas import SCHEMAS
 from core.time import iso_week
 
@@ -485,6 +485,7 @@ def _sites(
             if pd.isna(r.get("agreement_merged"))
             else int(r["agreement_merged"]),
             "followup_unobserved": int(r["followup_unobserved"]),
+            "followup_pending": int(r["followup_pending"]),
             # D1 (#176): the dashboard ranks sites by p_site; None where the site model gave none
             "p_site": _num(r.get("p_site")),
             "links": links.get(str(r["site_id"]), []),
@@ -548,7 +549,7 @@ def _fisheries_sites(fish: pd.DataFrame, ref: pd.DataFrame) -> list[dict]:
                 "top_piers": [str(x) for x in r["top_harbours"]][:3],
                 "top_pier_minutes": _minutes(r["top_harbours_hours"], len(r["top_harbours"])),
                 "S": None, "p_perm": None, "bh_flag": None, "recurrence": None, "agreement": None,
-                "agreement_merged": None, "followup_unobserved": None, "p_site": None,
+                "agreement_merged": None, "followup_unobserved": None, "followup_pending": None, "p_site": None,
                 "links": [], "timeline": [], "checks": {k: None for k, _ in _CHECKS},
             }
         )  # fmt: skip
@@ -590,6 +591,76 @@ def _mission_mix(cfg: Any, mixes: dict | None, t: date, lens: dict[str, str]) ->
         }
     ready = sorted({0, *(int(m) for m in plans)})
     return {"wanted": sorted({0, *wanted}), "ready": ready, "plans": plans}
+
+
+def _read_planner(t: date) -> dict | None:
+    """patrol's plan_hours.json (#441), the travel hours the dashboard's planner adds up, when it was made
+    for this T; None otherwise, and the dashboard then says the route cannot be changed."""
+    path = io.data_root() / "patrol" / "plan_hours.json"
+    hours = json.loads(path.read_text()) if path.exists() else None
+    if hours is None or hours.get("T") != t.isoformat():
+        return None
+    return {k: hours[k] for k in ("keys", "assets", "hours")}
+
+
+_COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+
+def _site_kind(s: dict, coast_km: float | None, harbour_km: float | None, k: Any) -> str:
+    """What a drop-off place could be (#441, moved from the dashboard): routine inside a known harbour or
+    anchorage area, inshore near the coast or a harbour, a drop-off where links run far above normal,
+    else a ship-to-ship meeting. A rough guess from position and the card's own numbers."""
+    reasons = s["reasons"]
+    if len(reasons) > 2 and "Inside the known" in reasons[2]:
+        return "routine"
+    if (coast_km is not None and coast_km < k["coast_km"]) or (
+        harbour_km is not None and harbour_km < k["harbour_km"]
+    ):
+        return "inshore"
+    seen, normal = s.get("seen"), s.get("normal")
+    if seen is not None and normal and seen / normal >= k["dropoff_ratio"]:
+        return "dropoff"
+    return "meeting"
+
+
+def dashboard_extras(snap: dict, land: BaseGeometry | None, cfg: Any) -> None:
+    """In place, the numbers the dashboard used to work out itself (#441): each site's readable place
+    ("12 km NE of Drogheda", from the nearest road-access pier), its area (that pier's name), the distance
+    to the coast, for drop-off sites the seen and normal counts of the first reason with their ratio and
+    the kind of place; and the unusual-score shading threshold. Distances are in UTM metres; land is in
+    UTM too, None without a land layer (then coast_km is None, never a made-up distance)."""
+    k = cfg["export"]["site_kind"]
+    piers = [(p["name"], *map(float, to_utm(p["lon"], p["lat"]))) for p in snap["piers"]]
+    for s in snap["sites"]:
+        x, y = map(float, to_utm(s["lon"], s["lat"]))
+        pt = Point(x, y)
+        near = min(
+            ((np.hypot(px - x, py - y) / 1000, n, px, py) for n, px, py in piers), default=None
+        )
+        if near is None:
+            s["place"], s["area"], harbour_km = None, None, None
+        else:
+            harbour_km, name, px, py = near
+            compass = _COMPASS[
+                int(np.floor(np.degrees(np.arctan2(x - px, y - py)) % 360 / 45 + 0.5)) % 8
+            ]
+            s["area"] = name
+            s["place"] = (
+                f"At {name}"
+                if harbour_km < k["at_km"]
+                else f"{int(harbour_km + 0.5)} km {compass} of {name}"
+            )
+        s["coast_km"] = None if land is None else _num(land.distance(pt) / 1000)
+        if s["lens"] != "fisheries":
+            first = s["reasons"][0] if s["reasons"] else ""
+            seen, normal = re.match(r"(\d+) ", first), re.search(r"against (\d+(?:\.\d+)?)", first)
+            s["seen"] = int(seen.group(1)) if seen else None
+            s["normal"] = float(normal.group(1)) if normal else None
+            s["times_normal"] = (
+                _num(s["seen"] / s["normal"]) if s["seen"] is not None and s["normal"] else None
+            )
+            s["kind"] = _site_kind(s, s["coast_km"], harbour_km, k)
+    snap["cells"]["legends"]["unusual"]["min"] = _UNUSUAL_U
 
 
 def _read_mixes() -> dict | None:
@@ -955,6 +1026,8 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
             "top_sites": top,
             "figures": _figures(sites, cell_weeks[weeks[-1]], plan, cfg),
             "mission_mix": _mission_mix(cfg, _read_mixes(), t, lens),
+            # the planner's travel hours (#441); None until patrol wrote them for this T
+            "planner": _read_planner(t),
             "week": weeks[-1],
             "weeks": weeks,
             "config_hash": cfg_hash,
@@ -990,6 +1063,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
         "plan": plan,
         "validation": json.loads(vpath.read_text()) if vpath.exists() else None,  # not run yet
     }
+    dashboard_extras(snap, land, cfg)
     _scan(snap)
     # the stamp only decides which config keys make the file stale: a mixed snapshot uses the
     # simulated set, which is a superset of the real one

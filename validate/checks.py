@@ -14,10 +14,13 @@ from core import io
 from core.config import load, section
 from core.grid import any_within
 from validate.backtest import backtest
+from validate.fixed_targets import block as fixed_targets_block
 from validate.injection import from_config as injection_from_config
 from validate.null import null_test
 from validate.policy import _block as policy_block
 from validate.power import _power_block
+from validate.signals import write_signals_report
+from validate.train import fit_site_model
 
 LENGTH_BINS = [("<8", 0, 8), ("8-12", 8, 12), ("12-15", 12, 15), ("15-24", 15, 24)]
 KEYS = ("recall", "injection", "skill", "calibration", "brier", "null")
@@ -335,6 +338,8 @@ def evaluate(results: Mapping[str, Any], simulated: bool) -> dict[str, dict[str,
         ),
         "power": reported("reported (#351 diagnostic)"),
         "policy": reported("reported (L6)"),
+        "fixed_targets": reported("reported (#334 evidence for p4.fixed_target_history)"),
+        "learning": reported("reported (L2 signals and the L4 site model, #429)"),
     }
     out = {}
     for name, rule in rules.items():
@@ -361,6 +366,22 @@ def write_report(results: Mapping[str, Any]) -> Path:
     return path
 
 
+def _learning(q: Mapping[str, Any] | None) -> dict[str, Any]:
+    """#429: L2 then L4 on the simulator, so fuse's learning layer has its inputs. write_signals_report writes
+    reports/signals.json (merged groups, null samples; fuse.combine and fit_site_model read it), then fit_site_model
+    writes fuse.learn.site_model_path() (fuse.learn and validate.policy read it). Seeds: learn.n_seeds_quick, or
+    validate.quick.learn_seeds in quick mode."""
+    learn = load(io.CONFIG_PATH)[0]["learn"]
+    seeds = list(range(int(learn["n_seeds_quick"] if q is None else q["learn_seeds"])))
+    signals = json.loads(write_signals_report(seeds).read_text())
+    model = fit_site_model(list(learn["regimes"]["train"]), seeds)
+    return {
+        "seeds": seeds,
+        "merged": signals["merged"],
+        "site_model": {k: model[k] for k in ("rung", "features", "metrics")},
+    }
+
+
 def run(quick: bool = False) -> Path:
     """make validate on the simulator: recall, p_boat calibration, interval coverage and recovery. quick (#343)
     takes the reduced counts in config validate.quick and stamps mode "quick", so the report is never read as the
@@ -382,6 +403,7 @@ def run(quick: bool = False) -> Path:
             grp[["x_m", "y_m"]].to_numpy(), b[["x_m", "y_m"]].to_numpy(), 300.0
         )
     table, brier = calibration(real["p_boat"].to_numpy(), outcome)
+    learning = _learning(q)  # before policy_block, which applies the site model it writes
     coverage = interval_coverage(
         io.read_stage("forecast/expected"), io.read_stage("aggregate/observed")
     )
@@ -404,6 +426,8 @@ def run(quick: bool = False) -> Path:
             ignore_index=True,
         ),
         "power": _power_block(),  # #351: which cells can ever flag
+        "fixed_targets": fixed_targets_block(),  # #334, wired in by #429
+        "learning": learning,
         "policy": policy_block() if q is None else policy_block(n_seeds=q["policy_seeds"]),  # L6
         "mode": "full" if q is None else "quick",
     }
