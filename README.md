@@ -279,7 +279,7 @@ Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). Setup: `scripts/setup.sh
 
 | make (Linux, macOS) | Windows (no make) | What it does |
 | --- | --- | --- |
-| `make sim` | `uv run python -m sim` | Synthetic region with known truth (every stage file) |
+| `make sim` | `uv run python -m sim` | Synthetic region with known truth: raw/ and the stage files up to `forecast/expected`, no `fuse/*` (#428) |
 | `make validate-quick` | `uv run python -m validate --quick` | Validation report with reduced counts (`"mode": "quick"`, about 55 min on a single core) |
 | `make validate` | `uv run python -m validate` | The full validation report |
 | `make demo` | `uv run python -m scripts.demo` | Every pipeline step on top of an existing validation report, ending with `data/export/snapshot.json` |

@@ -166,7 +166,8 @@ def interval_coverage(
 
 
 def simulator_recovery() -> dict[str, Any]:
-    """Planted site rank (by S, within 3 km of a true drop) and observed / expected ratio per event type (target 0.8-1.2)."""
+    """Planted site rank (by S, within 3 km of a true drop) and observed / expected ratio per event type (target 0.8-1.2).
+    Reads the real fuse/sites (detectors.run_cells -> fuse.run); the simulator writes no fuse/* (#428)."""
     truth = pd.read_parquet(io.truth_path())
     drop = truth[truth["kind"] == "drop"].iloc[0]
     sites = io.read_stage("fuse/sites").sort_values("S", ascending=False).reset_index(drop=True)
@@ -382,7 +383,11 @@ def run(quick: bool = False) -> Path:
     """make validate on the simulator: recall, p_boat calibration, interval coverage and recovery. quick (#343)
     takes the reduced counts in config validate.quick and stamps mode "quick", so the report is never read as the
     full result."""
+    from scripts.run_all import main as run_all
+
     q = load(io.CONFIG_PATH)[0]["validate"]["quick"] if quick else None
+    # #428: recovery ranks the real fuse/sites, never a simulator stand-in
+    run_all(["detectors", "fuse"])
     det = io.read_stage("detect/detections")
     truth = pd.read_parquet(io.truth_path())
     exposure = io.read_stage("coverage/exposure")

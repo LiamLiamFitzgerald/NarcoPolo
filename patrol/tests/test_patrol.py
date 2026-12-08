@@ -221,6 +221,11 @@ def world(tmp_path_factory):
     mp.setenv("NARCO_DATA", str(root / "data"))
     mp.setenv("NARCO_REPORTS", str(root / "reports"))
     simulate(load(io.CONFIG_PATH)[0], 20261127)
+    import detectors
+    import fuse
+
+    detectors.run_cells()  # patrol plans on the real fuse/sites: the simulator writes none (#428)
+    fuse.run()
     ship_plan()
     aircraft_plan()
     yield root, json.loads((root / "data" / "patrol" / "plan.json").read_text())

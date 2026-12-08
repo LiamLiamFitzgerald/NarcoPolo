@@ -47,7 +47,7 @@ def test_same_seed_same_files(world, tmp_path_factory):
         p.relative_to(other): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in other.rglob("*.parquet")
     }
-    assert first == second and len(first) == 15  # 14 stage files + truth
+    assert first == second and len(first) == 10  # 9 stage files + truth; no fuse/* (#428)
     assert io.read_stage("reference/cells").equals(cells)
     run(
         tmp_path_factory.mktemp("c"), mp, seed=1
@@ -59,7 +59,10 @@ def test_every_stage_file_reads_back_valid(world):
     data, mp = world
     mp.setenv("NARCO_DATA", str(data))
     for name in io.SCHEMAS:
-        assert len(io.read_stage(name)) > 0
+        if name.startswith("fuse/"):  # the real fuse writes these, never the simulator (#428)
+            assert not io.stage_path(name).exists()
+        else:
+            assert len(io.read_stage(name)) > 0
     assert (
         io.read_stage("forecast/expected")["fold"] == 0
     ).all()  # live forecast, like forecast.run (#172)
@@ -107,19 +110,6 @@ def test_no_dark_small_event_on_a_rough_pass(world):  # #90: rough passes look f
     rough = set(ex.loc[~ex["calm"], "time_utc"])
     assert rough and not ev[ev["event_type"] == "dark_small"]["time_utc"].isin(rough).any()
     assert not io.read_stage("detect/detections")["time_utc"].isin(rough).any()
-
-
-def test_new_contract_files_keep_their_invariants(world):  # #87, #88, #98
-    data, mp = world
-    mp.setenv("NARCO_DATA", str(data))
-    sites, links = io.read_stage("fuse/sites"), io.read_stage("fuse/links")
-    s = links.assign(w=links["L"] * 0.5 ** (links["age_days"] / 30)).groupby("site_id")["w"].sum()
-    assert (s.reindex(sites["site_id"]).fillna(0) - sites["S"].to_numpy()).abs().max() < 1e-9
-    assert set(io.read_stage("fuse/piers")["pier_id"]) == set(
-        io.read_stage("reference/piers")["pier_id"]
-    )
-    cells = io.read_stage("fuse/cells")
-    assert (cells["y"] > 0).all() and (cells["y_week"] > 0).all()
 
 
 @pytest.mark.slow
@@ -252,41 +242,23 @@ def test_closed_areas_layer_and_illegal_fishing_inside_the_closure(world):  # #3
     assert set(weeks) == {12, 13, 14}  # sim.illegal_fishing_weeks, ISO weeks from the first Monday
     drop = truth[truth["kind"] == "drop"]
     assert not drop["cell_id"].isin(inside).any()
-    sites = io.read_stage("fuse/sites")
-    assert not sites["site_id"].isin(inside).any()
     normal = truth[truth["kind"] == "fishing_boat"]
     assert len(normal) > 1000 and (truth["kind"] == "fishing_boat_ais").sum() < len(
         normal
     )  # mostly no AIS
 
 
-def test_fisheries_stand_in_finds_the_closure_and_not_the_drop_site(world):  # #321 known answer
-    data, mp = world
-    mp.setenv("NARCO_DATA", str(data))
-    f = io.read_stage("fuse/fisheries")
-    assert (
-        len(f) and (f["lens"] == "fisheries").all() and f["flag"].all() and (f["y_fish"] > 1).all()
-    )
-    assert f["cell_id"].head(10).isin(_closure_cells()).all() and f["in_closed_area"].head(10).all()
-    truth = pd.read_parquet(data / "sim" / "truth.parquet")
-    assert not f["cell_id"].isin(set(truth.loc[truth["kind"] == "drop", "cell_id"])).any()
-    assert (f["top_harbours"].map(len) == f["top_harbours_hours"].map(len)).all()
-
-
 @pytest.mark.slow
 def test_new_streams_leave_the_old_world_unchanged(world, tmp_path):
     """#346: the same seed with no fishing at all gives the same drops, pick-ups, dark_small and slowdown events,
-    detections (before the fishing rows) and fuse/sites."""
+    and detections (before the fishing rows)."""
     data, mp = world
     cfg, _ = load(io.CONFIG_PATH)
     off = {"fishing_rate_inshore": 0, "fishing_rate_offshore": 0, "illegal_fishing_rate": 0}
     mp.setenv("NARCO_DATA", str(tmp_path / "data"))
     mp.setenv("NARCO_RAW", str(tmp_path / "raw"))
     simulate({**cfg, "sim": {**cfg["sim"], **off}}, 20261127)
-    bare = {
-        n: io.read_stage(n)
-        for n in ("match/events", "detect/detections", "fuse/sites", "fuse/cells")
-    }
+    bare = {n: io.read_stage(n) for n in ("match/events", "detect/detections")}
     bare_truth = pd.read_parquet(io.truth_path())
     mp.setenv("NARCO_DATA", str(data))
     assert not bare_truth["kind"].isin(_FISH).any()
@@ -307,19 +279,6 @@ def test_new_streams_leave_the_old_world_unchanged(world, tmp_path):
     pd.testing.assert_frame_equal(
         det.iloc[: len(bare["detect/detections"])], bare["detect/detections"]
     )
-    pd.testing.assert_frame_equal(io.read_stage("fuse/sites"), bare["fuse/sites"])
-    # #321: dark_small now includes the fishing fleet (P4's rule), so only its cell scores move; slowdowns don't
-    cells, bare_cells = io.read_stage("fuse/cells"), bare["fuse/cells"]
-    key = [
-        "cell_id",
-        "date",
-        "p_mid",
-    ]  # U is a rank over all types, so it shifts; slowdown p_mid must not
-
-    def slow(c):
-        return c.loc[c["event_type"] == "slowdown", key].reset_index(drop=True)
-
-    pd.testing.assert_frame_equal(slow(cells), slow(bare_cells))
 
 
 def test_slowdowns_cover_the_whole_ship_history(world):  # #273
