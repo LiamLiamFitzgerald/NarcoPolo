@@ -312,6 +312,9 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "bh_flag": _flag(),
             "recurrence": _num(int, ge=0),
             "followup_unobserved": _num(int, ge=0),
+            "followup_pending": _num(
+                int, ge=0
+            ),  # #439: slowdowns whose follow-up window is still open at T
             "agreement": _num(int, ge=0, le=4),
             "reasons": _str_list(),
             "top_piers": _str_list(),
