@@ -631,7 +631,16 @@ def test_fisheries_sites_carry_their_fields_and_no_made_up_drop_off_numbers():
     assert s["in_closed_area"] is None  # NA: no closed-areas layer covers the cell, never "outside"
     assert s["top_piers"] == ["p1", "p2"] and s["top_pier_minutes"] == [30.0, 75.0]
     assert abs(s["lon"] + 8.9857) < 1e-3  # the cell centre, 1 km east of its corner
-    for k in ("S", "p_perm", "bh_flag", "recurrence", "agreement", "followup_unobserved", "p_site"):
+    for k in (
+        "S",
+        "p_perm",
+        "bh_flag",
+        "recurrence",
+        "agreement",
+        "followup_unobserved",
+        "followup_pending",
+        "p_site",
+    ):
         assert s[k] is None, k
     assert s["links"] == [] and s["timeline"] == [] and set(s["checks"].values()) == {None}
 

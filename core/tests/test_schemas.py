@@ -136,6 +136,7 @@ VALID = {
         bh_flag=True,
         recurrence=2,
         followup_unobserved=0,
+        followup_pending=0,
         agreement=3,
         reasons=["recurs"],
         top_piers=["p1"],

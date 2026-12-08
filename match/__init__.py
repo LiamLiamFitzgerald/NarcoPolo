@@ -12,9 +12,7 @@ from match.events import (
     _dark_medium_events,
     dark_small_events,
     match,
-    ship_key,
     slowdowns_from_presence,
-    slowdowns_from_tracks,
     write_events,
 )
 
@@ -22,9 +20,7 @@ __all__ = [
     "dark_small_events",
     "match",
     "run",
-    "ship_key",
     "slowdowns_from_presence",
-    "slowdowns_from_tracks",
     "write_events",
 ]
 

@@ -165,12 +165,7 @@ def _evaluate(
 
 def evaluate(policy: str, regime: str, seeds: Iterable[int]) -> pd.DataFrame:
     """One row per seed: regret vs the oracle, weeks to first find, finds per patrol-hour, coverage entropy."""
-    deps = _real_deps()
-    if deps is None:
-        raise ImportError(
-            "needs sim.patrol_outcome (#150), patrol.bandit (#151), fuse.learn (#152)"
-        )
-    return _evaluate([policy], regime, seeds, deps)
+    return _evaluate([policy], regime, seeds, _real_deps())
 
 
 def _summary(frame: pd.DataFrame) -> list[dict[str, Any]]:
@@ -185,12 +180,10 @@ def _summary(frame: pd.DataFrame) -> list[dict[str, Any]]:
     ]
 
 
-def _block(deps: _Deps | None = None, n_seeds: int | None = None) -> dict[str, Any] | None:
+def _block(deps: _Deps | None = None, n_seeds: int | None = None) -> dict[str, Any]:
     """The `policy` block of reports/validation.json, train and held-out regimes kept apart.
-    None while a dependency (#150, #151, #152) is missing. n_seeds overrides learn.n_seeds_quick (#343)."""
+    n_seeds overrides learn.n_seeds_quick (#343)."""
     deps = deps or _real_deps()
-    if deps is None:
-        return None
     learn = load(io.CONFIG_PATH)[0]["learn"]
     seeds = range(
         int(learn["n_seeds_quick"]) if n_seeds is None else n_seeds
@@ -203,32 +196,16 @@ def _block(deps: _Deps | None = None, n_seeds: int | None = None) -> dict[str, A
     }
 
 
-def _module(name: str) -> Any:
-    try:
-        return importlib.import_module(name)
-    except ImportError:
-        return None
+def _real_deps() -> _Deps:
+    """The real modules. patrol is imported by name: tach.toml keeps it out of validate's static imports."""
+    from sim import patrol_outcome
+
+    return _Deps(
+        world=_real_world, outcome=patrol_outcome, bandit=importlib.import_module("patrol.bandit")
+    )
 
 
-def _attr(module: str, name: str) -> Any:
-    return getattr(_module(module), name, None)
-
-
-def _real_deps() -> _Deps | None:
-    """The real modules, imported lazily so validate runs before #150, #151 and #152 land."""
-    outcome = _attr("sim", "patrol_outcome")
-    bandit = _module("patrol.bandit")
-    site_value = _attr("fuse.learn", "site_value")
-    if (
-        outcome is None
-        or site_value is None
-        or not all(hasattr(bandit, f) for f in ("prior", "update", "sample"))
-    ):
-        return None
-    return _Deps(world=_real_world, outcome=outcome, bandit=bandit)
-
-
-def _real_world(regime: str, seed: int) -> _Season:  # pragma: no cover - runs once #150-#152 land
+def _real_world(regime: str, seed: int) -> _Season:
     """Simulate one season into a temporary data root and keep everything the weekly loop needs in memory."""
     patrol = importlib.import_module("patrol")
     fuse = importlib.import_module("fuse")

@@ -29,21 +29,20 @@ def _cfg() -> Mapping[str, Any]:
     return load(Path(__file__).resolve().parent.parent / "config.yaml")[0]
 
 
-def covered_frac(
-    footprint: BaseGeometry, cells: gpd.GeoDataFrame, sea: BaseGeometry | None = None
-) -> pd.Series:
-    """area(footprint & cell & sea) / full cell area, so a half-land cell reaches at most 0.5. Without a sea geometry
-    the cell's sea_frac stands in for it (exact when the sea spreads evenly across the part the footprint covers)."""
-    full = cells.area
-    if sea is not None:
-        part = cells.intersection(footprint.intersection(sea)).area
-    else:
-        part = cells.intersection(footprint).area
-        if "sea_frac" in cells:
-            part = part * cells["sea_frac"]
-    return pd.Series(
-        (part / full).clip(0, 1).to_numpy(float), index=cells.index, name="covered_frac"
-    )
+def sea_part(cells: gpd.GeoDataFrame, land: BaseGeometry) -> gpd.GeoSeries:
+    """Each cell's sea: the cell minus the land polygon (reference/land, UTM). Compute once, reuse for every pass."""
+    return gpd.GeoSeries(cells.geometry.difference(land), index=cells.index, crs=cells.crs)
+
+
+def covered_frac(footprint: BaseGeometry, sea: gpd.GeoSeries) -> pd.Series:
+    """area(footprint & cell & sea) / area(cell & sea), from geometry (`sea` is sea_part). A half-land cell whose sea is
+    fully under the footprint reads 1; exposure_small scales it by the cell's sea share. A cell with no sea has nothing
+    to cover: NaN, never 0 (Design principle 4)."""
+    full = sea.area.to_numpy(float)
+    part = sea.intersection(footprint).area.to_numpy(float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        frac = np.where(full > 0, np.clip(part / full, 0, 1), np.nan)
+    return pd.Series(frac, index=sea.index, name="covered_frac")
 
 
 def _read_era5(path: Path) -> dict[str, np.ndarray]:
@@ -186,10 +185,16 @@ def post_storm(
     return pd.Series((window > storm_hs_m).sum(0) >= hours, index=cells.index, name="post_storm")
 
 
-def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> pd.DataFrame:
-    """One row per 2 km cell and pass. `passes`: pass_id, time_utc, footprint (UTM), downloaded.
-    exposure_small = covered_frac x calm; a pass not downloaded gives 0 everywhere, even where calm. post_storm per A9."""
+def build_exposure(
+    passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any, land: BaseGeometry
+) -> pd.DataFrame:
+    """One row per 2 km cell and pass. `passes`: pass_id, time_utc, footprint (UTM), downloaded; `land`: the
+    reference/land polygon in UTM, so covered_frac is exact on the cell's sea (#434), with no sea_frac stand-in.
+    exposure_small = covered_frac x the cell's sea share x calm, i.e. area(footprint & sea) / full cell area, so rates
+    stay per full sea cell; a pass not downloaded gives 0 everywhere, even where calm. post_storm per A9."""
     fine = cells[cells["level"] == 2000]
+    sea = sea_part(fine, land)
+    sea_share = (sea.area / fine.area).to_numpy(float)
     rows = []
     for pass_id, time_utc, footprint, downloaded in zip(
         passes["pass_id"],
@@ -199,7 +204,7 @@ def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> 
         strict=True,
     ):
         time_utc = pd.Timestamp(time_utc)
-        cov = covered_frac(footprint, fine)
+        cov = covered_frac(footprint, sea)
         wind, hs = weather_at(era5, fine, time_utc)
         ok = calm(wind, hs)
         frame = pd.DataFrame(
@@ -211,7 +216,7 @@ def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> 
                 "wind_ms": wind.to_numpy(),
                 "hs_m": hs.to_numpy(),
                 "calm": ok.to_numpy(),
-                "exposure_small": (cov * ok * bool(downloaded)).to_numpy(),
+                "exposure_small": cov.to_numpy() * sea_share * ok.to_numpy() * bool(downloaded),
                 "post_storm": post_storm(era5, fine, time_utc).to_numpy(),
             }
         )
@@ -286,7 +291,9 @@ def run() -> None:
     raw = io.raw_root()
     era5 = _read_era5(raw / "era5.nc") if (raw / "era5.nc").exists() else None
     cells = gpd.GeoDataFrame(io.read_stage("reference/cells")).to_crs(32629)
+    # the real land polygon, read loudly: read_stage raises if reference/land is missing (no sea_frac fallback, #434)
+    land = gpd.GeoDataFrame(io.read_stage("reference/land")).to_crs(32629).geometry.union_all()
     io.write_stage(
-        "coverage/exposure", build_exposure(_read_passes(raw / "s1"), cells, era5), "real"
+        "coverage/exposure", build_exposure(_read_passes(raw / "s1"), cells, era5, land), "real"
     )
     io.write_stage("coverage/weather_daily", _weather_daily(era5, cells), "real")

@@ -1,8 +1,6 @@
-"""Matching to GFW SAR, dark_small events, slowdowns, ship_key, events.parquet."""
+"""Matching to GFW SAR, dark_small events, slowdowns, events.parquet."""
 
-import hashlib
 import logging
-import os
 from typing import Literal
 
 import numpy as np
@@ -10,9 +8,8 @@ import pandas as pd
 from scipy import optimize
 
 from core import io
-from core.grid import FINE, cell_ids
 from core.schemas import SCHEMAS
-from match._common import CFG, KN_TO_MS, RAW_ID_COLUMNS
+from match._common import CFG, RAW_ID_COLUMNS
 
 EVENTS_COLUMNS = list(SCHEMAS["match/events"].columns)
 
@@ -133,73 +130,6 @@ def slowdowns_from_presence(
         + pd.to_datetime(ev["date"]).dt.strftime("%Y%m%d")
     )
     return _events(ev.assign(duration_min=ev["hours"] * 60, ship_key=None))
-
-
-def _ship_slowdowns(t: pd.DataFrame) -> list[dict]:
-    """Per-ship rule on one ship's pings (sorted): cruise >= cruise_kn in the previous hour, then
-    a rolling median < slow_kn for >= slow_min, with enough pings and no gap > ais_window_min."""
-    gap = pd.Timedelta(minutes=CFG["ais_window_min"])
-    med = (
-        t.rolling(f"{CFG['rolling_median_min']}min", on="time_utc")["speed_ms"].median().to_numpy()
-    )
-    slow = med < CFG["slow_kn"] * KN_TO_MS
-    seg = np.cumsum(
-        ~slow | (t["time_utc"].diff() > gap).to_numpy()
-    )  # new id at every fast ping or long gap
-    out = []
-    for s_id in np.unique(seg[slow]):
-        g = t[(seg == s_id) & slow]
-        start, end = g["time_utc"].iloc[0], g["time_utc"].iloc[-1]
-        prev = t[(t["time_utc"] >= start - pd.Timedelta(hours=1)) & (t["time_utc"] < start)]
-        if (
-            len(g) >= CFG["min_pings_slow"]
-            and end - start >= pd.Timedelta(minutes=CFG["slow_min"])
-            and len(prev) >= CFG["min_pings_cruise_hour"]
-            and prev["speed_ms"].median() >= CFG["cruise_kn"] * KN_TO_MS
-        ):
-            out.append({"time_utc": start, "x_m": g["x_m"].median(), "y_m": g["y_m"].median(),
-                        "duration_min": (end - start).total_seconds() / 60})  # fmt: skip
-    return out
-
-
-def slowdowns_from_tracks(
-    ais: pd.DataFrame, *, cells: pd.DataFrame, era5: pd.DataFrame
-) -> pd.DataFrame:
-    """Per-ship slowdowns, only if a track source turns up. Never interpolates a slowdown into existence.
-
-    era5: coverage/weather_daily, as for slowdowns_from_presence.
-    TODO(P2): assumed ais columns: ship_id, time_utc, x_m, y_m, sog_kn, ship_type. Raw ids are
-    hashed to ship_key here and never leave this function.
-    """
-    types = np.zeros(len(ais), bool)
-    for lo, hi in CFG["ship_types"]:
-        types |= ais["ship_type"].between(lo, hi).to_numpy()
-    a = ais[types].assign(speed_ms=ais["sog_kn"] * KN_TO_MS).sort_values(["ship_id", "time_utc"])
-    rows = [
-        r | {"ship_key": ship_key(sid)}
-        for sid, t in a.groupby("ship_id")
-        for r in _ship_slowdowns(t.reset_index())
-    ]
-    ev = pd.DataFrame(rows, columns=["time_utc", "x_m", "y_m", "duration_min", "ship_key"])
-    ev["cell_id"] = cell_ids(ev["x_m"], ev["y_m"], FINE) if len(ev) else []
-    ev["date"] = ev["time_utc"].dt.tz_convert(None).dt.normalize() if len(ev) else []
-    ev = _outside_exclusion_and_calm(ev, cells, era5)
-    ev["event_id"] = [
-        "slowdown-" + k[:12] + "-" + t.strftime("%Y%m%dT%H%M")
-        for k, t in zip(ev["ship_key"], ev["time_utc"], strict=True)
-    ]
-    return _events(ev)
-
-
-def ship_key(ship_id) -> str:
-    """Salted SHA-256 of a raw ship id. The salt comes from the environment, never from code or files.
-
-    Unsalted, a hash of a 9-digit MMSI is reversible by brute force, so a missing salt is an error.
-    """
-    salt = os.environ.get(CFG["ship_key_salt_env"])
-    if not salt:
-        raise RuntimeError(f"set {CFG['ship_key_salt_env']} before hashing ship ids")
-    return hashlib.sha256(f"{salt}:{ship_id}".encode()).hexdigest()
 
 
 def write_events(
