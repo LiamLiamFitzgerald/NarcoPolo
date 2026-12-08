@@ -133,7 +133,7 @@ def test_promotion_needs_a_gain_beyond_two_standard_errors_and_no_worse_brier():
 def test_midp_matches_poisson_at_integers_and_interpolates_soft_counts():
     mu = np.array([2.0, 2.0, 2.0])
     c = np.array([3.0, 4.0, 3.5])
-    p = 10 ** -train._midp(c, mu)
+    p = 10 ** -train._midp(c, mu, np.ones(3))  # phi = 1: Poisson
     exact = poisson.sf(c[:2], mu[:2]) + 0.5 * poisson.pmf(c[:2], mu[:2])
     assert np.allclose(p[:2], exact) and np.isclose(p[2], exact.mean())
 
@@ -153,7 +153,7 @@ def test_scores_skip_unobserved_rows_and_cusum_only_looks_back():
     obs.loc[(obs["cell_id"] == "2000_0_0") & (obs["date"] == days[16]), "count"] = (
         5.0  # week 3 burst
     )
-    exp = obs[["cell_id", "date", "event_type"]].assign(mu=0.1, fold=0)
+    exp = obs[["cell_id", "date", "event_type"]].assign(mu=0.1, phi=1.0, fold=0)
     s = train._scores(obs, exp)
     assert len(s[s["cell_id"] == "2000_5_5"]) == 2  # no row for the unseen week, not a zero
     hot = s[s["cell_id"] == "2000_0_0"].sort_values("date")

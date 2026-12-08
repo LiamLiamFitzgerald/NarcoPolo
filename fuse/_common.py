@@ -1,4 +1,4 @@
-"""Private: P6 parameters and the provenance of an input stage file (tach forbids importing detectors/)."""
+"""Private: P6 parameters and the provenance of an input stage file."""
 
 import json
 

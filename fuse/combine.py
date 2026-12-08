@@ -7,17 +7,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from statsmodels.stats.multitest import multipletests
 
 from core import io
 from core.config import load
+from core.stats import bh
 
 log = logging.getLogger(__name__)
-
-
-def _bh(p: np.ndarray, q: float) -> np.ndarray:
-    """Benjamini-Hochberg once over the whole set."""
-    return multipletests(p, alpha=q, method="fdr_bh")[0] if len(p) else np.zeros(0, bool)
 
 
 def signals() -> dict:
@@ -100,7 +95,7 @@ def cct(pvalues: pd.DataFrame, weights: pd.Series) -> pd.Series:
 
 def flags(p_comb: pd.Series, q: float, threshold: float | None = None) -> pd.Series:
     """comb_flag: BH at q across sites; with a calibrated threshold also p_comb <= threshold."""
-    f = _bh(p_comb.to_numpy(float), q)
+    f = bh(p_comb.to_numpy(float), q)
     if threshold is not None:
         f &= p_comb.to_numpy(float) <= threshold
     return pd.Series(f, index=p_comb.index, name="comb_flag")
@@ -116,6 +111,6 @@ def agreement_merged(pvalues: pd.DataFrame, merged: list[list[str]], q: float) -
         pg = cct(pvalues[cols], pd.Series(1 / len(cols), index=cols))
         ok = pg.notna().to_numpy()
         hit = np.zeros(len(pg), bool)
-        hit[ok] = _bh(pg.to_numpy(float)[ok], q)
+        hit[ok] = bh(pg.to_numpy(float)[ok], q)
         n += hit.astype(int)
     return n

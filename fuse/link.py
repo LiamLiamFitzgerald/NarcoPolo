@@ -6,11 +6,11 @@ from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
-from statsmodels.stats.multitest import multipletests
 
 from core import io
 from core.grid import FINE, centroid, neighbours
 from core.schemas import SCHEMAS
+from core.stats import bh
 from fuse._common import _CFG, PARAMS, RADAR_HISTORY_DAYS, _provenance
 from fuse.features import site_features
 from fuse.learn import _add_learning_columns
@@ -565,7 +565,7 @@ def _scored_sites(
     flag = np.zeros(len(out), bool)
     if PARAMS["site_flags"] and tested.any():  # #269: off while the shift test is replaced
         p_t = out.loc[tested, "p_perm"]
-        flag[tested] = multipletests(p_t, alpha=PARAMS["fdr_q"], method="fdr_bh")[0]
+        flag[tested] = bh(p_t, PARAMS["fdr_q"])
     out["bh_flag"] = flag
     agree = _small_rows(cells).set_index(["cell_id", "date"])["agreement"]
     strongest = _strongest(slow, u_small, agree, nbrs)

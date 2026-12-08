@@ -1,10 +1,11 @@
-"""The simulator's own Gi* and CUSUM for its stand-in fuse/cells (#167). Own code: nothing from detectors/ is
-imported, so a bug in P6's detectors cannot hide in the simulator too. Formulas: docs/shared.md (Gi* of y over
+"""The simulator's own Gi* and CUSUM for its stand-in fuse/cells (#167). Nothing from detectors/ is imported, so a
+bug in P6's detectors cannot hide in the simulator too; the CUSUM is core.stats.cusum (DECISIONS #424). Formulas: docs/shared.md (Gi* of y over
 binary distance-band weights, self included; A1 Poisson likelihood-ratio CUSUM)."""
 
 import numpy as np
 import pandas as pd
 
+from core import stats
 from core.grid import FINE
 
 
@@ -19,17 +20,12 @@ def cusum(
 ) -> np.ndarray:
     """Per (cell, event type) over its observed days in order, phi = 1: S = max(0, S + C ln rho - (rho - 1) mu).
     Each row gets S before the reset to 0 that follows S > h."""
-    inc = c * np.log(rho) - (rho - 1) * mu
     order = np.lexsort((day, kind, cell))
     out = np.zeros(len(c))
-    s, prev = 0.0, None
-    for i in order:
-        if (cell[i], kind[i]) != prev:
-            s, prev = 0.0, (cell[i], kind[i])
-        s = max(0.0, s + inc[i])
-        out[i] = s
-        if s > h:
-            s = 0.0
+    key = pd.Series(list(zip(cell[order], kind[order], strict=True)))
+    for idx in key.groupby(key, sort=False).indices.values():
+        rows = order[idx]
+        out[rows] = stats.cusum(c[rows], mu[rows], np.ones(len(rows)), rho, h)
     return out
 
 

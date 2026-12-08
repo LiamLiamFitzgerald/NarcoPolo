@@ -20,6 +20,7 @@ from shapely.geometry import Point, box
 from core import io
 from core.config import Config
 from core.grid import COARSE, FINE, _origin, cell_id, parent
+from core.stats import bh, tail_pmid
 from sim._scores import cusum, gi_star
 from sim.raw import _refuse_real_raw, write_raw
 from sim.regimes import REGIMES, plant
@@ -278,16 +279,6 @@ def _make_weather(cfg: Config, days: int, seed: int) -> pd.DataFrame:
     return pd.DataFrame({"wind_ms": wind, "hs_m": hs, "rough": wind >= cfg["sim"]["rough_wind_ms"]})
 
 
-def _bh(p: np.ndarray, q: float) -> np.ndarray:
-    """Benjamini-Hochberg flags at level q."""
-    out = np.zeros(len(p), bool)
-    order = np.argsort(p)
-    passed = p[order] <= q * (np.arange(1, len(p) + 1) / max(len(p), 1))
-    if passed.any():
-        out[order[: np.flatnonzero(passed).max() + 1]] = True
-    return out
-
-
 def _fisheries(
     cfg: Config,
     f: pd.DataFrame,
@@ -318,8 +309,8 @@ def _fisheries(
     )
     w = m.groupby(["cell_id", "week"], as_index=False, sort=True)[["count", "mu", "lo", "hi"]].sum()
     c = np.round(w["count"].to_numpy())
-    w["p_mid"] = poisson.sf(c, w["mu"]) + 0.5 * poisson.pmf(c, w["mu"])
-    w["flag"] = _bh(w["p_mid"].to_numpy(), cfg["p6"]["fdr_q"])
+    w["p_mid"] = tail_pmid(c, w["mu"], 1.0)
+    w["flag"] = bh(w["p_mid"].to_numpy(), cfg["p6"]["fdr_q"])
     top = w["count"] + 0.5
     w["y_fish"], w["y_fish_lo"], w["y_fish_hi"] = (
         top / (w["mu"] + 0.5),
@@ -844,13 +835,13 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         }
     )
 
-    # fuse/cells: observed rows only; mid-p tail, Benjamini-Hochberg at q = 0.1
+    # fuse/cells: observed rows only; mid-p tail, Benjamini-Hochberg at p6.fdr_q (core.stats)
     # dark_medium is left out of this stand-in (P6 decides whether it enters fuse/cells); it feeds fuse/fisheries
     fisheries_in = f["exposure"].to_numpy() > 0
     seen = fisheries_in & (f["event_type"].to_numpy() != "dark_medium")
     ci = np.round(f["count"].to_numpy()[seen])
-    pmid = poisson.sf(ci, mu[seen]) + 0.5 * poisson.pmf(ci, mu[seen])
-    bh = _bh(pmid, 0.1)
+    pmid = tail_pmid(ci, mu[seen], 1.0)
+    flag = bh(pmid, config["p6"]["fdr_q"])
     u = pd.Series(-pmid).rank(pct=True).to_numpy()
     fc = f[seen]
     fuse_cells = pd.DataFrame(
@@ -859,7 +850,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "date": [dates[d] for d in fc["day"]],
             "event_type": fc["event_type"].to_numpy(),
             "p_mid": pmid,
-            "bh_flag": bh,
+            "bh_flag": flag,
             "context": 0.5,
             "U": u,
             "agreement": (u >= 0.9).astype(int),
