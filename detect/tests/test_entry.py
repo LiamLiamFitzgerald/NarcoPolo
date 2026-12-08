@@ -28,14 +28,16 @@ def _plant_in_a_calm_chip(ex: pd.DataFrame, db: float) -> tuple[str, float, floa
     the first simulator chip whose pass is calm there. Returns (pass_id, x_m, y_m) of the target's centre."""
     import rasterio
 
-    from detect._common import cell_ids
+    from core.grid import FINE, cell_ids
 
     for js in sorted((io.raw_root() / "s1").glob("*.json")):
         pid = json.loads(js.read_text())["pass_id"]
         with rasterio.open(js.with_suffix(".tif"), "r+") as f:
             r, c = f.height // 2, f.width // 2
             x, y = f.transform @ (c + 1, r + 1)  # the corner shared by the 4 pixels
-            calm = ex["calm"] & (ex["pass_id"] == pid) & (ex["cell_id"] == cell_ids([x], [y])[0])
+            calm = (
+                ex["calm"] & (ex["pass_id"] == pid) & (ex["cell_id"] == cell_ids([x], [y], FINE)[0])
+            )
             if calm.any():
                 b = f.read().astype(np.int32)
                 b[:, r : r + 2, c : c + 2] += round(db * 100)

@@ -12,7 +12,7 @@ RAW_ID = "250123456"  # a made-up 9-digit MMSI-like id
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setattr(
-        "core.grid._origin", lambda: (0.0, 0.0)
+        "core.grid.origin", lambda: (0.0, 0.0)
     )  # cells 2000_0_0, 2000_1_0, ... at the origin
 
 

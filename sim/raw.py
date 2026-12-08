@@ -20,7 +20,7 @@ from scipy.io import netcdf_file
 
 from core import io
 from core.crs import to_utm, to_wgs84
-from core.grid import FINE, _origin, cell_id, cell_index
+from core.grid import FINE, cell_id, cell_index, origin
 from sim.world import SimWorld
 
 # TODO(P1): not in the spec; move into config.yaml sim: once the raw issue settles
@@ -42,7 +42,7 @@ def _ll(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _gfw_sar(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
     """Ships inside a pass footprint on the pass day (the rule simulate uses for ghosts), plus long detected boats."""
-    x0, _ = _origin()
+    x0, _ = origin()
     p, sh = world.passes, world.ships
     k = (
         sh["day"]
@@ -79,7 +79,7 @@ def _gfw_sar(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
 
 def _presence_rows(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
     """Slowdown hours in the slow bin where each ship stopped; transit hours in the fast bin along the lane."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     sh = world.ships
     lane = world.fine[world.fine["lane"]]
     span = np.arange(world.history_start, world.days)  # presence covers the ship history (#273)
@@ -143,7 +143,7 @@ def _era5(world: SimWorld, rng: np.random.Generator, path: Path) -> None:
     u, v = hour(w["wind_ms"] * np.sin(theta)), hour(w["wind_ms"] * np.cos(theta))
     swh = hour(w["hs_m"])
     # land: north of the simulated shore line
-    _, y0 = _origin()
+    _, y0 = origin()
     shore = world.fine[world.fine["iy"] == world.fine["iy"].max()]
     shore_y = y0 + (shore["iy"].iloc[0] + shore["sea_frac"].iloc[0]) * FINE
     glon, glat = np.meshgrid(lon, lat)

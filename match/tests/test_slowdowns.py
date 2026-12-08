@@ -17,7 +17,7 @@ def _era5(hs_by_cell, date="2026-11-03"):
 @pytest.fixture(autouse=True)
 def grid(monkeypatch):
     monkeypatch.setattr(
-        "core.grid._origin", lambda: (0.0, 0.0)
+        "core.grid.origin", lambda: (0.0, 0.0)
     )  # cells 2000_0_0, 2000_1_0, ... at the origin
 
 

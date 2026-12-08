@@ -8,8 +8,9 @@ import numpy as np
 import pandas as pd
 
 from core import io
+from core.grid import FINE, cell_ids
 from core.schemas import SCHEMAS
-from detect._common import CFG, cell_ids
+from detect._common import CFG
 from detect.cfar import (
     _censored_background,
     alpha,
@@ -126,7 +127,7 @@ def run_pass(
         pd.Series(meta["start_time"], index=cands.index), utc=True
     )  # naive = UTC
     cands["cell_id"] = (
-        cell_ids(cands["x_m"].to_numpy(), cands["y_m"].to_numpy()) if len(cands) else []
+        cell_ids(cands["x_m"].to_numpy(), cands["y_m"].to_numpy(), FINE) if len(cands) else []
     )
     cands["det_id"] = [f"{pass_id}-{i}" for i in range(len(cands))]
     return cands.astype(
