@@ -256,7 +256,9 @@ def test_snapshot_positions_lie_in_the_region_and_plan_stops_have_positions(worl
         r["lon_min"] <= p["lon"] <= r["lon_max"] and r["lat_min"] <= p["lat"] <= r["lat_max"]
     )
     # real fuse sites (#428) can sit on the simulated grid's edge cells, which reach past region_bbox: on the grid
-    lo_x, lo_y, hi_x, hi_y = io.read_stage("reference/cells").to_crs(4326).total_bounds
+    lo_x, lo_y, hi_x, hi_y = (
+        gpd.GeoDataFrame(io.read_stage("reference/cells")).to_crs(4326).total_bounds
+    )
     assert snap["sites"] and all(
         lo_x <= s["lon"] <= hi_x and lo_y <= s["lat"] <= hi_y for s in snap["sites"]
     )
