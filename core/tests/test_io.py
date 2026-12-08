@@ -260,7 +260,9 @@ def test_has_stage_means_written_and_still_lets_read_stage_refuse_a_stale_file(s
     assert not io.has_stage("reference/land")  # layers.gpkg exists, but this layer has no stamp
     io.write_stage("aggregate/observed", frame("aggregate/observed"), "simulated")
     assert io.has_stage("aggregate/observed")
-    sandbox.write_text(sandbox.read_text().replace("ship_history_days: 730", "ship_history_days: 731"))
+    sandbox.write_text(
+        sandbox.read_text().replace("ship_history_days: 730", "ship_history_days: 731")
+    )
     assert io.has_stage("aggregate/observed")
     with pytest.raises(ValueError, match="stale"):
         io.read_stage("aggregate/observed")
