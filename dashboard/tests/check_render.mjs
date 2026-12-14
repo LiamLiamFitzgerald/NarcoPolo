@@ -46,7 +46,7 @@ for (const mode of ["light", "dark"]) {
       const { page, errors, requests } = await open(snap, { viewport: { width, height: 900 }, colorScheme: mode });
       const tag = `${mode} ${width}px ${label}`;
       check(await page.evaluate(() => document.documentElement.dataset.mode) === mode, `${tag}: theme follows the system`);
-      check((await page.textContent("#banner")).includes(`Data: ${label}`), `${tag}: chip shows the data label`);
+      check((await page.textContent("#banner .label")).toLowerCase().includes(`${label} data`), `${tag}: chip shows the data label`);
       check(await page.getAttribute("#banner", "data-label") === label, `${tag}: chip is styled for the label`);
       const land = snap.basemap.features.filter(f => f.properties?.kind === "land").length;
       check(land === 0 || (await page.locator("#base path.land").count()) > 0, `${tag}: land drawn when the snapshot has it`);
@@ -161,9 +161,11 @@ for (const mode of ["light", "dark"]) {
   const areas = base.basemap.features.filter(f => f.properties?.kind === "closed_area").length;
   const drawn = await page.locator("#ov-closed path.closed").count();
   check(areas ? drawn >= areas : drawn === 0, `closed areas: ${drawn} drawn for ${areas} in the snapshot`);
-  await page.click("#t-closed");
-  check(await page.locator("#ov-closed").evaluate(g => g.style.display) === "none", "closed-areas toggle hides the overlay");
-  await page.click("#t-closed");
+  if (areas) { // #516: no button without areas
+    await page.click("#t-closed");
+    check(await page.locator("#ov-closed").evaluate(g => g.style.display) === "none", "closed-areas toggle hides the overlay");
+    await page.click("#t-closed");
+  } else check(await page.locator("#t-closed").isHidden(), "closed-areas toggle hidden without areas");
   // #370: a full report (no mode) never says quick
   check(!(await page.textContent("#validation")).includes("Quick validation"), "full validation is not labelled quick");
   // site card evidence (#314), "we checked" (#317) and the mission mix (#316); placeholders read "not available yet"
