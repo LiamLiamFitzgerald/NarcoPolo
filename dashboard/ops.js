@@ -18,7 +18,6 @@ const projection = (lon0, lat0) => ({
   inv: (x, y) => { const xr = x * R, d = (y + lat0) * R; return [lon0 + Math.atan2(Math.sinh(xr), Math.cos(d)) / R, Math.asin(Math.sin(d) / Math.cosh(xr)) / R]; },
 });
 
-
 function start(host, snap, api, cfg = {}) {
   const product = cfg.product ?? "sec", LENS = product === "fish" ? "fisheries" : "dropoff", FISH = product === "fish";
   const sites = snap.sites.filter(s => s.lon != null && (s.lens ?? "dropoff") === LENS);
@@ -57,11 +56,11 @@ function start(host, snap, api, cfg = {}) {
   const reps = window.NPREP?.all().filter(r => r.product === "fish") ?? [];
   const repWeek = reps.filter(r => Date.now() - Date.parse(r.at) < 7 * 864e5).length;
   host.innerHTML = `
-  <div class="ops-kpis">
+  <div class="ops-kpis" style="--kpis:${FISH || reps.length ? 4 : 3}">
     ${FISH ? `<button class="kpi" data-go="fisheries"><span>Areas above normal</span><b>${nFish}</b>${fishBars}<em>dark fishing activity against normal</em></button>`
       : `<button class="kpi" data-go="dropoff"><span>Places worth checking</span><b>${nDrop}</b>${areaBars}</button>`}
     ${FISH ? `<button class="kpi" data-go="freports"><span>Your reports</span><b>${reps.length}</b><em>${repWeek} this week · saved on this device</em></button>`
-      : `<div class="kpi"><span>Fisheries reports on this device</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>`}
+      : reps.length ? `<div class="kpi"><span>Fisheries reports on this device</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>` : ""}
     <div class="kpi"><span>Next radar pass</span><b>${nextPass ? `${esc(nextPass.dow)} ${pad(nextPass.hours[0])}:00` : "–"}</b>${passStrip}</div>
     <button class="kpi" data-go="${FISH ? "fplan" : "plan"}"><span>Patrol plan · ship</span><b class="kpi-plan">–</b><div class="kpi-budget"><i></i></div><em class="kpi-plan-sub">open the planner</em></button>
   </div>
@@ -72,9 +71,10 @@ function start(host, snap, api, cfg = {}) {
         <input type="search" class="ops-search" placeholder="Search a place or harbour" aria-label="Search the watchlist">
 
       </div>
-      ${FISH ? "" : `<div class="ops-kinds" role="group" aria-label="Type of place">${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="chip" data-kind="${k}" aria-pressed="true"><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "").replace(/^./, c => c.toUpperCase())} <em>${sites.filter(s => s._kind === k).length}</em></button>`).join("")}</div>`}
+      ${FISH ? "" : `<div class="ops-kinds" role="group" aria-label="Type of place">${Object.entries(KINDS).filter(([k]) => sites.some(s => s._kind === k)).map(([k, v]) => `<button type="button" class="chip" data-kind="${k}" aria-pressed="true"><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "").replace(/^./, c => c.toUpperCase())} <em>${sites.filter(s => s._kind === k).length}</em></button>`).join("")}</div>`}
       <div class="ops-groups"></div>
     </aside>
+    <div class="ops-mapcol">
     <div class="ops-map">
       <canvas aria-label="Map. Scroll or pinch to zoom, drag to pan, double-click to zoom in, shift-drag to zoom to an area."></canvas>
       <div class="ops-zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit" aria-label="Show everything">⤢</button></div>
@@ -83,12 +83,12 @@ function start(host, snap, api, cfg = {}) {
           <div class="ops-lh">Shading</div>${Object.entries(HEAT).map(([k, v]) => `<label><input type="radio" name="heat" value="${k}"${k === heat ? " checked" : ""}> ${v.label}</label>`).join("")}
           <div class="ops-lh">On the map</div>${[["sites", FISH ? "Areas above normal" : "Places worth checking"], ["route", "Ship patrol route"], ["harbours", "Harbours"]].map(([k, l]) => `<label><input type="checkbox" data-show="${k}" checked> ${l}</label>`).join("")}${FISH ? "" : '<label><input type="checkbox" data-show="reports" checked> Fisheries reports</label>'}
         </div></div>
-      <div class="ops-legend"></div>
       <div class="ops-scale"><i></i><span></span></div>
       <div class="ops-hint">Scroll to zoom · drag to pan · shift-drag to zoom to an area</div>
-      <div class="ops-time" hidden></div>
       <div class="ops-tip" hidden></div>
       <div class="ops-box" hidden></div>
+    </div>
+    <div class="ops-under"><div class="ops-time" hidden></div><div class="ops-legend"></div></div>
     </div>
     <aside class="ops-drawer" hidden aria-label="Selected place"></aside>
   </div>`;
@@ -192,8 +192,9 @@ function start(host, snap, api, cfg = {}) {
       placed.sort((a, b) => (a.m.includes(selected) ? 1 : 0) - (b.m.includes(selected) ? 1 : 0) || a.m[0]._rank - b.m[0]._rank);
       for (const c of placed) {
         if (c.m.length > 1) {
-          g.beginPath(); g.arc(c.x, c.y, 15, 0, 7); g.fillStyle = "#e8590c"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke();
-          g.font = "700 12px system-ui, sans-serif"; g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(`${c.m.length}`, c.x, c.y + 4); g.textAlign = "left";
+          // a group of places: a neutral ring with the count, so it never reads as a ranked place (#495)
+          g.beginPath(); g.arc(c.x, c.y, 15, 0, 7); g.fillStyle = tok("--md-surface") || "#f5f6f8"; g.fill(); g.lineWidth = 3; g.strokeStyle = tok("--md-on-surface-variant") || "#5a6068"; g.stroke();
+          g.font = "700 12px system-ui, sans-serif"; g.fillStyle = tok("--md-on-surface") || "#16181c"; g.textAlign = "center"; g.fillText(`${c.m.length}`, c.x, c.y + 4); g.textAlign = "left";
           hits.push({ kind: "scl", x: c.x, y: c.y, r: 16, m: c.m }); continue;
         }
         const s = c.m[0], fish = s.lens === "fisheries", sel = selected === s, hov = hoverKey === s;
@@ -231,8 +232,8 @@ function start(host, snap, api, cfg = {}) {
         : `<div class="ops-lh">Week ${esc(TL.weeks[tSel].id.slice(6))}</div><div class="ops-key"><span><i class="tl-p"></i>Unusual: far more radar vessels with no AIS than normal</span><span><i class="dot o"></i>Place worth checking</span></div>`;
       return;
     }
-    $(".ops-legend").innerHTML = (H0.key && br ? `<div class="ops-lh">${H0.label}</div><div class="ops-ramp">${H0.ramp.slice(0, br.length).filter(Boolean).map(c => `<i style="background:${c}"></i>`).join("")}</div><div class="ops-ramp-l"><span>low</span><span>high</span></div>` : "")
-      + `<div class="ops-key">${FISH ? '<span><i class="dot t"></i>Area above normal</span>' : `${Object.entries(KINDS).map(([k, v]) => `<span><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "")}</span>`).join("")}<span><i class="dia"></i>Fisheries report</span>`}<span><i class="dot r"></i>Small craft, no AIS</span><span><i class="dot g"></i>Vessel with AIS</span><span><i class="sq"></i>Harbour</span><span><i class="ln"></i>Patrol route</span></div>`;
+    $(".ops-legend").innerHTML = (H0.key && br ? `<div class="ops-lh">${H0.label}</div><div class="ops-ramp"><span>low</span>${H0.ramp.slice(0, br.length).filter(Boolean).map(c => `<i style="background:${c}"></i>`).join("")}<span>high</span></div>` : "")
+      + `<div class="ops-key">${FISH ? '<span><i class="dot t"></i>Area above normal</span>' : `${Object.entries(KINDS).map(([k, v]) => `<span><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "")}</span>`).join("")}<span><i class="dia"></i>Fisheries report</span>`}<span><i class="cl">3</i>Places close together (how many)</span><span><i class="dot r"></i>Small craft, no AIS</span><span><i class="dot g"></i>Vessel with AIS</span><span><i class="sq"></i>Harbour</span><span><i class="ln"></i>Patrol route</span></div>`;
   }
 
   // ---------- watchlist ----------
@@ -308,11 +309,13 @@ function start(host, snap, api, cfg = {}) {
     const v = TL.weeks.map(w => (w.kind === "forecast" ? w.expected_dark : w.cells.length));
     const mxP = Math.max(1, ...TL.weeks.filter(w => w.kind === "past").map(w => w.cells.length)), mxF = Math.max(1, ...TL.weeks.filter(w => w.kind === "forecast").map(w => w.expected_dark));
     const mxOf = i => (TL.weeks[i].kind === "forecast" ? mxF : mxP);
-    const nPast = TL.weeks.filter(w => w.kind === "past").length;
+    const nPast = TL.weeks.filter(w => w.kind === "past").length, scrolled = el.querySelector(".ops-weeks")?.scrollLeft;
     el.innerHTML = `<button type="button" class="ops-play" aria-label="${tPlay ? "Pause" : "Play the weeks"}">${tPlay ? "❚❚" : "▶"}</button>
       <div class="ops-weeks">${TL.weeks.map((w, i) => `${i === nPast ? '<span class="ops-now">now</span>' : ""}<button type="button" class="ops-wk ${w.kind}${i === tSel ? " on" : ""}" data-i="${i}" title="${w.kind === "forecast" ? "Forecast" : "Unusual areas"} · week ${esc(w.id.slice(6))}"><i style="height:${4 + 22 * v[i] / mxOf(i)}px"></i><span>${esc(w.id.slice(6))}</span></button>`).join("")}</div>
       <div class="ops-time-l">${tSel < 0 ? "<b>This week</b> · pick a week, or play" : TL.weeks[tSel].kind === "forecast" ? `<b>Forecast · week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} likely areas, dashed: above normal` : `<b>Week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} unusual area(s)`}${tSel >= 0 ? ' <button type="button" class="link-btn ops-tnow">Back to now</button>' : ""}</div>`;
     legend();
+    // on a phone the weeks scroll sideways (#517): keep the reader's place, and start with "now" in view
+    const wks = el.querySelector(".ops-weeks"); wks.scrollLeft = scrolled ?? (el.querySelector(".ops-now")?.offsetLeft ?? 0) - wks.clientWidth / 2;
     el.querySelectorAll(".ops-wk").forEach(b => b.onclick = () => { stopPlay(); tSel = +b.dataset.i === tSel ? -1 : +b.dataset.i; timeline(); ask(); });
     el.querySelector(".ops-tnow")?.addEventListener("click", () => { stopPlay(); tSel = -1; timeline(); ask(); });
     el.querySelector(".ops-play").onclick = () => {
@@ -404,7 +407,7 @@ function start(host, snap, api, cfg = {}) {
   }
   new ResizeObserver(resize).observe(mapEl);
   legend(); list(); kpiPlan(); timeline(); resize();
-  return { refresh: () => { list(); kpiPlan(); ask(); }, focus: id => { const s = sites.find(q => q.id === id); if (s) select(s, true); } };
+  return { project: toS, markers: () => hits.map(h => ({ kind: h.kind, x: h.x, y: h.y, n: h.m?.length ?? 1, rank: h.s?._rank })), refresh: () => { list(); kpiPlan(); ask(); }, focus: id => { const s = sites.find(q => q.id === id); if (s) select(s, true); } };
 }
 window.NPOPS = { start, projection };
 })();

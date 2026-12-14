@@ -1,6 +1,7 @@
-"""The Overview screens (ops.js): the map projection (#527)."""
+"""The Overview screens (ops.js): map projection and layout (#495-#497, #505-#507, #517-#519, #527)."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -49,3 +50,31 @@ def test_grid_cells_are_drawn_the_same_width_at_the_top_and_the_bottom():
     assert out["back"] == pytest.approx(
         [-10.5, 55.2], abs=1e-9
     )  # clicks and zooms land where they point
+
+
+def _playwright_node() -> list[str] | None:
+    node = shutil.which("node")
+    if node is None:
+        return None
+    probe = subprocess.run(
+        [node, "-e", "require('playwright')"], check=False, capture_output=True, cwd=DASH / "tests"
+    )
+    return [node] if probe.returncode == 0 else None
+
+
+@pytest.mark.slow
+def test_overview_layout_in_a_browser():
+    # #495-#497, #505-#507, #517-#519 at 1440x900 and 390x844, both services, on the simulator snapshot
+    node = _playwright_node()
+    if node is None:
+        pytest.skip(
+            "needs Node with Playwright and Chromium (NODE_PATH may point at a global install)"
+        )
+    run = subprocess.run(
+        [*node, str(DASH / "tests" / "check_overview.mjs"), str(DASH / "snapshot.json")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert run.returncode == 0, run.stderr or run.stdout
