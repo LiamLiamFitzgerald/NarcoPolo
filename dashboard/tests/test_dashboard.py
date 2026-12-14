@@ -386,8 +386,10 @@ def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
 
 @pytest.mark.slow
 def test_charts_stay_inside_their_boxes_and_the_3d_map_starts(tmp_path, monkeypatch):
-    """#509, #510: on the shipped simulated snapshot, no chart mark is drawn outside its chart and the 3D map
-    draws a canvas. Runs check_contained.mjs in Chromium; skipped where Node or Playwright is missing."""
+    """#509, #510, #511, #540, #541, #542: on the shipped simulated snapshot, no chart mark is drawn outside
+    its chart, no chart is drawn above its viewBox size, chart patterns are rendered, and the 3D map draws a
+    canvas, fits Ireland, folds its controls on a phone and never overlaps its place labels. Runs
+    check_contained.mjs in Chromium; skipped where Node or Playwright is missing."""
     check = Path(__file__).with_name("check_contained.mjs")
     probe = subprocess.run(
         ["node", "-e", "require('playwright')"], check=False, capture_output=True, cwd=check.parent

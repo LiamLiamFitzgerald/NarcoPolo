@@ -1,4 +1,4 @@
-// Containment checks (#509, #510, #511, #542). Needs Node and Playwright with Chromium.
+// Containment checks (#509, #510, #511, #540, #541, #542). Needs Node and Playwright with Chromium.
 // Usage: node dashboard/tests/check_contained.mjs <base-url>   (the page served by dashboard/app.py)
 // With every disclosure open, at 1400 and 390 px: no chart mark is drawn outside its own <svg>, and the 3D
 // map starts (a canvas, no warning). Exits 1 on any failure.
@@ -45,6 +45,44 @@ function chartProblems() {
   return [...new Set(out)];
 }
 
+// #541: no two place labels overlap. Rects are read in the page.
+function labelOverlaps() {
+  const r = [...document.querySelectorAll(".m3-pin")].filter(e => e.style.display !== "none" && !e.hidden).map(e => [e, e.getBoundingClientRect()]);
+  const out = [];
+  r.forEach(([a, A], i) => r.slice(i + 1).forEach(([b, B]) => {
+    if (A.left < B.right - 1 && B.left < A.right - 1 && A.top < B.bottom - 1 && B.top < A.bottom - 1) out.push(`labels #${a.firstChild.textContent} and #${b.firstChild.textContent} overlap`);
+  }));
+  return out;
+}
+
+// #540: on a phone the controls sit behind one menu button, and the starting view shows every Irish place;
+// #541: labels never overlap, at the start and close up on the top place.
+async function scene3dProblems(page, width) {
+  const out = [];
+  const start = await page.evaluate(() => {
+    const box = document.getElementById("scene3dBox"), R = box.getBoundingClientRect(), vis = e => !!e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0;
+    const pins = [...box.querySelectorAll(".m3-pin:not([data-area])")].filter(e => !e.hidden);
+    const off = pins.filter(e => { const r = e.getBoundingClientRect(); return e.style.display === "none" || r.left < R.left || r.right > R.right || r.top < R.top || r.bottom > R.bottom; });
+    return { menu: vis(box.querySelector(".m3-menu")), groups: vis(box.querySelector(".m3-go")) && vis(box.querySelector(".m3-tog")), pins: pins.length, off: off.map(e => `#${e.firstChild.textContent}`) };
+  });
+  if (!start.pins) out.push("no place labels");
+  if (start.off.length) out.push(`starting view leaves places off screen: ${start.off.join(", ")}`);
+  if (width < 760) {
+    if (!start.menu || start.groups) out.push("controls are not folded behind one menu button");
+    else {
+      await page.click(".m3-menu", { timeout: 5000 });
+      if (!(await page.evaluate(() => getComputedStyle(document.querySelector(".m3-go")).display !== "none"))) out.push("menu button does not show the controls");
+      await page.click(".m3-menu");
+    }
+  } else if (start.menu || !start.groups) out.push("controls are hidden behind a menu on a wide screen");
+  out.push(...(await page.evaluate(labelOverlaps)));
+  if (width < 760) await page.click(".m3-menu");
+  await page.click("[data-go=top]", { timeout: 5000 });
+  await page.waitForTimeout(1800);
+  out.push(...(await page.evaluate(labelOverlaps)).map(f => `top place: ${f}`));
+  return out;
+}
+
 const browser = await chromium.launch();
 for (const width of [1400, 390]) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
@@ -65,6 +103,10 @@ for (const width of [1400, 390]) {
     return { canvas: !!box.querySelector("canvas"), warning: box.querySelector(".empty")?.textContent ?? "" };
   });
   if (!s3.canvas || s3.warning) failures.push(`${width}px #scene3d: no 3D canvas (${s3.warning.trim()})`);
+  if (s3.canvas) {
+    const found = await scene3dProblems(page, width).catch(e => [`check stopped: ${String(e).split("\n")[0]}`]);
+    for (const f of found) failures.push(`${width}px #scene3d: ${f}`);
+  }
   for (const e of errors) failures.push(`${width}px page error: ${e}`);
   await page.close();
 }
