@@ -11,6 +11,13 @@ const HEAT = {
   normal: { label: "Normal ship activity", key: "normal", ramp: ["#eef3fd", "#d0ddfa", "#a9c0f3", "#7d9ee8", "#4f7fe0", "#2f5fc4"] },
   none: { label: "No shading" },
 };
+// Transverse Mercator on a sphere, centred on (lon0, lat0): the family of the 5 km grid's own UTM projection, so its
+// square cells come out the same size at the top and the bottom of the map (#527). Units: degrees of arc (111.32 km).
+const projection = (lon0, lat0) => ({
+  P: (lon, lat) => { const l = (lon - lon0) * R, f = lat * R; return [Math.atanh(Math.cos(f) * Math.sin(l)) / R, Math.atan2(Math.tan(f), Math.cos(l)) / R - lat0]; },
+  inv: (x, y) => { const xr = x * R, d = (y + lat0) * R; return [lon0 + Math.atan2(Math.sinh(xr), Math.cos(d)) / R, Math.asin(Math.sin(d) / Math.cosh(xr)) / R]; },
+});
+
 
 function start(host, snap, api, cfg = {}) {
   const product = cfg.product ?? "sec", LENS = product === "fish" ? "fisheries" : "dropoff", FISH = product === "fish";
@@ -92,15 +99,15 @@ function start(host, snap, api, cfg = {}) {
   const all = [...sites, ...piers];
   const ext = { lon0: Math.min(...all.map(p => p.lon)), lon1: Math.max(...all.map(p => p.lon)), lat0: Math.min(...all.map(p => p.lat)), lat1: Math.max(...all.map(p => p.lat)) };
   for (const b of Object.values(geom)) { ext.lon0 = Math.min(ext.lon0, b[0]); ext.lon1 = Math.max(ext.lon1, b[2]); ext.lat0 = Math.min(ext.lat0, b[1]); ext.lat1 = Math.max(ext.lat1, b[3]); }
-  const k = Math.cos(((ext.lat0 + ext.lat1) / 2) * R);
-  const PX = lon => lon * k, PY = lat => lat; // equirectangular, east-west scaled at the mid latitude
-  const view = { cx: PX((ext.lon0 + ext.lon1) / 2), cy: PY((ext.lat0 + ext.lat1) / 2), s: 100 };
+  const { P, inv } = projection((ext.lon0 + ext.lon1) / 2, (ext.lat0 + ext.lat1) / 2);
+  const view = { cx: 0, cy: 0, s: 100 };
   let W = 0, H = 0, dpr = 1;
-  const toS = (lon, lat) => [(PX(lon) - view.cx) * view.s + W / 2, (view.cy - PY(lat)) * view.s + H / 2];
-  const fromS = (x, y) => [((x - W / 2) / view.s + view.cx) / k, view.cy - (y - H / 2) / view.s];
-  const fit = (lo0, la0, lo1, la1, padPx = 40) => {
-    const w = Math.max(1e-4, (lo1 - lo0) * k), h = Math.max(1e-4, la1 - la0);
-    return { cx: PX((lo0 + lo1) / 2), cy: PY((la0 + la1) / 2), s: Math.min((W - 2 * padPx) / w, (H - 2 * padPx) / h, 4000) };
+  const toS = (lon, lat) => { const [x, y] = P(lon, lat); return [(x - view.cx) * view.s + W / 2, (view.cy - y) * view.s + H / 2]; };
+  const fromS = (x, y) => inv((x - W / 2) / view.s + view.cx, view.cy - (y - H / 2) / view.s);
+  const fit = (lo0, la0, lo1, la1, padPx = 40) => { // parallels curve in this projection: their mid points count too
+    const q = [lo0, (lo0 + lo1) / 2, lo1].flatMap(lo => [P(lo, la0), P(lo, la1)]), xs = q.map(p => p[0]), ys = q.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: Math.min((W - 2 * padPx) / Math.max(1e-4, x1 - x0), (H - 2 * padPx) / Math.max(1e-4, y1 - y0), 4000) };
   };
   let anim = null;
   const flyTo = v => { const from = { ...view }, t0 = performance.now(); anim = t => { const q = Math.min(1, (t - t0) / 450), e = q * q * (3 - 2 * q); view.cx = from.cx + (v.cx - from.cx) * e; view.cy = from.cy + (v.cy - from.cy) * e; view.s = from.s * Math.pow(v.s / from.s, e); if (q >= 1) anim = null; }; ask(); };
@@ -108,7 +115,9 @@ function start(host, snap, api, cfg = {}) {
 
   // cached paths in projected units
   const landPath = new Path2D();
-  for (const r of land) { r.forEach(([a, b], i) => (i ? landPath.lineTo(PX(a), PY(b)) : landPath.moveTo(PX(a), PY(b)))); landPath.closePath(); }
+  for (const r of land) { r.forEach(([a, b], i) => (i ? landPath.lineTo(...P(a, b)) : landPath.moveTo(...P(a, b)))); landPath.closePath(); }
+  // each cell's corners (lon/lat box: west, south, east, north), projected once: bottom-left, bottom-right, top-right, top-left
+  const quads = Object.entries(geom).map(([id, b]) => [id, [P(b[0], b[1]), P(b[2], b[1]), P(b[2], b[3]), P(b[0], b[3])]]);
   const cellsById = new Map(cellsWk.map(c => [c.cell_id, c]));
   function heatColor(c) {
     const H0 = HEAT[heat]; if (!H0.key || !c || c.observed === false) return null;
@@ -130,9 +139,10 @@ function start(host, snap, api, cfg = {}) {
     const M = [view.s, 0, 0, -view.s, W / 2 - view.cx * view.s, H / 2 + view.cy * view.s];
     g.setTransform(dpr * M[0], 0, 0, dpr * M[3], dpr * M[4], dpr * M[5]);
     g.globalAlpha = view.s > 400 ? 0.45 : 1; // shading fades when zoomed in close, so the 5 km grid doesn't dominate
-    if (HEAT[heat].key && tSel < 0) for (const [id, b] of Object.entries(geom)) {
+    if (HEAT[heat].key && tSel < 0) for (const [id, q] of quads) {
       const col = heatColor(cellsById.get(id)); if (!col) continue;
-      const o = 0.6 / view.s; g.fillStyle = col; g.fillRect(PX(b[0]) - o, PY(b[1]) - o, PX(b[2]) - PX(b[0]) + 2 * o, PY(b[3]) - PY(b[1]) + 2 * o); // tiny overlap: no hairline gaps
+      const o = 0.6 / view.s, d = [[-o, -o], [o, -o], [o, o], [-o, o]]; // tiny overlap: no hairline gaps
+      g.fillStyle = col; g.beginPath(); q.forEach(([x, y], i) => g.lineTo(x + d[i][0], y + d[i][1])); g.fill();
     }
     g.globalAlpha = 1;
     g.fillStyle = tok("--ops-land") || "#f4f1ea"; g.fill(landPath);
@@ -323,7 +333,7 @@ function start(host, snap, api, cfg = {}) {
   const local = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const zoomAt = (f, x, y) => { const [lo, la] = fromS(x, y); view.s = Math.max(20, Math.min(6000, view.s * f)); const [x2, y2] = toS(lo, la); view.cx += (x2 - x) / view.s; view.cy -= (y2 - y) / view.s; ask(); };
   canvas.addEventListener("wheel", e => { e.preventDefault(); anim = null; const [x, y] = local(e); zoomAt(Math.pow(1.0018, -e.deltaY), x, y); }, { passive: false });
-  canvas.addEventListener("dblclick", e => { const [x, y] = local(e); const [lo, la] = fromS(x, y); flyTo({ cx: PX(lo), cy: PY(la), s: Math.min(6000, view.s * 2) }); });
+  canvas.addEventListener("dblclick", e => { const [x, y] = local(e); const [cx, cy] = P(...fromS(x, y)); flyTo({ cx, cy, s: Math.min(6000, view.s * 2) }); });
   canvas.addEventListener("pointerdown", e => {
     canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, local(e)); moved = false; anim = null;
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s }; drag = null; return; }
@@ -396,5 +406,5 @@ function start(host, snap, api, cfg = {}) {
   legend(); list(); kpiPlan(); timeline(); resize();
   return { refresh: () => { list(); kpiPlan(); ask(); }, focus: id => { const s = sites.find(q => q.id === id); if (s) select(s, true); } };
 }
-window.NPOPS = { start };
+window.NPOPS = { start, projection };
 })();
