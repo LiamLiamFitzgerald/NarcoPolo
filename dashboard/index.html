@@ -534,6 +534,8 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 </style>
 </head>
 <body>
+<!-- shared SVG patterns (#511): kept in an always-rendered SVG, so charts on any screen can use url(#hatch) -->
+<svg id="patterns" aria-hidden="true" focusable="false" style="position: absolute; width: 0; height: 0"><defs></defs></svg>
 <a class="skip" href="#main">Skip to the briefing</a>
 <div class="shell">
 <nav id="nav" class="side" aria-label="Screens">
@@ -1081,7 +1083,7 @@ function drawBasemap() {
 
 // Unobserved is never the lowest colour of a scale (Design principle 4): it is grey hatching.
 function hatchUnobserved() {
-  const defs = document.querySelector("#svg defs");
+  const defs = document.querySelector("#patterns defs");
   if (defs.querySelector("#hatch")) return;
   const pat = (id, bgClass, lineClass, w, rot) => {
     const p = el("pattern", { id, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: `rotate(${rot})` }, defs);
@@ -1466,6 +1468,7 @@ function ticks(lo, hi, n = 4, minStep = 0) {
 function chartSvg(w, hgt) {
   const s = document.createElementNS(NS, "svg");
   s.setAttribute("viewBox", `0 0 ${w} ${hgt}`); s.setAttribute("class", "chart"); s.setAttribute("role", "group"); // marks inside are focusable
+  s.style.maxWidth = `${w}px`; // never drawn larger than its viewBox, so labels stay at the label size (#542)
   return s;
 }
 // y axis with recessive grid lines; x labels are drawn by each chart

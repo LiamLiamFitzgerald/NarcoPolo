@@ -1,4 +1,4 @@
-// Containment checks (#509, #510). Needs Node and Playwright with Chromium.
+// Containment checks (#509, #510, #511, #542). Needs Node and Playwright with Chromium.
 // Usage: node dashboard/tests/check_contained.mjs <base-url>   (the page served by dashboard/app.py)
 // With every disclosure open, at 1400 and 390 px: no chart mark is drawn outside its own <svg>, and the 3D
 // map starts (a canvas, no warning). Exits 1 on any failure.
@@ -9,7 +9,7 @@ const { chromium } = require("playwright");
 const base = process.argv[2];
 if (!base) { console.error("usage: node dashboard/tests/check_contained.mjs <base-url>"); process.exit(2); }
 const failures = [];
-const CHART_SCREENS = ["dropoff", "this-week", "limits", "fisheries"];
+const CHART_SCREENS = ["dropoff", "this-week", "limits", "fisheries", "plan"];
 
 function marksOutside() {
   const out = [];
@@ -27,6 +27,24 @@ function marksOutside() {
   return out;
 }
 
+// #542: a chart is never drawn larger than its own viewBox, so its labels stay at the page's label size.
+// #511: every url(#id) fill a chart mark uses resolves to a pattern inside a rendered <svg>.
+function chartProblems() {
+  const out = [];
+  for (const svg of document.querySelectorAll("svg.chart:not(.swatch)")) {
+    const R = svg.getBoundingClientRect(), vw = svg.viewBox.baseVal?.width;
+    if (!R.width || !vw) continue;
+    if (R.width > vw + 1) out.push(`${svg.getAttribute("aria-label")}: drawn ${Math.round(R.width)} px wide, viewBox ${vw}`);
+    for (const m of svg.querySelectorAll("[class]")) {
+      const id = /url\("?#([^")]+)/.exec(getComputedStyle(m).fill)?.[1];
+      if (!id) continue;
+      const host = document.getElementById(id)?.closest("svg");
+      if (!host || !host.getClientRects().length) out.push(`${svg.getAttribute("aria-label")}: fill #${id} is not rendered`);
+    }
+  }
+  return [...new Set(out)];
+}
+
 const browser = await chromium.launch();
 for (const width of [1400, 390]) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
@@ -38,6 +56,7 @@ for (const width of [1400, 390]) {
     await page.evaluate(() => document.querySelectorAll("details").forEach(d => { d.open = true; }));
     await page.waitForTimeout(300);
     for (const f of await page.evaluate(marksOutside)) failures.push(`${width}px #${screen}: ${f}`);
+    for (const f of await page.evaluate(chartProblems)) failures.push(`${width}px #${screen}: ${f}`);
   }
   await page.goto(`${base}/index.html#scene3d`);
   await page.waitForTimeout(3000);
