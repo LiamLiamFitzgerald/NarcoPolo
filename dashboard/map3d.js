@@ -29,6 +29,7 @@ function start(host, snap, opts = {}) {
     <div class="m3-stage"></div>
     <div class="m3-labels"></div>
     <div class="m3-top">
+      <button type="button" class="chip m3-menu" aria-expanded="false">Views and layers</button>
       <div class="m3-go" role="group" aria-label="Jump to">${[["eu", "Europe"], ["ie", "Ireland"], ["wc", "West Cork"], ["top", "Top place"]].map(([k, l]) => `<button type="button" class="chip" data-go="${k}">${l}</button>`).join("")}<select class="m3-area" aria-label="Jump to a sea area" hidden></select></div>
       <div class="m3-tog" role="group" aria-label="Layers">${[["cols", "Ship activity"], ["eu", "Europe radar"], ["radar", "Radar vessels"], ["route", "Patrol route"]].map(([k, l]) => `<button type="button" class="chip" data-t="${k}" aria-pressed="true">${l}</button>`).join("")}</div>
     </div>
@@ -142,7 +143,7 @@ function start(host, snap, opts = {}) {
     if (!ix) return; tileIndex = ix;
     const sel = $(".m3-area"); sel.hidden = false;
     sel.innerHTML = `<option value="">Sea areas (${ix.length})…</option>` + ix.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
-    sel.onchange = () => { const t = ix.find(q => q.id === sel.value); if (t) flyTo([X((t.bbox[0] + t.bbox[2]) / 2), 0, Z((t.bbox[1] + t.bbox[3]) / 2)], 520, 0.75); sel.value = ""; };
+    sel.onchange = () => { const t = ix.find(q => q.id === sel.value); if (t) { fold(false); flyTo([X((t.bbox[0] + t.bbox[2]) / 2), 0, Z((t.bbox[1] + t.bbox[3]) / 2)], 520, 0.75); } sel.value = ""; };
   });
   function loadTile(t) {
     tiles.set(t.id, null);
@@ -167,7 +168,7 @@ function start(host, snap, opts = {}) {
       const bs = T.sites.map((s, i) => {
         s._rank = i + 1; s._area = T.name;
         s._name = latlon(s);
-        return makeBeacon(s, T.sites.length);
+        const b = makeBeacon(s, T.sites.length); b.lbl.dataset.area = T.name; return b;
       });
       tiles.set(t.id, { grp, dots: d, bs, T });
     });
@@ -179,6 +180,8 @@ function start(host, snap, opts = {}) {
     ie: { t: [X(-7.9), 0, Z(53.4)], d: 640, polar: 0.72 },
     wc: { t: [X(-9.1), 0, Z(51.6)], d: 150, polar: 0.85 },
   };
+  // Ireland's view backs off on a narrow screen until the whole detail box fits across it (#540)
+  const IE_ASPECT = ((IE[2] - IE[0]) * KX) / ((IE[3] - IE[1]) * KY), ieDist = () => VIEWS.ie.d * Math.max(1, IE_ASPECT / camera.aspect);
   let fly = null;
   function flyTo(t, d, polar = 0.8, azim = -0.35) {
     const target = new THREE.Vector3(...t);
@@ -187,10 +190,15 @@ function start(host, snap, opts = {}) {
   }
   const go = k => {
     if (k === "top") { const s = ranked.find(s => lens === "both" || (s.lens ?? "dropoff") === lens) ?? ranked[0]; if (s) select(s, true); return; }
-    const v = VIEWS[k]; flyTo(v.t, v.d, v.polar);
+    const v = VIEWS[k]; flyTo(v.t, k === "ie" ? ieDist() : v.d, v.polar);
   };
-  host.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
-  { const v = VIEWS.ie; const tg = new THREE.Vector3(...v.t); controls.target.copy(tg); camera.position.copy(tg).add(new THREE.Vector3(Math.sin(v.polar) * Math.sin(-0.35), Math.cos(v.polar), Math.sin(v.polar) * Math.cos(-0.35)).multiplyScalar(v.d)); }
+  // phones: views and layers fold behind one button (#540); picking a view folds them away again
+  const top = $(".m3-top"), menu = $(".m3-menu");
+  const fold = open => { top.classList.toggle("open", open); menu.setAttribute("aria-expanded", open); };
+  menu.onclick = () => fold(!top.classList.contains("open"));
+  host.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { fold(false); go(b.dataset.go); });
+  resize();
+  { const v = VIEWS.ie; const tg = new THREE.Vector3(...v.t); controls.target.copy(tg); camera.position.copy(tg).add(new THREE.Vector3(Math.sin(v.polar) * Math.sin(-0.35), Math.cos(v.polar), Math.sin(v.polar) * Math.cos(-0.35)).multiplyScalar(ieDist())); }
 
   // ---------- layers ----------
   const layer = { cols: true, eu: true, radar: true, route: true };
@@ -250,14 +258,15 @@ function start(host, snap, opts = {}) {
 
   // ---------- loop ----------
   function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-  new ResizeObserver(resize).observe(host); resize(); drawRoute();
+  new ResizeObserver(resize).observe(host); drawRoute();
   const v3 = new THREE.Vector3(), clock = new THREE.Clock();
-  function place(el, pos, show) {
-    if (!show) { el.style.display = "none"; return; }
+  function placeLabel(el, pos, show) {
+    if (!show) { el.style.display = "none"; return null; }
     v3.copy(pos).project(camera);
     const x = (v3.x + 1) / 2 * host.clientWidth, y = (1 - v3.y) / 2 * host.clientHeight;
-    if (v3.z > 1 || x < 0 || y < 0 || x > host.clientWidth || y > host.clientHeight) { el.style.display = "none"; return; }
-    el.style.display = ""; el.style.transform = `translate(${x}px, ${y}px)`;
+    if (v3.z > 1 || x < 0 || y < 0 || x > host.clientWidth || y > host.clientHeight) { el.style.display = "none"; return null; }
+    el.style.display = ""; el.style.left = `${x}px`; el.style.top = `${y}px`; // no transform: it would give each label its own stacking layer
+    return [x, y];
   }
   (function frame() {
     requestAnimationFrame(frame);
@@ -283,17 +292,25 @@ function start(host, snap, opts = {}) {
       const s = Math.max(0.12, Math.min(12, dist / 260)); // about the same size on screen at every zoom
       b.head.scale.setScalar(s); b.head.position.y = b.h * Math.max(0.35, Math.min(2, s)); b.beam.scale.set(Math.max(0.15, Math.min(3, s)), b.head.position.y, Math.max(0.15, Math.min(3, s)));
       v3.set(b.g.position.x, b.head.position.y + 3 * s, b.g.position.z);
-      place(b.lbl, v3, b.g.visible && dist < 2000);
+      b.at = placeLabel(b.lbl, v3, b.g.visible && dist < 2000);
       b.lbl.classList.toggle("named", dist < 260);
     }
-    // labels: higher-ranked names win; a name that would overlap another is shortened to its number
-    const taken = [];
-    for (const b of beacons) {
-      if (b.lbl.style.display === "none" || !b.lbl.classList.contains("named")) continue;
-      const r = b.lbl.getBoundingClientRect(), clash = taken.some(q => r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom);
-      if (clash) b.lbl.classList.remove("named"); else taken.push(r);
-    }
-    harbours.forEach((h, i) => { h.m.visible = dist < 700; place(harbourLbls[i], h.m.position, dist < 180); });
+    // labels (#541): higher ranks keep their spot; a clashing name shortens to its number, and a number that
+    // still clashes stacks above the ones taken, with a leader line down to its beacon
+    const shown = beacons.filter(b => b.at), size = shown.map(b => [b.lbl.offsetWidth, b.lbl.offsetHeight, b.lbl.firstChild.offsetWidth + 4]);
+    const taken = [], hits = (l, t, w, h) => taken.filter(q => l < q[0] + q[2] && q[0] < l + w && t < q[1] + q[3] && q[1] < t + h);
+    shown.forEach((b, i) => {
+      let [w, h, wNum] = size[i];
+      const l = b.at[0] - wNum / 2, y0 = b.at[1] - h / 2; // the pin's CSS margin centres its number on the anchor
+      let ty = y0;
+      if (b.lbl.classList.contains("named") && hits(l, ty, w, h).length) { b.lbl.classList.remove("named"); w = wNum; }
+      for (let c = hits(l, ty, w, h); c.length; c = hits(l, ty, w, h)) ty = Math.min(...c.map(q => q[1])) - h - 2;
+      taken.push([l, ty, w, h]);
+      b.lbl.style.top = `${b.at[1] - (y0 - ty)}px`;
+      b.lbl.style.setProperty("--lead", `${y0 - ty}px`);
+      b.lbl.classList.toggle("lifted", ty < y0);
+    });
+    harbours.forEach((h, i) => { h.m.visible = dist < 700; placeLabel(harbourLbls[i], h.m.position, dist < 180); });
     renderer.render(scene, camera);
   })();
   return { setLens, refresh: drawRoute };

@@ -67,13 +67,15 @@ button.kpi { cursor: pointer; } button.kpi:hover { box-shadow: var(--elev-1); bo
 /* 3D map (map3d.js) */
 .scene3d.m3 { position: relative; }
 .m3-stage, .m3-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.m3-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.m3-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; } /* own stacking layer: leader lines sit under every label */
 .m3-pin { position: absolute; left: 0; top: 0; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 2px; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); font: 600 12px system-ui, sans-serif; color: #1f2937; cursor: pointer; margin: -12px 0 0 -12px; white-space: nowrap; }
 .m3-pin b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 11px; }
-.m3-pin.o b { background: #e8590c; } .m3-pin.t b { background: #0f8a8a; }
+.m3-pin.o b, .m3-pin.o::after { background: #e8590c; } .m3-pin.t b, .m3-pin.t::after { background: #0f8a8a; }
 .m3-pin span { display: none; padding-right: 8px; } .m3-pin.named span { display: inline; }
+.m3-pin.lifted::after { content: ""; position: absolute; left: 11px; top: 100%; width: 2px; height: calc(var(--lead) - 50%); z-index: -1; pointer-events: none; } /* leader line to its beacon (#541) */
 .m3-hlbl { position: absolute; left: 0; top: 0; font: 600 11px system-ui, sans-serif; color: #3d4a5f; background: rgba(255,255,255,.85); padding: 1px 6px; border-radius: 6px; margin: 8px 0 0 6px; white-space: nowrap; }
 .m3-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; pointer-events: none; }
+.m3-menu { display: none; pointer-events: auto; background: var(--md-surface); box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 .m3-top > div { display: flex; flex-wrap: wrap; gap: 4px; pointer-events: auto; background: var(--md-surface); padding: 4px; border-radius: 999px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 .m3-legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: 60%; font-size: 11.5px; background: var(--md-surface); padding: 8px 10px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 .m3-legend span { display: inline-flex; align-items: center; gap: 5px; } .m3-legend i { width: 9px; height: 9px; border-radius: 50%; }
@@ -263,7 +265,7 @@ body[data-product="fish"] .ops-rank.o, body[data-product="fish"] .pl-n { backgro
   .ops-legend { max-width: calc(100% - 24px); font-size: 10.5px; } .ops-legend .ops-ramp, .ops-legend .ops-ramp-l, .ops-legend .ops-lh { display: none; } .ops-key { margin-top: 0; }
   .ops-scale { bottom: auto; top: 56px; }
   .ops-drawer:not([hidden]) { position: fixed; left: 8px; right: 8px; top: auto; bottom: 120px; width: auto; max-height: 62vh; z-index: 30; border-radius: 16px; background: var(--md-surface); box-shadow: 0 8px 30px rgba(0,0,0,.25); border: 0; }
-  .m3-top { flex-direction: column; align-items: flex-start; } .m3-legend, .m3-hint { display: none; } .m3-card { left: 8px; right: 8px; width: auto; top: auto; bottom: 8px; }
+  .m3-top { flex-direction: column; align-items: flex-start; } .m3-menu { display: inline-flex; } .m3-top:not(.open) > div { display: none; } .m3-legend, .m3-hint { display: none; } .m3-card { left: 8px; right: 8px; width: auto; top: auto; bottom: 8px; }
   .rep-top { gap: 10px; } .rep-split { width: 100%; } .rep-share { margin-left: 0; }
   .rep-table { font-size: 12.5px; } .rep-table th:nth-child(4), .rep-table td:nth-child(4) { display: none; }
   .pl-bar label { flex: 1 1 40%; } .pl-bar input[type=number] { width: 100%; }

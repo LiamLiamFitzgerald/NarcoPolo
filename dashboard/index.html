@@ -534,6 +534,8 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 </style>
 </head>
 <body>
+<!-- shared SVG patterns (#511): kept in an always-rendered SVG, so charts on any screen can use url(#hatch) -->
+<svg id="patterns" aria-hidden="true" focusable="false" style="position: absolute; width: 0; height: 0"><defs></defs></svg>
 <a class="skip" href="#main">Skip to the briefing</a>
 <div class="shell">
 <nav id="nav" class="side" aria-label="Screens">
@@ -751,6 +753,7 @@ const PHRASES = {
   s3_none: "This snapshot has no 3D scene yet. Run make all again to add it.",
   s3_no_webgl: "The 3D view needs WebGL, which this browser or computer has turned off. Every other screen works without it.",
   s3_failed: "The 3D view could not load its files from the dashboard folder. Every other screen still works.",
+  s3_start_failed: "The 3D view could not start in this browser. Every other screen still works.",
 };
 // phrases:end
 const t = (key, vars = {}) => String(PHRASES[key]).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
@@ -848,14 +851,17 @@ async function openScene3d() {
   scene3d = "loading";
   try {
     for (const f of SCENE_FILES) {
-      await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = fail; document.head.append(s); });
+      await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = () => fail(new Error("load")); document.head.append(s); });
     }
     scene3d = window.NP3D.start(box, snap, { lens: view.lens, planRoute: () => window.NPPLAN?.route(snap), planHas: s => window.NPPLAN?.has(snap, s),
       planToggle: s => window.NPPLAN?.toggle(snap, s), open: () => go("ops"),
       europe: () => fetch("europe.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
       euTiles: { index: () => fetch("eu_tiles/index.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
         tile: id => fetch(`eu_tiles/${id}.json`).then(r => (r.ok ? r.json() : null)).catch(() => null) } });
-  } catch (e) { scene3d = "none"; box.replaceChildren(empty(t("s3_failed"), "warning")); }
+  } catch (e) { // a missing file and a start-up error get different messages (#510)
+    scene3d = "none"; box.replaceChildren(empty(t(e?.message === "load" ? "s3_failed" : "s3_start_failed"), "warning"));
+    if (e?.message !== "load") console.error(e);
+  }
 }
 function go(name) { if (location.hash.slice(1).split("&")[0] === name) route(); else location.hash = name; }
 addEventListener("hashchange", route);
@@ -1077,7 +1083,7 @@ function drawBasemap() {
 
 // Unobserved is never the lowest colour of a scale (Design principle 4): it is grey hatching.
 function hatchUnobserved() {
-  const defs = document.querySelector("#svg defs");
+  const defs = document.querySelector("#patterns defs");
   if (defs.querySelector("#hatch")) return;
   const pat = (id, bgClass, lineClass, w, rot) => {
     const p = el("pattern", { id, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: `rotate(${rot})` }, defs);
@@ -1462,6 +1468,7 @@ function ticks(lo, hi, n = 4, minStep = 0) {
 function chartSvg(w, hgt) {
   const s = document.createElementNS(NS, "svg");
   s.setAttribute("viewBox", `0 0 ${w} ${hgt}`); s.setAttribute("class", "chart"); s.setAttribute("role", "group"); // marks inside are focusable
+  s.style.maxWidth = `${w}px`; // never drawn larger than its viewBox, so labels stay at the label size (#542)
   return s;
 }
 // y axis with recessive grid lines; x labels are drawn by each chart
@@ -1644,8 +1651,10 @@ function siteTimeline(s) {
   if (!s.links?.length) return h("p", {}, "No individual links recorded for this site.");
   const w = 320, hgt = 120, m = { l: 30, r: 10, t: 8, b: 26 }, svg = chartSvg(w, hgt);
   const maxAge = Math.max(30, ...s.links.map(k => k.age_days)), maxW = Math.max(...s.links.map(k => k.weight), 1e-9);
-  const x = lin(maxAge, 0, m.l, w - m.r), y = lin(0, 1, hgt - m.b, m.t);
-  yAxis(svg, y, [0, 0.5, 1], m.l, w - m.r, v => v.toFixed(1));
+  // L can exceed 1 (#509): the y axis reaches the largest link score so no mark is drawn outside the chart
+  const maxL = Math.max(1, ...s.links.map(k => k.L ?? 0)), yt = ticks(0, maxL, 3), top = Math.max(maxL, yt[yt.length - 1]);
+  const x = lin(maxAge, 0, m.l, w - m.r), y = lin(0, top, hgt - m.b, m.t);
+  yAxis(svg, y, yt, m.l, w - m.r, v => v.toFixed(1));
   for (const t of ticks(0, maxAge, 4)) el("text", { x: x(t), y: hgt - m.b + 14, "text-anchor": "middle" }, svg).textContent = t ? `${t} d` : "T";
   for (const k of s.links) {
     el("line", { x1: x(k.age_days), x2: x(k.age_days), y1: y(0), y2: y(k.L), class: "whisker s1", "stroke-opacity": 0.35 + 0.65 * (k.weight / maxW) }, svg);
