@@ -627,7 +627,7 @@ def dashboard_extras(snap: dict, land: BaseGeometry | None, cfg: Any) -> None:
     """In place, the numbers the dashboard used to work out itself (#441): each site's readable place
     ("12 km NE of Drogheda", from the nearest road-access pier), its area (that pier's name), the distance
     to the coast, for drop-off sites the seen and normal counts of the first reason with their ratio and
-    the kind of place; and the unusual-score shading threshold. Distances are in UTM metres; land is in
+    the kind of place; the unusual-score shading threshold; and the header's out-of-date limit (#499). Distances are in UTM metres; land is in
     UTM too, None without a land layer (then coast_km is None, never a made-up distance)."""
     k = cfg["export"]["site_kind"]
     piers = [(p["name"], *map(float, to_utm(p["lon"], p["lat"]))) for p in snap["piers"]]
@@ -661,6 +661,7 @@ def dashboard_extras(snap: dict, land: BaseGeometry | None, cfg: Any) -> None:
             )
             s["kind"] = _site_kind(s, s["coast_km"], harbour_km, k)
     snap["cells"]["legends"]["unusual"]["min"] = _UNUSUAL_U
+    snap["meta"]["stale_after_days"] = cfg["export"]["stale_after_days"]  # #499, None until agreed
 
 
 def _read_mixes() -> dict | None:
