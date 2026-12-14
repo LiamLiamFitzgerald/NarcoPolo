@@ -31,8 +31,8 @@ PAGE = {"index.html": HTML} | {
 }
 # statistics, distances and bearings (log10 too); the browser only sorts, adds up export's hours and formats
 COMPUTE = re.compile(r"Math\.(log\w*|exp\w*|sqrt|cbrt|pow|asin|acos|atan2?)\b|\.reduce\(")
-# map zoom only (wheel steps and the fly-to easing), not a statistic
-ALLOWED = {("ops.js", "Math.pow")}
+# map zoom (wheel steps and the fly-to easing) and the map projection (#527), not a statistic
+ALLOWED = {("ops.js", "Math.pow"), ("ops.js", "Math.atan2"), ("ops.js", "Math.asin")}
 
 
 def test_page_loads_nothing_from_the_internet():

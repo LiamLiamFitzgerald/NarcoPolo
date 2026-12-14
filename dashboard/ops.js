@@ -11,6 +11,12 @@ const HEAT = {
   normal: { label: "Normal ship activity", key: "normal", ramp: ["#eef3fd", "#d0ddfa", "#a9c0f3", "#7d9ee8", "#4f7fe0", "#2f5fc4"] },
   none: { label: "No shading" },
 };
+// Transverse Mercator on a sphere, centred on (lon0, lat0): the family of the 5 km grid's own UTM projection, so its
+// square cells come out the same size at the top and the bottom of the map (#527). Units: degrees of arc (111.32 km).
+const projection = (lon0, lat0) => ({
+  P: (lon, lat) => { const l = (lon - lon0) * R, f = lat * R; return [Math.atanh(Math.cos(f) * Math.sin(l)) / R, Math.atan2(Math.tan(f), Math.cos(l)) / R - lat0]; },
+  inv: (x, y) => { const xr = x * R, d = (y + lat0) * R; return [lon0 + Math.atan2(Math.sinh(xr), Math.cos(d)) / R, Math.asin(Math.sin(d) / Math.cosh(xr)) / R]; },
+});
 
 function start(host, snap, api, cfg = {}) {
   const product = cfg.product ?? "sec", LENS = product === "fish" ? "fisheries" : "dropoff", FISH = product === "fish";
@@ -50,11 +56,11 @@ function start(host, snap, api, cfg = {}) {
   const reps = window.NPREP?.all().filter(r => r.product === "fish") ?? [];
   const repWeek = reps.filter(r => Date.now() - Date.parse(r.at) < 7 * 864e5).length;
   host.innerHTML = `
-  <div class="ops-kpis">
+  <div class="ops-kpis" style="--kpis:${FISH || reps.length ? 4 : 3}">
     ${FISH ? `<button class="kpi" data-go="fisheries"><span>Areas above normal</span><b>${nFish}</b>${fishBars}<em>dark fishing activity against normal</em></button>`
       : `<button class="kpi" data-go="dropoff"><span>Places worth checking</span><b>${nDrop}</b>${areaBars}</button>`}
     ${FISH ? `<button class="kpi" data-go="freports"><span>Your reports</span><b>${reps.length}</b><em>${repWeek} this week · saved on this device</em></button>`
-      : `<div class="kpi"><span>Fisheries reports on this device</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>`}
+      : reps.length ? `<div class="kpi"><span>Fisheries reports on this device</span><b>${reps.length}</b><em>${repWeek} this week · ${reps.filter(r => r.result === "found").length} found something</em></div>` : ""}
     <div class="kpi"><span>Next radar pass</span><b>${nextPass ? `${esc(nextPass.dow)} ${pad(nextPass.hours[0])}:00` : "–"}</b>${passStrip}</div>
     <button class="kpi" data-go="${FISH ? "fplan" : "plan"}"><span>Patrol plan · ship</span><b class="kpi-plan">–</b><div class="kpi-budget"><i></i></div><em class="kpi-plan-sub">open the planner</em></button>
   </div>
@@ -65,9 +71,10 @@ function start(host, snap, api, cfg = {}) {
         <input type="search" class="ops-search" placeholder="Search a place or harbour" aria-label="Search the watchlist">
 
       </div>
-      ${FISH ? "" : `<div class="ops-kinds" role="group" aria-label="Type of place">${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="chip" data-kind="${k}" aria-pressed="true"><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "").replace(/^./, c => c.toUpperCase())} <em>${sites.filter(s => s._kind === k).length}</em></button>`).join("")}</div>`}
+      ${FISH ? "" : `<div class="ops-kinds" role="group" aria-label="Type of place">${Object.entries(KINDS).filter(([k]) => sites.some(s => s._kind === k)).map(([k, v]) => `<button type="button" class="chip" data-kind="${k}" aria-pressed="true"><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "").replace(/^./, c => c.toUpperCase())} <em>${sites.filter(s => s._kind === k).length}</em></button>`).join("")}</div>`}
       <div class="ops-groups"></div>
     </aside>
+    <div class="ops-mapcol">
     <div class="ops-map">
       <canvas aria-label="Map. Scroll or pinch to zoom, drag to pan, double-click to zoom in, shift-drag to zoom to an area."></canvas>
       <div class="ops-zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit" aria-label="Show everything">⤢</button></div>
@@ -76,12 +83,12 @@ function start(host, snap, api, cfg = {}) {
           <div class="ops-lh">Shading</div>${Object.entries(HEAT).map(([k, v]) => `<label><input type="radio" name="heat" value="${k}"${k === heat ? " checked" : ""}> ${v.label}</label>`).join("")}
           <div class="ops-lh">On the map</div>${[["sites", FISH ? "Areas above normal" : "Places worth checking"], ["route", "Ship patrol route"], ["harbours", "Harbours"]].map(([k, l]) => `<label><input type="checkbox" data-show="${k}" checked> ${l}</label>`).join("")}${FISH ? "" : '<label><input type="checkbox" data-show="reports" checked> Fisheries reports</label>'}
         </div></div>
-      <div class="ops-legend"></div>
       <div class="ops-scale"><i></i><span></span></div>
       <div class="ops-hint">Scroll to zoom · drag to pan · shift-drag to zoom to an area</div>
-      <div class="ops-time" hidden></div>
       <div class="ops-tip" hidden></div>
       <div class="ops-box" hidden></div>
+    </div>
+    <div class="ops-under"><div class="ops-time" hidden></div><div class="ops-legend"></div></div>
     </div>
     <aside class="ops-drawer" hidden aria-label="Selected place"></aside>
   </div>`;
@@ -92,15 +99,15 @@ function start(host, snap, api, cfg = {}) {
   const all = [...sites, ...piers];
   const ext = { lon0: Math.min(...all.map(p => p.lon)), lon1: Math.max(...all.map(p => p.lon)), lat0: Math.min(...all.map(p => p.lat)), lat1: Math.max(...all.map(p => p.lat)) };
   for (const b of Object.values(geom)) { ext.lon0 = Math.min(ext.lon0, b[0]); ext.lon1 = Math.max(ext.lon1, b[2]); ext.lat0 = Math.min(ext.lat0, b[1]); ext.lat1 = Math.max(ext.lat1, b[3]); }
-  const k = Math.cos(((ext.lat0 + ext.lat1) / 2) * R);
-  const PX = lon => lon * k, PY = lat => lat; // equirectangular, east-west scaled at the mid latitude
-  const view = { cx: PX((ext.lon0 + ext.lon1) / 2), cy: PY((ext.lat0 + ext.lat1) / 2), s: 100 };
+  const { P, inv } = projection((ext.lon0 + ext.lon1) / 2, (ext.lat0 + ext.lat1) / 2);
+  const view = { cx: 0, cy: 0, s: 100 };
   let W = 0, H = 0, dpr = 1;
-  const toS = (lon, lat) => [(PX(lon) - view.cx) * view.s + W / 2, (view.cy - PY(lat)) * view.s + H / 2];
-  const fromS = (x, y) => [((x - W / 2) / view.s + view.cx) / k, view.cy - (y - H / 2) / view.s];
-  const fit = (lo0, la0, lo1, la1, padPx = 40) => {
-    const w = Math.max(1e-4, (lo1 - lo0) * k), h = Math.max(1e-4, la1 - la0);
-    return { cx: PX((lo0 + lo1) / 2), cy: PY((la0 + la1) / 2), s: Math.min((W - 2 * padPx) / w, (H - 2 * padPx) / h, 4000) };
+  const toS = (lon, lat) => { const [x, y] = P(lon, lat); return [(x - view.cx) * view.s + W / 2, (view.cy - y) * view.s + H / 2]; };
+  const fromS = (x, y) => inv((x - W / 2) / view.s + view.cx, view.cy - (y - H / 2) / view.s);
+  const fit = (lo0, la0, lo1, la1, padPx = 40) => { // parallels curve in this projection: their mid points count too
+    const q = [lo0, (lo0 + lo1) / 2, lo1].flatMap(lo => [P(lo, la0), P(lo, la1)]), xs = q.map(p => p[0]), ys = q.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: Math.min((W - 2 * padPx) / Math.max(1e-4, x1 - x0), (H - 2 * padPx) / Math.max(1e-4, y1 - y0), 4000) };
   };
   let anim = null;
   const flyTo = v => { const from = { ...view }, t0 = performance.now(); anim = t => { const q = Math.min(1, (t - t0) / 450), e = q * q * (3 - 2 * q); view.cx = from.cx + (v.cx - from.cx) * e; view.cy = from.cy + (v.cy - from.cy) * e; view.s = from.s * Math.pow(v.s / from.s, e); if (q >= 1) anim = null; }; ask(); };
@@ -108,7 +115,9 @@ function start(host, snap, api, cfg = {}) {
 
   // cached paths in projected units
   const landPath = new Path2D();
-  for (const r of land) { r.forEach(([a, b], i) => (i ? landPath.lineTo(PX(a), PY(b)) : landPath.moveTo(PX(a), PY(b)))); landPath.closePath(); }
+  for (const r of land) { r.forEach(([a, b], i) => (i ? landPath.lineTo(...P(a, b)) : landPath.moveTo(...P(a, b)))); landPath.closePath(); }
+  // each cell's corners (lon/lat box: west, south, east, north), projected once: bottom-left, bottom-right, top-right, top-left
+  const quads = Object.entries(geom).map(([id, b]) => [id, [P(b[0], b[1]), P(b[2], b[1]), P(b[2], b[3]), P(b[0], b[3])]]);
   const cellsById = new Map(cellsWk.map(c => [c.cell_id, c]));
   function heatColor(c) {
     const H0 = HEAT[heat]; if (!H0.key || !c || c.observed === false) return null;
@@ -130,9 +139,10 @@ function start(host, snap, api, cfg = {}) {
     const M = [view.s, 0, 0, -view.s, W / 2 - view.cx * view.s, H / 2 + view.cy * view.s];
     g.setTransform(dpr * M[0], 0, 0, dpr * M[3], dpr * M[4], dpr * M[5]);
     g.globalAlpha = view.s > 400 ? 0.45 : 1; // shading fades when zoomed in close, so the 5 km grid doesn't dominate
-    if (HEAT[heat].key && tSel < 0) for (const [id, b] of Object.entries(geom)) {
+    if (HEAT[heat].key && tSel < 0) for (const [id, q] of quads) {
       const col = heatColor(cellsById.get(id)); if (!col) continue;
-      const o = 0.6 / view.s; g.fillStyle = col; g.fillRect(PX(b[0]) - o, PY(b[1]) - o, PX(b[2]) - PX(b[0]) + 2 * o, PY(b[3]) - PY(b[1]) + 2 * o); // tiny overlap: no hairline gaps
+      const o = 0.6 / view.s, d = [[-o, -o], [o, -o], [o, o], [-o, o]]; // tiny overlap: no hairline gaps
+      g.fillStyle = col; g.beginPath(); q.forEach(([x, y], i) => g.lineTo(x + d[i][0], y + d[i][1])); g.fill();
     }
     g.globalAlpha = 1;
     g.fillStyle = tok("--ops-land") || "#f4f1ea"; g.fill(landPath);
@@ -182,8 +192,9 @@ function start(host, snap, api, cfg = {}) {
       placed.sort((a, b) => (a.m.includes(selected) ? 1 : 0) - (b.m.includes(selected) ? 1 : 0) || a.m[0]._rank - b.m[0]._rank);
       for (const c of placed) {
         if (c.m.length > 1) {
-          g.beginPath(); g.arc(c.x, c.y, 15, 0, 7); g.fillStyle = "#e8590c"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke();
-          g.font = "700 12px system-ui, sans-serif"; g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(`${c.m.length}`, c.x, c.y + 4); g.textAlign = "left";
+          // a group of places: a neutral ring with the count, so it never reads as a ranked place (#495)
+          g.beginPath(); g.arc(c.x, c.y, 15, 0, 7); g.fillStyle = tok("--md-surface") || "#f5f6f8"; g.fill(); g.lineWidth = 3; g.strokeStyle = tok("--md-on-surface-variant") || "#5a6068"; g.stroke();
+          g.font = "700 12px system-ui, sans-serif"; g.fillStyle = tok("--md-on-surface") || "#16181c"; g.textAlign = "center"; g.fillText(`${c.m.length}`, c.x, c.y + 4); g.textAlign = "left";
           hits.push({ kind: "scl", x: c.x, y: c.y, r: 16, m: c.m }); continue;
         }
         const s = c.m[0], fish = s.lens === "fisheries", sel = selected === s, hov = hoverKey === s;
@@ -221,8 +232,8 @@ function start(host, snap, api, cfg = {}) {
         : `<div class="ops-lh">Week ${esc(TL.weeks[tSel].id.slice(6))}</div><div class="ops-key"><span><i class="tl-p"></i>Unusual: far more radar vessels with no AIS than normal</span><span><i class="dot o"></i>Place worth checking</span></div>`;
       return;
     }
-    $(".ops-legend").innerHTML = (H0.key && br ? `<div class="ops-lh">${H0.label}</div><div class="ops-ramp">${H0.ramp.slice(0, br.length).filter(Boolean).map(c => `<i style="background:${c}"></i>`).join("")}</div><div class="ops-ramp-l"><span>low</span><span>high</span></div>` : "")
-      + `<div class="ops-key">${FISH ? '<span><i class="dot t"></i>Area above normal</span>' : `${Object.entries(KINDS).map(([k, v]) => `<span><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "")}</span>`).join("")}<span><i class="dia"></i>Fisheries report</span>`}<span><i class="dot r"></i>Small craft, no AIS</span><span><i class="dot g"></i>Vessel with AIS</span><span><i class="sq"></i>Harbour</span><span><i class="ln"></i>Patrol route</span></div>`;
+    $(".ops-legend").innerHTML = (H0.key && br ? `<div class="ops-lh">${H0.label}</div><div class="ops-ramp"><span>low</span>${H0.ramp.slice(0, br.length).filter(Boolean).map(c => `<i style="background:${c}"></i>`).join("")}<span>high</span></div>` : "")
+      + `<div class="ops-key">${FISH ? '<span><i class="dot t"></i>Area above normal</span>' : `${Object.entries(KINDS).map(([k, v]) => `<span><span class="k-sym k-${k}">${v.sym}</span>${v.label.replace(/^(Possible|Likely) /, "")}</span>`).join("")}<span><i class="dia"></i>Fisheries report</span>`}<span><i class="cl">3</i>Places close together (how many)</span><span><i class="dot r"></i>Small craft, no AIS</span><span><i class="dot g"></i>Vessel with AIS</span><span><i class="sq"></i>Harbour</span><span><i class="ln"></i>Patrol route</span></div>`;
   }
 
   // ---------- watchlist ----------
@@ -298,11 +309,13 @@ function start(host, snap, api, cfg = {}) {
     const v = TL.weeks.map(w => (w.kind === "forecast" ? w.expected_dark : w.cells.length));
     const mxP = Math.max(1, ...TL.weeks.filter(w => w.kind === "past").map(w => w.cells.length)), mxF = Math.max(1, ...TL.weeks.filter(w => w.kind === "forecast").map(w => w.expected_dark));
     const mxOf = i => (TL.weeks[i].kind === "forecast" ? mxF : mxP);
-    const nPast = TL.weeks.filter(w => w.kind === "past").length;
+    const nPast = TL.weeks.filter(w => w.kind === "past").length, scrolled = el.querySelector(".ops-weeks")?.scrollLeft;
     el.innerHTML = `<button type="button" class="ops-play" aria-label="${tPlay ? "Pause" : "Play the weeks"}">${tPlay ? "❚❚" : "▶"}</button>
       <div class="ops-weeks">${TL.weeks.map((w, i) => `${i === nPast ? '<span class="ops-now">now</span>' : ""}<button type="button" class="ops-wk ${w.kind}${i === tSel ? " on" : ""}" data-i="${i}" title="${w.kind === "forecast" ? "Forecast" : "Unusual areas"} · week ${esc(w.id.slice(6))}"><i style="height:${4 + 22 * v[i] / mxOf(i)}px"></i><span>${esc(w.id.slice(6))}</span></button>`).join("")}</div>
       <div class="ops-time-l">${tSel < 0 ? "<b>This week</b> · pick a week, or play" : TL.weeks[tSel].kind === "forecast" ? `<b>Forecast · week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} likely areas, dashed: above normal` : `<b>Week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} unusual area(s)`}${tSel >= 0 ? ' <button type="button" class="link-btn ops-tnow">Back to now</button>' : ""}</div>`;
     legend();
+    // on a phone the weeks scroll sideways (#517): keep the reader's place, and start with "now" in view
+    const wks = el.querySelector(".ops-weeks"); wks.scrollLeft = scrolled ?? (el.querySelector(".ops-now")?.offsetLeft ?? 0) - wks.clientWidth / 2;
     el.querySelectorAll(".ops-wk").forEach(b => b.onclick = () => { stopPlay(); tSel = +b.dataset.i === tSel ? -1 : +b.dataset.i; timeline(); ask(); });
     el.querySelector(".ops-tnow")?.addEventListener("click", () => { stopPlay(); tSel = -1; timeline(); ask(); });
     el.querySelector(".ops-play").onclick = () => {
@@ -323,7 +336,7 @@ function start(host, snap, api, cfg = {}) {
   const local = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const zoomAt = (f, x, y) => { const [lo, la] = fromS(x, y); view.s = Math.max(20, Math.min(6000, view.s * f)); const [x2, y2] = toS(lo, la); view.cx += (x2 - x) / view.s; view.cy -= (y2 - y) / view.s; ask(); };
   canvas.addEventListener("wheel", e => { e.preventDefault(); anim = null; const [x, y] = local(e); zoomAt(Math.pow(1.0018, -e.deltaY), x, y); }, { passive: false });
-  canvas.addEventListener("dblclick", e => { const [x, y] = local(e); const [lo, la] = fromS(x, y); flyTo({ cx: PX(lo), cy: PY(la), s: Math.min(6000, view.s * 2) }); });
+  canvas.addEventListener("dblclick", e => { const [x, y] = local(e); const [cx, cy] = P(...fromS(x, y)); flyTo({ cx, cy, s: Math.min(6000, view.s * 2) }); });
   canvas.addEventListener("pointerdown", e => {
     canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, local(e)); moved = false; anim = null;
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s }; drag = null; return; }
@@ -394,7 +407,7 @@ function start(host, snap, api, cfg = {}) {
   }
   new ResizeObserver(resize).observe(mapEl);
   legend(); list(); kpiPlan(); timeline(); resize();
-  return { refresh: () => { list(); kpiPlan(); ask(); }, focus: id => { const s = sites.find(q => q.id === id); if (s) select(s, true); } };
+  return { project: toS, markers: () => hits.map(h => ({ kind: h.kind, x: h.x, y: h.y, n: h.m?.length ?? 1, rank: h.s?._rank })), refresh: () => { list(); kpiPlan(); ask(); }, focus: id => { const s = sites.find(q => q.id === id); if (s) select(s, true); } };
 }
-window.NPOPS = { start };
+window.NPOPS = { start, projection };
 })();
