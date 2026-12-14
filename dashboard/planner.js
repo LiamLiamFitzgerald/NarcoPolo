@@ -116,7 +116,7 @@ function render(box, ctx) {
     <span class="pl-msg muted" aria-live="polite"></span>
   </div>
   <div class="pl-budget${over ? " over" : ""}"><div class="pl-fill" style="width:${A.budget ? Math.min(100, 100 * L.total / A.budget) : 0}%"></div>
-    <span><b>${fmtH(L.total)}</b>${A.budget ? ` of ${A.budget} h` : ""} · ${L.out.length} stop(s) · back at base ${fmtT(L.end)} UTC${over ? " · over budget or unreachable: drop a stop or press Best order" : ""}</span></div>
+    <span><b>${fmtH(L.total)}</b>${A.budget ? ` of ${A.budget} h` : ""} · ${window.NPU.plural(L.out.length, "stop")} · back at base ${fmtT(L.end)} UTC${over ? " · over budget or unreachable: drop a stop or press Best order" : ""}</span></div>
   <div class="pl-grid">
     <div class="pl-mapcard"><svg class="pl-map" role="img" aria-label="Route map: tap a dot to add or remove a stop"></svg>
       <p class="muted">${edit ? "Tap a dot to add or remove a stop. " : ""}Square: base. Lines join the stops; ship times follow the sea route, and the crew sets the real track.</p></div>
@@ -217,7 +217,7 @@ function printSheet(A, L) {
   const el = document.getElementById("printSheet"); if (!el) return;
   const prod = S.product === "fish" ? "Fisheries patrol sheet" : "Coastal security patrol sheet";
   const ll = s => `${Math.abs(s.lat).toFixed(4)}° ${s.lat < 0 ? "S" : "N"}, ${Math.abs(s.lon).toFixed(4)}° ${s.lon < 0 ? "W" : "E"}`;
-  el.innerHTML = `<header><h1>${prod}</h1><div>${ASSET[S.asset].label} · departs ${fmtT(L.t0)} UTC from ${esc(A.base.name)} · ${L.out.length} stop(s) · ${fmtH(L.total)}${A.budget ? ` of ${A.budget} h` : ""} · back ${fmtT(L.end)} UTC</div><div>Data as of ${esc(S.snap.meta.T)}</div></header>
+  el.innerHTML = `<header><h1>${prod}</h1><div>${ASSET[S.asset].label} · departs ${fmtT(L.t0)} UTC from ${esc(A.base.name)} · ${window.NPU.plural(L.out.length, "stop")} · ${fmtH(L.total)}${A.budget ? ` of ${A.budget} h` : ""} · back ${fmtT(L.end)} UTC</div><div>Data as of ${esc(S.snap.meta.T)}</div></header>
     <table><thead><tr><th>#</th><th>Arrive (UTC)</th><th>Place</th><th>Why this stop</th><th>Result</th><th>Notes</th></tr></thead><tbody>
     ${L.out.map((l, i) => `<tr><td>${i + 1}</td><td>${fmtT(l.arrive)}</td><td><b>${esc(place(l.s))}</b><br>${ll(l.s)}</td><td>${esc((l.s.reasons?.[0] ?? "").slice(0, 160))}</td><td class="tick">☐ Found something<br>☐ Found nothing<br>☐ Not visited</td><td class="notes"></td></tr>`).join("")}</tbody></table>
     <footer>Places worth checking, not people. ${S.P ? `Times from patrol's travel hours at ${A.kn} kn, ${ASSET[S.asset].by}, with ${A.dwell} h on station.` : "Times from patrol's suggested plan."} Record each result in the app afterwards.</footer>`;
