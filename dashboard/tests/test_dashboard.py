@@ -1,6 +1,7 @@
 import http.server
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -382,3 +383,35 @@ def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
     assert (
         "hasWebGL()" in HTML and "s3_no_webgl" in HTML
     )  # without WebGL the rest of the page still works
+
+
+def test_planner_times_follow_the_snapshots_zone_not_the_browsers():
+    # #501: export writes config's display zone into meta; the planner reads it and never hard-codes one
+    src = PAGE["planner.js"]
+    assert "meta.display_tz" in src and "Europe/" not in src
+    assert (
+        'type="datetime-local"' not in src
+    )  # its display follows the browser's locale (12-hour US format)
+    assert json.loads((app.HERE / "snapshot.json").read_text())["meta"]["display_tz"]
+
+
+@pytest.mark.slow
+def test_patrol_plan_screens_in_a_browser():
+    # #500 #501 #502 #504 #519 #539 on the shipped (simulated) snapshot, at 1440x900 and 390x844
+    node = shutil.which("node")
+    if (
+        not node
+        or subprocess.run(
+            [node, "-e", "require('playwright')"], check=False, capture_output=True
+        ).returncode
+    ):
+        pytest.skip("needs Node with Playwright and Chromium")
+    script = Path(__file__).with_name("check_planner.mjs")
+    r = subprocess.run(
+        [node, str(script), str(app.HERE / "snapshot.json")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
