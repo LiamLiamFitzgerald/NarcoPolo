@@ -1447,7 +1447,8 @@ function drawSiteList() {
   if (!snap.sites.length) ol.replaceChildren(h("li", {}, h("span"), empty("No sites this week.")));
   const btn = document.getElementById("more"), n = candidates().length;
   btn.hidden = n <= TOP_LIST;
-  btn.textContent = view.more ? `Show only the top ${TOP_LIST}` : `Show the ${n} patrol candidates (${snap.sites.length} sites in all)`;
+  const scored = view.lens === "dropoff" ? snap.meta.figures?.sites : null; // #514: export's count of drop-off sites, as the briefing
+  btn.textContent = view.more ? `Show only the top ${TOP_LIST}` : `Show the ${n} patrol candidates${scored == null ? "" : ` (of ${scored} sites scored)`}`;
 }
 
 // ---- chart foundation (#282): scales, ticks, axes, legend, card with a table view ----
@@ -1801,7 +1802,7 @@ function drawFigures() {
   };
   const hrs = (used, budget) => (used == null ? null : `${used.toFixed(1)}<small> h</small>`);
   box.replaceChildren(
-    tile("Sites worth checking", String(f.candidates), `of ${f.sites} sites scored · ${f.flagged} flagged`, "The patrol candidates: the top sites by the site model, or by score where it has none."),
+    tile("Sites worth checking", String(f.candidates), `of ${f.sites} sites scored · ${f.flagged} significant`, "The patrol candidates: the top sites by the site model, or by score where it has none. Significant: still unusual after correcting for testing many sites at once; the other candidates are marked not significant."),
     tile("Ship plan", hrs(f.ship_h, f.ship_budget_h), `of the ${f.ship_budget_h} h budget`, "Hours from leaving the base to returning, by sea."),
     tile("Aircraft sweep", hrs(f.aircraft_h, f.aircraft_budget_h), `of the ${f.aircraft_budget_h} h budget`, "Hours of the straight-line sweep over the candidates."),
     gauge(tile("Sea observed", f.observed_share == null ? null : `${(100 * f.observed_share).toFixed(0)}<small>%</small>`, `of 2 km cells, week ${snap.meta.week}`, "Cells with at least one calm radar pass this week; the rest are blind spots."), f.observed_share),
@@ -1947,7 +1948,10 @@ function enableControls() {
   document.getElementById("more").onclick = () => { view.more = !view.more; drawSiteList(); };
   const dlg = document.getElementById("aboutDlg"), m = snap.meta;
   document.getElementById("about").onclick = () => {
-    const rows = [["Data", m.data_label], ["As of (T)", m.T], ["Weeks shown", m.weeks.join(", ")], ["Generated", m.generated_utc],
+    // #515: two week ranges, each named for the screens that show it
+    const tl = snap.cells?.timeline?.weeks ?? [], span = k => { const w = tl.filter(x => x.kind === k); return w.length ? `${w[0].id} to ${w[w.length - 1].id}` : "none"; };
+    const rows = [["Data", m.data_label], ["As of (T)", m.T], ["Map weeks (Briefing)", m.weeks.join(", ")],
+      ...(tl.length ? [["Overview timeline", `past ${span("past")} · forecast ${span("forecast")}`]] : []), ["Generated", m.generated_utc],
       ["Region", `${m.region.lon_min}° to ${m.region.lon_max}°, ${m.region.lat_min}° to ${m.region.lat_max}°`], ["Config hash", m.config_hash]];
     document.getElementById("aboutList").replaceChildren(...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]));
     dlg.showModal();

@@ -1,13 +1,17 @@
 """Bring dashboard/snapshot.json (the shipped demo snapshot, #440) up to the fields export now writes (#441):
 export.dashboard_extras (place names, site kinds, the unusual threshold) and meta.planner (patrol.planner_hours).
+The plans are then re-timed on meta.planner's hours, closed at the base as patrol writes them, and meta.figures'
+plan hours recounted, so every screen reads one trip length (#512).
 The shipped file has no stage files behind it, so the sea for the ship hours is its own basemap land, rasterised
 at patrol's 250 m. Usage: uv run python -m scripts.refresh_shipped_snapshot [dashboard/snapshot.json]"""
 
 import json
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from scipy.ndimage import label
@@ -77,7 +81,37 @@ def upgrade(snap: dict) -> dict:
     snap["meta"]["planner"] = patrol.planner_hours(
         nodes, sea_from_land(land, snap["meta"]["region"])
     )
+    retime_plans(snap)
     return snap
+
+
+def _key(stop: dict) -> str:
+    """A plan stop's key in meta.planner, as planner.js keys it."""
+    return "base" if stop["id"] == "base" else f"{stop.get('lens', 'dropoff')}:{stop['id']}"
+
+
+def retime_plans(snap: dict) -> None:
+    """In place: each plan keeps its stops, order, departure and dwell; arrivals follow meta.planner's hours,
+    as the dashboard planner adds them up, and the plan ends back at the base, as patrol writes it. Then
+    meta.figures' <asset>_h is export's own count of the trip. A leg with no hours fails loudly."""
+    pl = snap["meta"]["planner"]
+    at = {k: i for i, k in enumerate(pl["keys"])}
+    for asset, stops in snap["plan"].items():
+        if len(stops) < 2:  # no trip to time
+            continue
+        if stops[-1]["id"] != "base":
+            stops.append({**stops[0]})
+        t0, t = pd.Timestamp(stops[0]["arrival_utc"]), 0.0
+        for prev, s in pairwise(stops):
+            a, b = _key(prev), _key(s)
+            h = pl["hours"][asset][at[a]][at[b]]
+            if h is None:
+                raise ValueError(f"{asset} plan: no {asset} hours from {a} to {b}")
+            t += prev["dwell_h"] + h
+            arrival = t0 + pd.Timedelta(hours=t)
+            s["arrival_utc"] = arrival.strftime("%Y-%m-%dT%H:%M:%SZ")
+            s["at_h"] = round((arrival.floor("s") - t0).total_seconds() / 3600, 4)
+        snap["meta"].setdefault("figures", {})[f"{asset}_h"] = export._hours(stops)
 
 
 def main(argv: list[str] | None = None) -> None:
