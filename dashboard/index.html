@@ -689,14 +689,14 @@ const PHRASES = {
   top1: "Top of this week's shortlist", topN: "Worth checking this week",
   ratio_more: "About {x}× more small boats than normal this week", ratio_fewer: "About {x}× fewer small boats than normal this week",
   ratio_same: "About as many small boats as normal this week", not_observed: "No satellite look this week",
-  signals: "{n} independent signal(s) agree", no_signals: "No independent signal agrees yet",
-  seen: "seen {n} time(s) in the history", followup_unobserved: "follow-up not observed on {n} day(s)", piers: "piers to watch: {list}",
+  signals: "{signals}", no_signals: "No independent signal agrees yet",
+  seen: "seen {times} in the history", followup_unobserved: "follow-up not observed on {days}", piers: "piers to watch: {list}",
   show_on_map: "Show on map", in_detail: "Why, in detail",
   no_sites: "No sites this week.", fisheries_lens_empty: "No sites in Fisheries watch yet. Switch to Drop-off watch or Both.",
   fisheries_na_title: "Fisheries watch is not available yet",
   fisheries_na_body: "It needs two things the pipeline does not produce yet: dark fishing activity compared with the normal level for the week, and the closed and protected areas. Until then this lens shows no sites, rather than drop-off sites under another name.",
   fisheries_will_show: "When it is ready, this screen will show areas with dark fishing above normal, closed or protected areas, and the harbours where catches would likely land.",
-  route_ship: "Ship", route_aircraft: "Aircraft", route_stops: "{n} stops · {h} h of {b} h · leaves {time} UTC",
+  route_ship: "Ship", route_aircraft: "Aircraft", route_stops: "{stops} · {h} h of {b} h · leaves {time} UTC",
   route_none: "No trip worth making within the time budget", route_from_lens: "Every stop this week comes from Drop-off watch.",
   route_more: "Full route and timings",
   route_from_mix: "{p} % of each asset's time goes to Fisheries watch, the rest to Drop-off watch.",
@@ -729,7 +729,7 @@ const PHRASES = {
   slowdown: "Ship slowed {date}", pass_calm: "{date}: calm pass, small boats visible (whether one was seen: not available yet)",
   pass_rough: "{date}: rough pass, small boats unobserved", no_pass: "no radar pass afterwards: follow-up unobserved",
   pier_time: "{pier}, about {min} min by small boat", pier_time_na: "{pier} (travel time not available yet)",
-  numbers: "Numbers", numbers_line: "score {S} · p = {p} · seen {n} time(s)",
+  numbers: "Numbers", numbers_line: "score {S} · p = {p} · seen {times}",
   // "we checked" (#317): kept in patrol/outcomes, which patrol learns from (#339); a draft file before contract 329
   outcome_q: "We checked this site this week:", outcome_found_something: "Found something",
   outcome_found_nothing: "Found nothing", outcome_not_visited: "Not visited",
@@ -754,6 +754,8 @@ const PHRASES = {
 };
 // phrases:end
 const t = (key, vars = {}) => String(PHRASES[key]).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
+// "1 time", "3 times" (#523): util.js's helper; the plain plural if util.js did not load
+const plural = (n, one, many = `${one}s`) => (window.NPU ? window.NPU.plural(n, one, many) : `${n} ${many}`);
 
 // Lens (#313): which workflow the briefing shows. Each agency opens on its own (a link with lens=..., remembered).
 const LENSES = ["dropoff", "fisheries", "both"];
@@ -1215,7 +1217,7 @@ function drawOverlays(first = false) {
     }
     // D1 (#176): merged signal groups that flag the site, not the raw 0-4 count (its detectors share counts)
     const nm = s.agreement_merged ?? 0;
-    for (let i = 0; i < nm; i++) el("circle", { cx: x + r + 6 + i * 7, cy: y + r + 4, r: 2.5, class: "dot" }, agree, `${nm} independent signal group(s) agree (angles, not proof)`);
+    for (let i = 0; i < nm; i++) el("circle", { cx: x + r + 6 + i * 7, cy: y + r + 4, r: 2.5, class: "dot" }, agree, `${plural(nm, "independent signal group agrees", "independent signal groups agree")} (angles, not proof)`);
   }
   for (const c of snap.cells.weeks[view.week]) { // beside cells rated U >= 0.9 this week: one dot per agreeing detector
     if (c.unusual === null || c.unusual < AGREE_U || !c.agreement) continue;
@@ -1258,8 +1260,9 @@ const nameOf = s => (window.NPU ? window.NPU.place(s) : s.id); // export's "32 k
 function siteCard(s, i) {
   if (s.lens === "fisheries") return fisheriesCard(s, i);
   const lens = s.lens ?? "dropoff", nm = s.agreement_merged;
-  const facts = [nm == null ? null : nm ? t("signals", { n: nm }) : t("no_signals"), t("seen", { n: s.recurrence }),
-    s.followup_unobserved ? t("followup_unobserved", { n: s.followup_unobserved }) : null].filter(Boolean).join(" · ");
+  const facts = [nm == null ? null : nm ? t("signals", { signals: plural(nm, "independent signal agrees", "independent signals agree") }) : t("no_signals"),
+    t("seen", { times: plural(s.recurrence, "time") }),
+    s.followup_unobserved ? t("followup_unobserved", { days: plural(s.followup_unobserved, "day") }) : null].filter(Boolean).join(" · ");
   const map = h("button", { type: "button", className: "link-btn state" });
   map.innerHTML = icon("locate"); map.append(t("show_on_map"));
   map.onclick = () => selectSite(s.id);
@@ -1335,7 +1338,7 @@ function evidenceTimeline(s) {
 
 function numbersDetails(s) {
   return h("details", { className: "card-more" }, h("summary", { className: "state" }, t("numbers")),
-    h("p", { className: "muted" }, t("numbers_line", { S: fmt(s.S, 2), p: fmt(s.p_perm, 3), n: s.recurrence })));
+    h("p", { className: "muted" }, t("numbers_line", { S: fmt(s.S, 2), p: fmt(s.p_perm, 3), times: plural(s.recurrence, "time") })));
 }
 
 // "We checked" buttons (#317). The app answers { rows, stored: "stage" | "draft" } (#339).
@@ -1387,7 +1390,7 @@ function drawRoute() {
   const box = document.getElementById("route"), f = snap.meta.figures ?? {};
   const lines = Object.entries(currentPlan()).map(([a, st]) => h("div", { className: "route-line" }, h("strong", {}, t(`route_${a}`)),
     h("span", { className: "muted" }, st.length > 2
-      ? t("route_stops", { n: st.length - 2, h: fmt(st[st.length - 1].at_h, 1), b: f[`${a}_budget_h`] ?? "–", time: st[0].arrival_utc.slice(11, 16) })
+      ? t("route_stops", { stops: plural(st.length - 2, "stop"), h: fmt(st[st.length - 1].at_h, 1), b: f[`${a}_budget_h`] ?? "–", time: st[0].arrival_utc.slice(11, 16) })
       : t("route_none"))));
   const btn = h("button", { type: "button", className: "tonal-btn state" }, t("route_more"));
   btn.onclick = () => go("plan");
@@ -1421,7 +1424,7 @@ function drawSiteList() {
   const pier = id => { const p = snap.piers.find(q => q.id === id); return p ? `${p.name ?? p.id}${p.P_j == null ? "" : ` (pier score ${p.P_j.toFixed(2)})`}` : id; };
   const items = candidates().slice(0, view.more ? undefined : TOP_LIST).map((s, i) => {
     const nm = s.agreement_merged;
-    const lead = h("div", { className: "lead", title: nm == null ? "agreement not available yet" : `${nm} independent signal group(s) agree (angles, not proof)` }, String(i + 1));
+    const lead = h("div", { className: "lead", title: nm == null ? "agreement not available yet" : `${plural(nm, "independent signal group agrees", "independent signal groups agree")} (angles, not proof)` }, String(i + 1));
     const badge = h("span", { className: "badge", title: lead.title }, nm == null ? "" : nm ? "●".repeat(nm) : "○");
     const locate = h("button", { type: "button", className: "link-btn state", title: "Show on the map" });
     locate.innerHTML = icon("locate"); locate.append("Map");
@@ -1631,7 +1634,7 @@ function coverageChart(daily) {
     if (!d.passes) { el("text", { x: x(i), y: y(0) - 3, "text-anchor": "middle" }, svg, `${d.date}: no radar pass`).textContent = "×"; return; }
     // the whole covered share hatched, the calm (usable) part drawn over it: the hatched rest is rough-only coverage
     mark(svg, "rect", { x: x(i) - bw / 2, y: y(d.covered_share), width: bw, height: y(0) - y(d.covered_share), rx: 2, class: "bar rough" },
-      `${d.date}: ${d.passes} pass(es), ${pct(d.covered_share)} of the sea covered, ${pct(d.calm_share)} on calm passes`);
+      `${d.date}: ${plural(d.passes, "pass", "passes")}, ${pct(d.covered_share)} of the sea covered, ${pct(d.calm_share)} on calm passes`);
     if (d.calm_share) el("rect", { x: x(i) - bw / 2, y: y(d.calm_share), width: bw, height: y(0) - y(d.calm_share), rx: 2, class: "bar" }, svg);
   });
   return chartCard("When we could see small boats", "Share of the 2 km sea cells covered by radar each day",
