@@ -111,3 +111,55 @@ def test_different_grids_fail_loudly(simraw, raw, monkeypatch):
     with pytest.raises(ValueError, match="grids"):
         era5.fetch_era5(BBOX, start, end)
     assert not (raw / "manifest.json").exists()
+
+
+def test_requests_ask_for_no_interpolation():
+    # #406: CDS jobs with `grid` sat unstarted for 11 h on 28-29 Nov; wind comes on 0.25° without it
+    for req in era5._cds_requests(BBOX, date(2026, 8, 30), date(2026, 9, 2)):
+        assert "grid" not in req
+
+
+def test_waves_copied_from_nearest_native_point():
+    """The real layout (no-grid August 2026 job, 29 Nov): wind 3 x 11 at 0.25°, waves one row of 6 at 0.5°."""
+    lat = np.array([51.75, 51.5, 51.25], np.float32)
+    lon = np.arange(-10.5, -7.99, 0.25, dtype=np.float32)
+    wlat = np.array([51.5], np.float32)
+    wlon = np.arange(-10.5, -7.99, 0.5, dtype=np.float32)
+    swh = np.array([[[1.0, 2.0, np.nan, 4.0, np.nan, 6.0]]], np.float32)  # NaN = land
+    out = era5._to_grid(swh, wlat, wlon, lat, lon)
+    assert out.shape == (1, 3, 11)
+    row = [1.0, 1.5, 2.0, 2.0, np.nan, 4.0, 4.0, 4.0, np.nan, 6.0, 6.0]
+    # on a wave point: its value; halfway between two: their mean, a missing one left out; both missing: NaN
+    for i in range(3):  # every row's nearest wave row is 51.5
+        np.testing.assert_array_equal(out[0, i], np.array(row, np.float32))
+    assert not (out == 0).any()
+
+
+def test_split_streams_on_native_grids_are_merged(simraw, raw, monkeypatch):
+    start, end = _sim_window(simraw)
+    _fake(monkeypatch, simraw, split=True)
+    real_read = era5._read
+
+    def coarse_waves(path):
+        part = real_read(path)
+        if "swh" in part["vars"]:  # keep every other point, as CDS's native 0.5° wave grid would
+            data, unit = part["vars"]["swh"]
+            part["vars"]["swh"] = (data[:, ::2, ::2], unit)
+            part["latitude"], part["longitude"] = part["latitude"][::2], part["longitude"][::2]
+        return part
+
+    monkeypatch.setattr(era5, "_read", coarse_waves)
+    path = era5.fetch_era5(BBOX, start, end)
+    with netCDF4.Dataset(path) as got, netCDF4.Dataset(simraw / "era5.nc") as sim:
+        assert got["swh"].shape == got["u10"].shape
+        assert np.array_equal(got["latitude"][:], sim["latitude"][:])
+        kept = np.ma.filled(got["swh"][:], np.nan)[
+            :, ::2, ::2
+        ]  # points the waves really had come back as they were
+        t = np.isin(
+            netCDF4.date2num(netCDF4.num2date(sim["time"][:], sim["time"].units), era5._EPOCH),
+            got["time"][:],
+        )
+        want = np.ma.filled(sim["swh"][:], np.nan)[t][:, ::2, ::2]
+        want[0, 0, 0] = np.nan  # FakeCDS stores the first value as missing
+        np.testing.assert_array_equal(kept, want)

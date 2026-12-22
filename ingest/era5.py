@@ -2,7 +2,9 @@
 
 cdsapi reads the key itself from ~/.cdsapirc or CDSAPI_URL / CDSAPI_KEY; this module never touches it.
 One CDS request per calendar month (exact days only), merged into raw/era5.nc in the simulator's layout:
-u10, v10, swh on (time, latitude, longitude), time in hours since 1900-01-01 UTC. Values are untouched.
+u10, v10, swh on (time, latitude, longitude), time in hours since 1900-01-01 UTC. Wind values are untouched.
+Waves come on their native 0.5° grid (no CDS interpolation: jobs with `grid` never started, #406); each wind
+point takes swh from the nearest wave point(s), the mean of the non-missing ones on a tie, NaN if all missing.
 """
 
 import tempfile
@@ -60,10 +62,6 @@ def _cds_requests(bbox: Bbox, start: date, end: date) -> list[dict]:
             "day": [f"{d.day:02d}" for d in days],
             "time": [f"{h:02d}:00" for h in range(24)],  # UTC
             "area": [lat_max, lon_min, lat_min, lon_max],  # N, W, S, E
-            "grid": [
-                0.25,
-                0.25,
-            ],  # #216 (Liam, 28 Nov): CDS interpolates waves (native 0.5°) to the data dictionary's 0.25°
             "data_format": "netcdf",
             "download_format": "unarchived",
         }
@@ -101,14 +99,42 @@ def _read(path: Path) -> dict[str, Any]:
     return part
 
 
+def _nearest(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
+    """(len(dst), len(src)) 0/1 weights: the source coordinates nearest each target one, ties all kept."""
+    d = np.abs(dst.astype(np.float64)[:, None] - src.astype(np.float64)[None, :])
+    return (d <= d.min(axis=1, keepdims=True) + 1e-6).astype(np.float64)
+
+
+def _to_grid(
+    data: np.ndarray, src_lat: np.ndarray, src_lon: np.ndarray, lat: np.ndarray, lon: np.ndarray
+) -> np.ndarray:
+    """(time, src_lat, src_lon) -> (time, lat, lon): mean of the non-missing nearest source points; NaN if none."""
+    wy, wx = _nearest(src_lat, lat), _nearest(src_lon, lon)
+    ok = ~np.isnan(data)
+    total = np.einsum(
+        "ia,tab,jb->tij", wy, np.where(ok, data, 0.0), wx
+    )  # missing points add nothing
+    count = np.einsum("ia,tab,jb->tij", wy, ok.astype(np.float64), wx)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(count > 0, total / count, np.nan).astype(np.float32)
+
+
 def _write(path: Path, parts: list[dict[str, Any]]) -> None:
-    lat, lon = parts[0]["latitude"], parts[0]["longitude"]
+    wind = [p for p in parts if "u10" in p["vars"]]
+    if not wind:
+        raise ValueError("CDS returned no ['u10']")
+    lat, lon = wind[0]["latitude"], wind[0]["longitude"]
     chunks: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {n: [] for n in _SHORT}
     units: dict[str, str] = {}
     for p in parts:
-        if not (np.array_equal(p["latitude"], lat) and np.array_equal(p["longitude"], lon)):
-            raise ValueError("ERA5 parts come on different grids; not regridding in ingest")
+        same = np.array_equal(p["latitude"], lat) and np.array_equal(p["longitude"], lon)
+        if not same and set(p["vars"]) - {"swh"}:
+            raise ValueError(
+                "ERA5 wind parts come on different grids; only waves are put on the wind grid"
+            )
         for name, (data, unit) in p["vars"].items():
+            if not same:
+                data = _to_grid(data, p["latitude"], p["longitude"], lat, lon)
             chunks[name].append((p["time"], data))
             units[name] = unit
     if missing := [n for n in _SHORT if not chunks[n]]:
