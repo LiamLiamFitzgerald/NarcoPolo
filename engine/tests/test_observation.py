@@ -29,7 +29,7 @@ def test_fit_rate_interval_covers_the_planted_rate_90_percent_of_the_time():
     for seed in range(200):
         w = constant_rate(seed, n_cells=1, n_days=365, rate=0.3)
         lk = w.looks
-        _, lo, hi = fit_rate(lk["y"], lk["exposure"], lk["p_detect"], 0.9)
+        _, lo, hi = fit_rate(lk["y"], lk["exposure"], lk["p_detect"], 0.9, prior_rate=1.0)
         hits.append(lo <= w.truth["rate"] <= hi)
     assert 0.85 <= np.mean(hits) <= 0.95
 
@@ -37,10 +37,12 @@ def test_fit_rate_interval_covers_the_planted_rate_90_percent_of_the_time():
 @stub
 def test_fit_rate_uses_empty_looks():
     """Dropping the empty looks (the old pipeline's mistake) must change the estimate upward."""
-    w = constant_rate(1, n_cells=1, n_days=365, rate=0.3)
+    w = constant_rate(1, n_cells=20, n_days=365, rate=0.3)
     lk = w.looks
-    full, _, _ = fit_rate(lk["y"], lk["exposure"], lk["p_detect"], 0.9)
+    full, _, _ = fit_rate(lk["y"], lk["exposure"], lk["p_detect"], 0.9, prior_rate=1.0)
     seen = lk[lk["y"] > 0]
-    biased, _, _ = fit_rate(seen["y"], seen["exposure"], seen["p_detect"], 0.9)
+    biased, _, _ = fit_rate(seen["y"], seen["exposure"], seen["p_detect"], 0.9, prior_rate=1.0)
     assert biased > 2 * full
-    assert full == pytest.approx(w.truth["rate"], rel=0.5)
+    assert full == pytest.approx(
+        w.truth["rate"], rel=0.4
+    )  # about 60 detections in 20 cells: 3 sigma
