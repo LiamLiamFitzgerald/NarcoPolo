@@ -103,7 +103,8 @@ def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
 def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
     """GFW's detections, with the passes they imply. Footprints are recovered from training days only."""
     sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet", columns=["timestamp", "lon", "lat"])
-    x, y = to_utm(sar["lon"].to_numpy(), sar["lat"].to_numpy())
+    half = cfg["engine"]["gfw_grid_deg"] / 2  # rows give their grid cell's south-west corner
+    x, y = to_utm(sar["lon"].to_numpy() + half, sar["lat"].to_numpy() + half)
     when = pd.to_datetime(sar["timestamp"], utc=True)
     dets = split.train(pd.DataFrame({"x_m": x, "y_m": y, "time_utc": when, "date": when.dt.date}))
 
