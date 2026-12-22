@@ -1,14 +1,10 @@
-"""Layer 2 known-answer tests (spec "Testing discipline"). Remove the xfail marker when fit_rate lands."""
+"""Layer 2 known-answer tests (spec "Testing discipline")."""
 
 import numpy as np
 import pytest
 
 from engine.observation import expected, fit_rate, loglik
 from sim.worlds import constant_rate
-
-stub = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="stub until its #481 fill issue lands"
-)
 
 
 def test_expected_is_activity_times_exposure_times_p_detect():
@@ -22,7 +18,6 @@ def test_a_clean_look_with_high_p_detect_says_more_than_one_with_low():
     assert drop_high > 10 * drop_low
 
 
-@stub
 def test_fit_rate_interval_covers_the_planted_rate_90_percent_of_the_time():
     """200 worlds; the 90% interval must cover the true rate in 85-95% of them (design: 90% coverage)."""
     hits = []
@@ -34,7 +29,6 @@ def test_fit_rate_interval_covers_the_planted_rate_90_percent_of_the_time():
     assert 0.85 <= np.mean(hits) <= 0.95
 
 
-@stub
 def test_fit_rate_uses_empty_looks():
     """Dropping the empty looks (the old pipeline's mistake) must change the estimate upward."""
     w = constant_rate(1, n_cells=20, n_days=365, rate=0.3)
@@ -46,3 +40,9 @@ def test_fit_rate_uses_empty_looks():
     assert full == pytest.approx(
         w.truth["rate"], rel=0.4
     )  # about 60 detections in 20 cells: 3 sigma
+
+
+def test_fit_rate_without_any_look_is_the_prior():
+    """No looks is ignorance, never a zero: the answer is the prior, with its full width."""
+    rate, lo, hi = fit_rate([], [], [], 0.9, prior_rate=0.2)
+    assert rate == pytest.approx(0.2) and lo == pytest.approx(0.0103, abs=1e-4) and hi > 0.5

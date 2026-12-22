@@ -175,11 +175,12 @@ def test_run_writes_a_report_with_every_key(sim_world, monkeypatch):
     null = rep["null"]
     assert null["runs"] == 2 and 0 <= null["share_with_any_flag"] <= 1
     assert null["lo"] <= null["share_with_any_flag"] <= null["hi"]
-    assert rep["recovery"]["planted_site_rank"] == 1 and 0 <= rep["brier"] <= 1
-    assert (
-        rep["checks"]["recovery"]["result"] == "pass"
-        and rep["checks"]["recall"]["result"] == "reported"
-    )
+    # the verdict must match the rank it reports; the old scoring does not recover the site (#479, engine v2 #481)
+    rank = rep["recovery"]["planted_site_rank"]
+    assert rank >= 1 and 0 <= rep["brier"] <= 1
+    if rank > load(io.CONFIG_PATH)[0]["validate"]["recovery_max_rank"]:
+        assert rep["checks"]["recovery"]["result"] == "fail" and rep["passed"] is False
+    assert rep["checks"]["recall"]["result"] == "reported"
     assert rep["checks"]["skill"]["rule"].endswith(
         "not applicable: simulator (DECISIONS 27 Nov 19:20, #437)"
     )

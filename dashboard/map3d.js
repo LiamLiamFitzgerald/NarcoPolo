@@ -252,7 +252,7 @@ function start(host, snap, opts = {}) {
   function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
   new ResizeObserver(resize).observe(host); resize(); drawRoute();
   const v3 = new THREE.Vector3(), clock = new THREE.Clock();
-  function place(el, pos, show) {
+  function placeLabel(el, pos, show) {
     if (!show) { el.style.display = "none"; return; }
     v3.copy(pos).project(camera);
     const x = (v3.x + 1) / 2 * host.clientWidth, y = (1 - v3.y) / 2 * host.clientHeight;
@@ -283,7 +283,7 @@ function start(host, snap, opts = {}) {
       const s = Math.max(0.12, Math.min(12, dist / 260)); // about the same size on screen at every zoom
       b.head.scale.setScalar(s); b.head.position.y = b.h * Math.max(0.35, Math.min(2, s)); b.beam.scale.set(Math.max(0.15, Math.min(3, s)), b.head.position.y, Math.max(0.15, Math.min(3, s)));
       v3.set(b.g.position.x, b.head.position.y + 3 * s, b.g.position.z);
-      place(b.lbl, v3, b.g.visible && dist < 2000);
+      placeLabel(b.lbl, v3, b.g.visible && dist < 2000);
       b.lbl.classList.toggle("named", dist < 260);
     }
     // labels: higher-ranked names win; a name that would overlap another is shortened to its number
@@ -293,7 +293,7 @@ function start(host, snap, opts = {}) {
       const r = b.lbl.getBoundingClientRect(), clash = taken.some(q => r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom);
       if (clash) b.lbl.classList.remove("named"); else taken.push(r);
     }
-    harbours.forEach((h, i) => { h.m.visible = dist < 700; place(harbourLbls[i], h.m.position, dist < 180); });
+    harbours.forEach((h, i) => { h.m.visible = dist < 700; placeLabel(harbourLbls[i], h.m.position, dist < 180); });
     renderer.render(scene, camera);
   })();
   return { setLens, refresh: drawRoute };
