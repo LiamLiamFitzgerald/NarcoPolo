@@ -242,7 +242,7 @@ def test_every_schema_has_a_valid_example():
         ("fuse/sites", {"top_piers_hours": [0.5, 1.0]}),  # top_piers has one pier
         ("fuse/sites", {"check_outside_fishing": "maybe"}),
         ("fuse/sites", {"check_rare_slowdown": None}),  # only check_outside_fishing may be unknown
-        ("engine/looks", {"exposure": 1.5}),
+        ("engine/looks", {"exposure": -0.5}),
         ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
         ("engine/maps", {"season": "winter"}),
         ("engine/evidence", {"kind": "smuggling"}),

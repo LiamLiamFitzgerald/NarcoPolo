@@ -7,9 +7,10 @@ import pytest
 
 from core import io
 from core.config import load
+from core.detect_prob import mean_p
 from core.split import Split
 from sim.simulate import _make_weather, _p_det
-from validate.detect_prob import _anchor_check, _fit, _mean_p, _recall_by_length
+from validate.detect_prob import _anchor_check, _fit, _recall_by_length
 
 CFG = load(io.CONFIG_PATH)[0]
 START = date.fromisoformat(CFG["sim"]["start_date"])
@@ -101,8 +102,8 @@ def test_injection_realism_anchor():
 
 def test_mean_p_is_null_without_a_length_mix_and_averages_with_one():
     fit = _fit(_injected(1, 1500), ALL, ("length_m", "wind_ms"))
-    assert np.isnan(_mean_p(fit, 3.0, (6, 10, 15), None))
-    lo = _mean_p(fit, 3.0, (6, 10, 15), (1.0, 0.0))
-    hi = _mean_p(fit, 3.0, (6, 10, 15), (0.0, 1.0))
-    mid = _mean_p(fit, 3.0, (6, 10, 15), (0.5, 0.5))
+    assert np.isnan(mean_p(fit, 3.0, (6, 10, 15), None))
+    lo = mean_p(fit, 3.0, (6, 10, 15), (1.0, 0.0))
+    hi = mean_p(fit, 3.0, (6, 10, 15), (0.0, 1.0))
+    mid = mean_p(fit, 3.0, (6, 10, 15), (0.5, 0.5))
     assert lo < mid < hi and abs(mid - (lo + hi) / 2) < 1e-12
