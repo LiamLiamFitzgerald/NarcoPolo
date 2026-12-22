@@ -1,13 +1,19 @@
 """Planted worlds with a known answer for engine v2's known-answer tests (docs/specs/engine.md, "Testing").
 
 Each world returns looks in the engine/looks shape (cell_id, date, exposure, p_detect, y, ais_hours) plus
-the truth it planted. Looks are sparse (a pass every few days per cell), many are empty, and p_detect varies.
+the truth it planted. Looks are sparse (a pass every 6-12 days per cell), many are empty, and p_detect varies.
+The rates and sizes below only shape the test worlds; nothing in the engine reads them.
 """
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
+import numpy as np
 import pandas as pd
+
+START = date(2025, 1, 1)
+CELL_M = 2000
 
 
 @dataclass(frozen=True)
@@ -17,23 +23,85 @@ class World:
     truth: dict[str, Any] = field(default_factory=dict)
 
 
+def _grid(nx: int, ny: int) -> pd.DataFrame:
+    x, y = (a.ravel() * CELL_M for a in np.meshgrid(np.arange(nx), np.arange(ny)))
+    ids = [f"{CELL_M}_{a}_{b}" for a, b in zip(x, y, strict=True)]
+    return pd.DataFrame({"cell_id": ids, "x_m": x, "y_m": y})
+
+
+def _passes(rng: np.random.Generator, cells: pd.DataFrame, n_days: int) -> pd.DataFrame:
+    """Looks without y or ais_hours, plus `day` (days since START) and `cell` (row in cells)."""
+    n = n_days // 6 + 2
+    gaps = rng.integers(6, 13, (len(cells), n))
+    gaps[:, 0] = rng.integers(0, 12, len(cells))  # each cell starts at its own point in the cycle
+    day = gaps.cumsum(axis=1)
+    cell, k = np.nonzero(day < n_days)
+    wind = rng.gamma(
+        2.0, 3.0, len(cell)
+    )  # m/s, as in the toys (docs/specs/engine.md, "Toy evidence")
+    return pd.DataFrame(
+        {
+            "cell_id": cells["cell_id"].to_numpy()[cell],
+            "date": (pd.Timestamp(START) + pd.to_timedelta(day[cell, k], unit="D")).date,
+            "exposure": rng.uniform(0.3, 1.0, len(cell)),
+            "p_detect": 1 / (1 + np.exp(0.5 * wind - 2.0)),
+            "day": day[cell, k],
+            "cell": cell,
+        }
+    )
+
+
+def _look(rng: np.random.Generator, passes: pd.DataFrame, activity, ais_hours) -> pd.DataFrame:
+    """engine/looks rows: detections thinned from `activity` (one value per pass) by exposure x p_detect."""
+    mu = activity * passes["exposure"] * passes["p_detect"]
+    looks = passes.drop(columns=["day", "cell"])
+    return looks.assign(y=rng.poisson(mu).astype(float), ais_hours=ais_hours)
+
+
 def constant_rate(seed: int, *, n_cells: int, n_days: int, rate: float) -> World:
     """Every cell has the same true activity `rate`; exposure and p_detect vary per look (some p_detect < 0.1).
     truth: {"rate": rate}."""
-    raise NotImplementedError("worlds.constant_rate (#481 fill issue: simulator worlds)")
+    rng = np.random.default_rng(seed)
+    cells = _grid(n_cells, 1)
+    return World(cells, _look(rng, _passes(rng, cells, n_days), rate, 0.0), {"rate": rate})
 
 
 def planted_regions(seed: int, *, n_regions: int, side: int) -> World:
     """A side x side grid split into n_regions connected blocks, each with its own AIS hours and detection rate.
     truth: {"region_id": pd.Series indexed by cell_id}."""
-    raise NotImplementedError("worlds.planted_regions (#481 fill issue: simulator worlds)")
+    rng = np.random.default_rng(seed)
+    cells = _grid(side, side)
+    # blocks: vertical bands, each cut into near-equal rows; a rectangle is always connected
+    bands = np.array_split(np.arange(n_regions), int(np.sqrt(n_regions)))
+    col, row = cells["x_m"].to_numpy() // CELL_M, cells["y_m"].to_numpy() // CELL_M
+    band = col * len(bands) // side
+    region = np.array([bands[b][r * len(bands[b]) // side] for b, r in zip(band, row, strict=True)])
+    level = rng.permutation(n_regions)  # evenly spaced levels, so no two regions look alike
+    passes = _passes(rng, cells, 180)
+    mine = level[region[passes["cell"]]]
+    hours = 4.0 * mine * rng.gamma(10.0, 0.1, len(passes))
+    truth = pd.Series([f"r{i}" for i in region], index=cells["cell_id"], name="region_id")
+    return World(cells, _look(rng, passes, 0.1 + 0.4 * mine, hours), {"region_id": truth})
 
 
 def known_plus_residual(seed: int, *, n_days: int, beta: float, hotspot_rate: float) -> World:
     """A busy AIS ground (detections = beta x ais_hours) with a residual hotspot in the region right beside it,
     and quiet regions with no residual. truth: {"beta": beta, "residual": pd.Series rate per region_id,
     "regions": pd.Series region_id per cell_id}."""
-    raise NotImplementedError("worlds.known_plus_residual (#481 fill issue: simulator worlds)")
+    rng = np.random.default_rng(seed)
+    cells = _grid(
+        12, 4
+    )  # four 3 x 4 blocks, left to right; AIS spills from the ground into the hotspot
+    names = np.array(["ground", "hotspot", "quiet_a", "quiet_b"])
+    mean_hours = np.array([20.0, 4.0, 0.5, 0.5])
+    block = cells["x_m"].to_numpy() // CELL_M // 3
+    passes = _passes(rng, cells, n_days)
+    mine = block[passes["cell"]]
+    hours = mean_hours[mine] * rng.gamma(2.0, 0.5, len(passes))
+    residual = pd.Series([0.0, hotspot_rate, 0.0, 0.0], index=names)
+    looks = _look(rng, passes, beta * hours + residual.to_numpy()[mine], hours)
+    regions = pd.Series(names[block], index=cells["cell_id"], name="region_id")
+    return World(cells, looks, {"beta": beta, "residual": residual, "regions": regions})
 
 
 def recurring_burst(
@@ -43,4 +111,25 @@ def recurring_burst(
     2-5 day window every period_days (random phase). period_days=None is the null world.
     truth: {"region": planted region_id or None, "period_days", "phase_days", "length_days",
     "mu": expected detections per look without the burst, "regions": pd.Series region_id per cell_id}."""
-    raise NotImplementedError("worlds.recurring_burst (#481 fill issue: simulator worlds)")
+    rng = np.random.default_rng(seed)
+    cells = _grid(n_regions, 1)  # one cell per region
+    names = np.array([f"r{i}" for i in range(n_regions)])
+    normal = rng.lognormal(np.log(2.0), 0.6, n_regions)  # about 2 boats a day, as in the toys
+    passes = _passes(rng, cells, n_days)
+    cell, day = passes["cell"].to_numpy(), passes["day"].to_numpy()
+    activity = normal[cell]
+    mu = activity * passes["exposure"] * passes["p_detect"]
+    truth: dict[str, Any] = dict.fromkeys(("region", "period_days", "phase_days", "length_days"))
+    if period_days is not None:
+        k, phase = rng.integers(n_regions), rng.uniform(0, period_days)
+        length = rng.uniform(2, 5)
+        on = (cell == k) & ((day - phase) % period_days < length)
+        activity = activity + extra * on
+        truth = {
+            "region": str(names[k]),
+            "period_days": period_days,
+            "phase_days": phase,
+            "length_days": length,
+        }
+    regions = pd.Series(names, index=cells["cell_id"], name="region_id")
+    return World(cells, _look(rng, passes, activity, 0.0), truth | {"mu": mu, "regions": regions})
