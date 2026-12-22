@@ -138,7 +138,7 @@ def test_null_length_mix_and_a_curve_from_the_future_fail_loudly(stages):
 @pytest.mark.slow
 def test_simulated_season_gives_valid_looks_without_unlooked_days(roots):
     """A whole simulated season: only looked cell-days have a row, and every detection is counted.
-    The simulator's radar never detects its ships (only their ghosts), so the known layer is not tested here."""
+    Detections per unit of exposure x p_detect are higher where AIS traffic is (#558)."""
     from sim.simulate import simulate
     from validate.detect_prob import _report
 
@@ -156,6 +156,9 @@ def test_simulated_season_gives_valid_looks_without_unlooked_days(roots):
     assert looks["y"].sum() == pytest.approx(
         d["p_boat"].sum(), rel=0.05
     )  # a few sit off the sea cells
+    seen, busy = looks["exposure"] * looks["p_detect"], looks["ais_hours"] > 0
+    rate = [looks.loc[m, "y"].sum() / seen[m].sum() for m in (busy, ~busy)]
+    assert rate[0] > 2 * rate[1]
 
 
 def test_mean_p_matches_the_curve_for_many_winds_at_once():
