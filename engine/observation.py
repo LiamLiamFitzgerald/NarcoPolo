@@ -5,7 +5,7 @@ one with p_detect 0.04 is almost none. Days with no look have no row; they are n
 """
 
 import numpy as np
-from scipy.stats import poisson
+from scipy.stats import gamma, poisson
 
 
 def expected(activity, exposure, p_detect) -> np.ndarray:
@@ -27,4 +27,11 @@ def fit_rate(
     exponential with mean prior_rate, the least-assuming one when only a mean is known; callers read it from config
     engine.residual_prior_rate and raise if that is null. Known-answer test: test_observation.py.
     """
-    raise NotImplementedError("observation.fit_rate (#481 fill issue: observation model)")
+    if not prior_rate > 0:
+        raise ValueError(f"prior_rate must be positive, got {prior_rate}")
+    seen = expected(
+        1.0, exposure, p_detect
+    ).sum()  # looks' worth of certain, full-cover observation
+    post = gamma(1 + np.asarray(y).sum(), scale=1 / (1 / prior_rate + seen))
+    lo, hi = post.interval(interval)
+    return float(post.mean()), float(lo), float(hi)
