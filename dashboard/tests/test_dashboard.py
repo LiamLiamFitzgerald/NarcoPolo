@@ -119,7 +119,12 @@ def test_only_the_shipped_snapshot_is_marked_as_demo_data(tmp_path):
 
 
 def test_page_shows_a_demo_badge_for_the_shipped_snapshot():
-    assert "if (snap.meta.demo)" in HTML and '"Demo data"' in HTML and "#banner .demo" in HTML
+    # #524: the demo is said in the one data-label chip, not in a second badge
+    assert (
+        't(m.demo ? "banner_demo" : "banner_label"' in HTML
+        and 'banner_demo: "{label} demo data"' in HTML
+    )
+    assert "#banner .demo" not in HTML and '"Demo data"' not in HTML
 
 
 def test_shipped_snapshot_has_no_layer_that_export_does_not_write():
@@ -382,3 +387,101 @@ def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
     assert (
         "hasWebGL()" in HTML and "s3_no_webgl" in HTML
     )  # without WebGL the rest of the page still works
+
+
+# Page shell and wording (#498, #499, #516, #520, #521, #522, #523, #524, #525, #526)
+def _nav_icons(group: str) -> list[str]:
+    return re.findall(r'<a href="#[\w-]+" data-screen="[\w-]+"><svg[^>]*><path d="([^"]+)"', group)
+
+
+def test_each_service_menu_has_its_own_icon_per_screen():
+    nav = HTML[HTML.index('<nav id="nav"') : HTML.index("</nav>")]
+    foot = _nav_icons(nav[nav.index('class="side-foot"') :])
+    for service in ("sec", "fish"):
+        group = nav[nav.index(f'data-for="{service}"') :]
+        icons = _nav_icons(group[: group.index("</div>")]) + foot
+        assert len(icons) == len(set(icons)) >= 5, service  # #498, #525
+
+
+def test_about_the_data_link_lines_up_with_the_menu():
+    # #526: the footer had its own side padding, so its highlight started 12 px further in
+    assert ".side .side-foot { margin-top: auto; padding: var(--sp-3) 0 0;" in HTML
+
+
+def test_staleness_limit_is_a_config_key_and_unset_means_no_warning_said_so():
+    cfg = (Path(__file__).parents[2] / "config.yaml").read_text()
+    assert re.search(r"^  stale_after_days: null  # TODO\(P7\) #499", cfg, re.MULTILINE)
+    assert "snap.meta.stale_after_days ?? null" in HTML and 'stale_off: "off:' in HTML  # #499
+    assert (
+        '#banner[data-stale="true"]' in HTML
+        and "color: var(--label-on); background: var(--label-none)" in HTML
+    )
+    banner = re.search(r"#banner \{[^}]*\}", HTML).group(0)  # pyright: ignore[reportOptionalMemberAccess]
+    assert "--label-" not in banner  # neutral: only the label chip carries the data-label colour
+
+
+PLURAL_HACK = re.compile(r"\w\((e?s)\)")
+
+
+def test_no_clumsy_plurals_and_one_plural_helper():
+    assert 'const plural = (n, one, many = one + "s")' in PAGE["util.js"]  # #523
+    for name, text in PAGE.items():  # every quoted string, ${...} being code
+        strings = re.findall(
+            r"\"((?:[^\"\\\n]|\\.)*)\"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`", text
+        )
+        words = [re.sub(r"\$\{[^}]*\}", "", x) for group in strings for x in group if x]
+        assert not [x for x in words if PLURAL_HACK.search(x)], name
+    assert (
+        re.search(r"seen: \[\"seen \{n\} time in", HTML)
+        and "Array.isArray(p) ? p[vars.n === 1 ? 0 : 1]" in HTML
+    )
+
+
+def test_print_log_only_when_there_is_something_to_print():
+    assert (
+        "disabled>Print log" not in PAGE["reports.js"]
+        and "${mine.length ? '<button" in PAGE["reports.js"]
+    )  # #520
+
+
+def test_h_sets_aria_and_data_names_as_attributes():
+    # #521: Object.assign turned "aria-label" into a JS property, so screen readers never saw it
+    assert "Object.assign(document.createElement" not in HTML
+    assert 'if (k.includes("-")) e.setAttribute(k, v); else e[k] = v;' in HTML
+    assert "ariaLabel:" not in HTML and '"aria-label": `${title}: view as`' in HTML
+
+
+def test_about_the_data_promises_nothing_the_snapshot_already_has():
+    assert "closed-area maps come next" not in HTML  # #516
+    assert 'getElementById("t-closed").hidden = !hasClosedAreas()' in HTML
+    assert "limits_closed_none" in HTML
+
+
+def test_technical_words_sit_behind_details():
+    start, end = HTML.index("  limits: ["), HTML.index("  limits_stand_in:")
+    assert "Paolo" not in HTML[start:end] and "U ≥" not in HTML[start:end]  # #522
+    assert "Paolo et al. 2024" in HTML and '"As of (T)"' in HTML and 'id="aboutTech"' in HTML
+    assert "link score L ${" not in HTML and "below the significance bar" not in HTML
+
+
+@pytest.mark.slow
+def test_shell_and_wording_in_a_browser():
+    """#498-#526 in Chromium on the shipped (simulated) snapshot: header, menu, plurals, names, wording."""
+    import shutil
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs Node")
+    script = Path(__file__).parent / "check_shell.mjs"
+    if subprocess.run(
+        [node, "-e", "require('playwright')"], check=False, cwd=script.parent, capture_output=True
+    ).returncode:
+        pytest.skip("needs Playwright")
+    run = subprocess.run(
+        [node, str(script), str(app.HERE / "snapshot.json")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr

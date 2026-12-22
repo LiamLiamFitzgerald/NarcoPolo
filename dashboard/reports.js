@@ -4,7 +4,7 @@
 (() => {
 "use strict";
 const KEY = "np_reports";
-const { esc } = window.NPU;
+const { esc, plural } = window.NPU;
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? []; } catch (e) { return []; } };
 const save = rows => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch (e) { /* this visit only */ } };
 let rows = load();
@@ -43,15 +43,16 @@ function screen(host) {
       <div class="rep-split" aria-label="Results">${Object.keys(RESULT).map(k => `<i class="r-${k}" style="flex:${by(k) || 0.0001}" title="${RESULT[k]}: ${by(k)}"></i>`).join("")}</div>
       <div class="rep-legend">${Object.entries(RESULT).map(([k, l]) => `<span><i class="r-${k}"></i>${l} · ${by(k)}</span>`).join("")}</div>
       <div class="rep-share">Saved on this device only; not shared</div>
-      <button type="button" class="tonal-btn rep-print" ${mine.length ? "" : "disabled"}>Print log</button>
+      ${mine.length ? '<button type="button" class="tonal-btn rep-print">Print log</button>' : ""}
     </div>
     ${mine.length ? `<table class="rep-table"><thead><tr><th>Date</th><th>Place</th><th>Result</th><th>Notes</th></tr></thead><tbody>
       ${mine.map(r => `<tr><td>${r.at.slice(0, 16).replace("T", " ")}</td><td>${esc(r.name)}</td><td><span class="rep-pill r-${r.result}">${RESULT[r.result]}</span></td><td>${esc(r.note)}</td></tr>`).join("")}</tbody></table>`
       : `<div class="rep-empty">No reports yet. After a patrol, open an area on the map and choose Report this stop.</div>`}`;
   void n;
+  if (!mine.length) return; // no Print log until there is something to print (#520)
   host.querySelector(".rep-print").onclick = () => {
     const el = document.getElementById("printSheet");
-    el.innerHTML = `<header><h1>Fisheries patrol log</h1><div>${mine.length} report(s)</div></header><table><thead><tr><th>Date (UTC)</th><th>Place</th><th>Position</th><th>Result</th><th>Notes</th></tr></thead><tbody>${mine.map(r => `<tr><td>${r.at.slice(0, 16).replace("T", " ")}</td><td>${esc(r.name)}</td><td>${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}</td><td>${RESULT[r.result]}</td><td>${esc(r.note)}</td></tr>`).join("")}</tbody></table><footer>Places, not people.</footer>`;
+    el.innerHTML = `<header><h1>Fisheries patrol log</h1><div>${plural(mine.length, "report")}</div></header><table><thead><tr><th>Date (UTC)</th><th>Place</th><th>Position</th><th>Result</th><th>Notes</th></tr></thead><tbody>${mine.map(r => `<tr><td>${r.at.slice(0, 16).replace("T", " ")}</td><td>${esc(r.name)}</td><td>${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}</td><td>${RESULT[r.result]}</td><td>${esc(r.note)}</td></tr>`).join("")}</tbody></table><footer>Places, not people.</footer>`;
     document.body.classList.add("printing");
     const done = () => { document.body.classList.remove("printing"); removeEventListener("afterprint", done); };
     addEventListener("afterprint", done); setTimeout(() => print(), 50);

@@ -58,6 +58,9 @@ export:
     coast_km: 3         # TODO(P7): inshore if closer to the coast than this (hand-set; tune once crews report back)
     harbour_km: 5       # TODO(P7): ... or closer to a road-access harbour than this (hand-set)
     dropoff_ratio: 3    # TODO(P7): drop-off if seen / normal is at least this, else ship-to-ship meeting (hand-set)
+  # #499: the header turns to a warning when T is more than this many days before today. No value agreed yet:
+  # null = no out-of-date warning, and the dashboard's About dialog says "off" (never a silent "fresh")
+  stale_after_days: null  # TODO(P7) #499: days; agree with the crews
 
 # #272 (Liam, 28 Nov): baseline per event type (D8)
 forecast:

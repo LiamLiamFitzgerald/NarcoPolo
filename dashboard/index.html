@@ -142,7 +142,7 @@ body { margin: 0; font: var(--t-body-medium); color: var(--md-on-surface); -webk
 .side a svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .side a:hover { background: var(--md-surface-container); color: var(--md-on-surface); }
 .side a[aria-current="page"] { background: var(--md-secondary-container); color: var(--md-on-surface); }
-.side .side-foot { margin-top: auto; padding: var(--sp-3); font: var(--t-body-small); color: var(--md-on-surface-variant); }
+.side .side-foot { margin-top: auto; padding: var(--sp-3) 0 0; font: var(--t-body-small); color: var(--md-on-surface-variant); }
 @media (max-width: 899px) {
   .shell { display: block; margin: 0; border-radius: 0; box-shadow: none; padding-bottom: 72px; background: var(--md-surface); }
   .side { position: fixed; z-index: 10; inset: auto 0 0 0; height: auto; max-height: none; flex-direction: row; justify-content: space-around;
@@ -180,13 +180,17 @@ button { font: inherit; color: inherit; }
 .brand { margin: 0; font: 600 17px/24px var(--font); display: flex; align-items: center; gap: var(--sp-2); letter-spacing: -0.2px; }
 .brand svg { width: 26px; height: 26px; fill: var(--md-primary); }
 .spacer { flex: 1; }
-#banner { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-radius: var(--shape-sm);
-  font: var(--t-label-large); color: var(--label-on); background: var(--label-none); box-shadow: var(--elev-1); }
-#banner[data-label="simulated"] { background: var(--label-simulated); }
-#banner[data-label="real"] { background: var(--label-real); }
-#banner[data-label="mixed"] { background: var(--label-mixed); }
-#banner .sub { font: var(--t-label-medium); opacity: 0.9; }
-#banner .demo { font: var(--t-label-medium); padding: 0 var(--sp-2); border: 1px solid currentColor; border-radius: var(--shape-sm); }
+/* #499: the date is neutral, and turns to a warning only when the data is older than export.stale_after_days;
+   the data label keeps its own fixed colour in a chip of its own */
+#banner { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--shape-sm);
+  font: var(--t-label-large); color: var(--md-on-surface); background: var(--md-surface-container); flex-wrap: wrap; row-gap: 2px; }
+#banner > span { white-space: nowrap; }
+#banner[data-stale="true"] { background: var(--md-error-container); color: var(--md-on-error-container); }
+#banner .label { font: var(--t-label-medium); padding: 2px var(--sp-2); border-radius: var(--shape-sm); color: var(--label-on); background: var(--label-none); }
+#banner[data-label="simulated"] .label { background: var(--label-simulated); }
+#banner[data-label="real"] .label { background: var(--label-real); }
+#banner[data-label="mixed"] .label { background: var(--label-mixed); }
+#banner .sub { font: var(--t-label-medium); }
 .icon-btn { width: 40px; height: 40px; border-radius: var(--shape-full); display: inline-grid; place-items: center; color: var(--md-on-surface-variant); }
 
 /* headline figures (#279) */
@@ -546,13 +550,13 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
   <a href="#dropoff" data-screen="dropoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Places</span></a>
   <a href="#plan" data-screen="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
   <a href="#scene3d" data-screen="scene3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zm0 2.3L5.5 7.9 12 11.5l6.5-3.6zM5 9.6v6.2l6 3.4v-6.3zm14 0l-6 3.3v6.3l6-3.4z"/></svg><span>3D map</span></a>
-  <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Briefing</span></a>
+  <a href="#this-week" data-screen="this-week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></svg><span>Briefing</span></a>
   </div>
   <div class="nav-group" data-for="fish">
   <a href="#fish" data-screen="fish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Overview</span></a>
   <a href="#fisheries" data-screen="fisheries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-5 11-3l4-3v12l-4-3c-4 2-8 1-11-3zM8 11.5h.01"/></svg><span>Areas</span></a>
   <a href="#fplan" data-screen="fplan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 17c4 0 2-10 10-10"/></svg><span>Patrol plan</span></a>
-  <a href="#freports" data-screen="freports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>Reports</span></a>
+  <a href="#freports" data-screen="freports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9zM9 4.5H6V21h12V4.5h-3M9 11h6M9 15h4"/></svg><span>Reports</span></a>
   </div>
   <div class="side-foot"><a href="#limits" data-screen="limits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></svg><span>About the data</span></a></div>
 </nav>
@@ -638,7 +642,7 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
     <h2 class="screen-title" id="h-limits">About the data</h2>
     <div class="layout">
       <div class="col-main">
-        <section class="card" aria-labelledby="h-lim"><h2 id="h-lim">What this system cannot see</h2><ul id="limitsList" class="limits"></ul></section>
+        <section class="card" aria-labelledby="h-lim"><h2 id="h-lim">What this system cannot see</h2><ul id="limitsList" class="limits"></ul><details id="limitsTerms" class="card-more"></details></section>
         <section class="card" aria-labelledby="trendsTitle">
           <div class="card-head"><h2 id="trendsTitle">This month at sea</h2><span class="muted" id="trendsNote"></span></div>
           <div id="trends" class="chart-grid two"><div class="skeleton"></div></div>
@@ -655,17 +659,19 @@ dialog dt { color: var(--md-on-surface-variant); } dialog dd { margin: 0; overfl
 <dialog id="aboutDlg" aria-labelledby="aboutTitle">
   <h2 id="aboutTitle">About this snapshot</h2>
   <dl id="aboutList"></dl>
+  <details class="card-more"><summary class="state">Technical details</summary><dl id="aboutTech"></dl></details>
   <button id="aboutClose" class="tonal-btn state" type="button">Close</button>
 </dialog>
 <script>
 // Plain JavaScript, inline SVG, no network. The browser only draws, sorts and formats: every number
 // and every colour-scale break comes from the snapshot, every colour from the tokens (docs/specs/P7.md).
 const NS = "http://www.w3.org/2000/svg", W = 900;
+// plain: what the reader sees (#522); unit: the technical definition, behind the legend's Details
 const MAPS = {
-  normal: { title: "Normal activity", long: "Normal small-boat activity", unit: "expected boats per unit of coverage (weekly mean of μ ÷ E)", div: false },
-  obs_vs_exp: { title: "Observed vs expected", long: "Observed versus expected", unit: "log₂(observed ÷ expected), clipped at ±3 (8× more or less)", div: true },
-  unusual: { title: "Unusual score", long: "Unusual score", unit: "U from 0 to 1 (weekly maximum, either event type)", div: false },
-  exposure: { title: "Blind spots", long: "Blind spots", unit: "small-boat coverage summed over the week's passes", div: false },
+  normal: { title: "Normal activity", long: "Normal small-boat activity", plain: "How many small boats are usual here, for how well the radar saw the area", unit: "expected boats per unit of coverage (weekly mean of μ ÷ E)", div: false },
+  obs_vs_exp: { title: "Observed vs expected", long: "Observed versus expected", plain: "Small boats seen this week against the usual number", unit: "log₂(observed ÷ expected), clipped at ±3 (8× more or less)", div: true },
+  unusual: { title: "Unusual score", long: "Unusual score", plain: "How unusual this week looks", unit: "U from 0 to 1 (weekly maximum, either event type)", div: false },
+  exposure: { title: "Blind spots", long: "Blind spots", plain: "How much the radar could see small boats this week", unit: "small-boat coverage summed over the week's passes", div: false },
 };
 const OVERLAYS = [
   ["backdrop", "Radar image"], ["inshore", "Inshore grounds"], ["lane", "Lanes and exclusion zones"], ["sites", "Drop sites"],
@@ -689,14 +695,16 @@ const PHRASES = {
   top1: "Top of this week's shortlist", topN: "Worth checking this week",
   ratio_more: "About {x}× more small boats than normal this week", ratio_fewer: "About {x}× fewer small boats than normal this week",
   ratio_same: "About as many small boats as normal this week", not_observed: "No satellite look this week",
-  signals: "{n} independent signal(s) agree", no_signals: "No independent signal agrees yet",
-  seen: "seen {n} time(s) in the history", followup_unobserved: "follow-up not observed on {n} day(s)", piers: "piers to watch: {list}",
+  // a [one, many] pair is chosen by {n} (#523)
+  signals: ["{n} independent signal agrees", "{n} independent signals agree"], no_signals: "No independent signal agrees yet",
+  seen: ["seen {n} time in the history", "seen {n} times in the history"],
+  followup_unobserved: ["follow-up not observed on {n} day", "follow-up not observed on {n} days"], piers: "piers to watch: {list}",
   show_on_map: "Show on map", in_detail: "Why, in detail",
   no_sites: "No sites this week.", fisheries_lens_empty: "No sites in Fisheries watch yet. Switch to Drop-off watch or Both.",
   fisheries_na_title: "Fisheries watch is not available yet",
   fisheries_na_body: "It needs two things the pipeline does not produce yet: dark fishing activity compared with the normal level for the week, and the closed and protected areas. Until then this lens shows no sites, rather than drop-off sites under another name.",
   fisheries_will_show: "When it is ready, this screen will show areas with dark fishing above normal, closed or protected areas, and the harbours where catches would likely land.",
-  route_ship: "Ship", route_aircraft: "Aircraft", route_stops: "{n} stops · {h} h of {b} h · leaves {time} UTC",
+  route_ship: "Ship", route_aircraft: "Aircraft", route_stops: ["{n} stop · {h} h of {b} h · leaves {time} UTC", "{n} stops · {h} h of {b} h · leaves {time} UTC"],
   route_none: "No trip worth making within the time budget", route_from_lens: "Every stop this week comes from Drop-off watch.",
   route_more: "Full route and timings",
   route_from_mix: "{p} % of each asset's time goes to Fisheries watch, the rest to Drop-off watch.",
@@ -710,16 +718,35 @@ const PHRASES = {
   limits: [
     "Pick-ups that happen between two radar passes are missed: passes come every one to three days, a pick-up can take hours.",
     "Small boats in rough seas are missed, so rough passes count as no satellite look for small boats.",
-    "Sentinel-1 radar misses most vessels under 15 m (Paolo et al. 2024): a quiet area is not proof that nothing was there.",
+    "Sentinel-1 radar misses most vessels under 15 m: a quiet area is not proof that nothing was there.",
     "The system runs about five days behind real time, because the ship and weather feeds arrive late.",
     "A place at the top of the list is worth checking first, never a certainty.",
     "Places, not people: no vessel or person is named anywhere, and a person makes every tasking decision.",
-    "Fisheries Watch counts radar vessels with no AIS as dark fishing; a fishing classifier and closed-area maps come next.",
+    "Fisheries Watch counts radar vessels with no AIS as dark fishing; a fishing classifier comes next.",
     "Data: Global Fishing Watch vessel presence and Sentinel-1 radar detections (CC BY-NC); coastline from geoBoundaries and Natural Earth.",
     "Weeks on the map: a past week marks an area unusual when its radar vessels with no AIS are far above its own normal, judged only on the 52 weeks before. The 4-week forecast is each area's recent level times last year's seasonal pattern: a likely range, not a prediction of any vessel.",
   ],
   limits_stand_in: "The patrol base and start time are stand-ins until the crews set them.",
+  // #516: said from what the snapshot holds, so it is true with and without reference/closed_areas
+  limits_closed: "Closed and protected areas are drawn on the briefing map as dashed outlines.",
+  limits_closed_none: "This snapshot has no closed or protected areas, so the briefing map does not offer that layer.",
+  // #522: the technical words behind the plain ones, under "Technical terms and sources"
+  terms_title: "Technical terms and sources",
+  terms: [
+    "Snapshot date (T): the last full day with radar data.",
+    "Unusual: an unusual score (U) of at least {u}, on a scale from 0 to 1.",
+    "Site score (S) and link score (L): each link is a ship slowdown followed by unusual small-boat activity nearby, scored from 0 to 1; recent links count more, and together they make the site's score.",
+    "p: the share of time-shuffled runs that score at least as high. A small p means busy traffic alone is unlikely to explain the site.",
+    "Radar and vessels under 15 m: Paolo et al. 2024.",
+  ],
+  not_flagged: "Not flagged: the evidence is not strong enough to rule out busy traffic, so a place to check rather than a flag.",
   print_meta: "{label} data · as of {T} · week {week} · lens: {lens}",
+  // header (#499, #524)
+  banner_updated: "Updated {T}", banner_label: "{label} data", banner_demo: "{label} demo data",
+  banner_demo_tip: "No local run found: showing the demo snapshot shipped with the dashboard.",
+  banner_stale: ["· older than {n} day", "· older than {n} days"],
+  stale_on: ["shown when the data is older than {n} day", "shown when the data is older than {n} days"],
+  stale_off: "off: no age limit has been agreed yet",
   // site card evidence (#314); "not available yet" marks the placeholders waiting on issue 320
   evidence: "Evidence", na: "not available yet",
   check_rare_slowdown: "A ship slowed where ships rarely slow", check_boats_after: "Small boats seen nearby afterwards",
@@ -729,7 +756,7 @@ const PHRASES = {
   slowdown: "Ship slowed {date}", pass_calm: "{date}: calm pass, small boats visible (whether one was seen: not available yet)",
   pass_rough: "{date}: rough pass, small boats unobserved", no_pass: "no radar pass afterwards: follow-up unobserved",
   pier_time: "{pier}, about {min} min by small boat", pier_time_na: "{pier} (travel time not available yet)",
-  numbers: "Numbers", numbers_line: "score {S} · p = {p} · seen {n} time(s)",
+  numbers: "Numbers", numbers_line: ["score {S} · p = {p} · seen {n} time", "score {S} · p = {p} · seen {n} times"],
   // "we checked" (#317): kept in patrol/outcomes, which patrol learns from (#339); a draft file before contract 329
   outcome_q: "We checked this site this week:", outcome_found_something: "Found something",
   outcome_found_nothing: "Found nothing", outcome_not_visited: "Not visited",
@@ -753,7 +780,8 @@ const PHRASES = {
   s3_failed: "The 3D view could not load its files from the dashboard folder. Every other screen still works.",
 };
 // phrases:end
-const t = (key, vars = {}) => String(PHRASES[key]).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
+const t = (key, vars = {}) => { const p = PHRASES[key];
+  return String(Array.isArray(p) ? p[vars.n === 1 ? 0 : 1] : p).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? "")); };
 
 // Lens (#313): which workflow the briefing shows. Each agency opens on its own (a link with lens=..., remembered).
 const LENSES = ["dropoff", "fisheries", "both"];
@@ -937,7 +965,12 @@ function el(tag, attrs, parent, tip) {
   parent.appendChild(e);
   return e;
 }
-const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const h = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  // aria-* and data-* are attributes: Object.assign would only add a JS property nobody reads (#521)
+  for (const [k, v] of Object.entries(props)) if (k.includes("-")) e.setAttribute(k, v); else e[k] = v;
+  e.append(...kids); return e;
+};
 const group = id => { const g = document.getElementById(id); g.replaceChildren(); return g; };
 const cellRect = cid => {
   const b = snap.cells.geometry[cid], [x0, y1] = project(b[0], b[1]), [x1, y0] = project(b[2], b[3]);
@@ -1106,17 +1139,23 @@ const hatchedValue = (name, c) => c[name] === null || (name === "exposure" && !c
 function drawLegend(name, week) {
   const lg = snap.cells.legends[name], box = document.getElementById("legend");
   const head = h("div", { className: "title" }, `${MAPS[name].long}, week ${week}`);
-  const unit = h("div", {}, MAPS[name].unit);
+  const unit = h("div", {}, MAPS[name].plain);
   if (!lg.breaks.length) {
     box.replaceChildren(head, unit, empty("Not available yet: every cell is hatched until the detectors provide this value.", "info"));
     return;
   }
   const row = h("div", { className: "row" });
   const key = (bg, label, cls = "") => { const s = h("span", { className: "sw " + cls }); if (bg) s.style.background = bg; row.append(h("span", { className: "key" }, s, label)); };
-  if (MAPS[name].div) for (const t of [-1, -0.5, 0, 0.5, 1]) key(colour(name, t * lg.clip), (t * lg.clip).toFixed(1));
-  else lg.breaks.slice(0, -1).forEach((b, i) => key(colour(name, b), `${b} to ${lg.breaks[i + 1]}`));
-  key("", name === "exposure" ? "not observed (zero coverage)" : "not observed", "hatch");
-  box.replaceChildren(head, unit, row);
+  // words on the swatches, the numbers behind Details (#522)
+  const steps = MAPS[name].div ? [-1, -0.5, 0, 0.5, 1].map(v => v * lg.clip) : lg.breaks.slice(0, -1);
+  const n = steps.length, word = i => MAPS[name].div ? ["fewer", "", "as usual", "", "more"][i]
+    : n === 1 ? "all cells" : i === 0 ? "low" : i === n - 1 ? "high" : i === (n - 1) / 2 ? "medium" : "";
+  steps.forEach((v, i) => key(colour(name, v), word(i)));
+  key("", "not observed", "hatch");
+  const numbers = MAPS[name].div ? steps.map(v => v.toFixed(1)) : steps.map((b, i) => `${b} to ${lg.breaks[i + 1]}`);
+  box.replaceChildren(head, unit, row, h("details", { className: "card-more" }, h("summary", { className: "state" }, "Details"),
+    h("div", {}, `${MAPS[name].unit}. Colour steps, low to high: ${numbers.join(" · ")}.`),
+    name === "exposure" ? h("div", {}, "Hatched: zero coverage.") : ""));
   const bd = backdrop();
   if (bd && isOn("backdrop")) box.append(h("div", { className: "muted" },
     `Radar image: ${bd.attribution}${bd.from ? `, ${bd.method === "latest" ? "the latest pass at each point" : "median of the passes"} from ${bd.from} to ${bd.to}` : ""}. ` +
@@ -1211,11 +1250,11 @@ function drawOverlays(first = false) {
     g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectSite(s.id, { fromMap: true }); } };
     if (s.followup_unobserved > 0) {
       const dx = x + r + 7, dy = y - r - 7;
-      el("polygon", { points: `${dx},${dy - 6} ${dx + 6},${dy} ${dx},${dy + 6} ${dx - 6},${dy}`, class: "diamond" }, follow, `${s.followup_unobserved} follow-up days unobserved`);
+      el("polygon", { points: `${dx},${dy - 6} ${dx + 6},${dy} ${dx},${dy + 6} ${dx - 6},${dy}`, class: "diamond" }, follow, `${NPU.plural(s.followup_unobserved, "follow-up day")} unobserved`);
     }
     // D1 (#176): merged signal groups that flag the site, not the raw 0-4 count (its detectors share counts)
     const nm = s.agreement_merged ?? 0;
-    for (let i = 0; i < nm; i++) el("circle", { cx: x + r + 6 + i * 7, cy: y + r + 4, r: 2.5, class: "dot" }, agree, `${nm} independent signal group(s) agree (angles, not proof)`);
+    for (let i = 0; i < nm; i++) el("circle", { cx: x + r + 6 + i * 7, cy: y + r + 4, r: 2.5, class: "dot" }, agree, `${NPU.plural(nm, "independent signal group agrees", "independent signal groups agree")} (angles, not proof)`);
   }
   for (const c of snap.cells.weeks[view.week]) { // beside cells rated U >= 0.9 this week: one dot per agreeing detector
     if (c.unusual === null || c.unusual < AGREE_U || !c.agreement) continue;
@@ -1401,10 +1440,13 @@ function drawFisheries() {
   box.replaceChildren(h("h2", {}, t("fisheries_na_title")), e, h("p", { className: "muted" }, t("fisheries_will_show")));
 }
 
+const hasClosedAreas = () => snap.basemap.features.some(f => f.properties?.kind === "closed_area");
 function drawLimits() {
   const items = [...(snap.validation?.mode === "quick" ? [t("limits_quick")] : []), ...PHRASES.limits,
-    ...(Object.values(snap.plan).some(st => st[0]?.stand_in) ? [t("limits_stand_in")] : [])];
+    ...(Object.values(snap.plan).some(st => st[0]?.stand_in) ? [t("limits_stand_in")] : []), t(hasClosedAreas() ? "limits_closed" : "limits_closed_none")];
   document.getElementById("limitsList").replaceChildren(...items.map(x => h("li", {}, x)));
+  const terms = [...PHRASES.terms.map(x => x.replace("{u}", AGREE_U)), ...Object.values(MAPS).map(m => `${m.long}: ${m.unit}.`)];
+  document.getElementById("limitsTerms").replaceChildren(h("summary", { className: "state" }, t("terms_title")), h("ul", { className: "limits" }, ...terms.map(x => h("li", {}, x))));
   document.getElementById("printLimits").textContent = PHRASES.limits.slice(0, 4).join(" ");
 }
 
@@ -1421,7 +1463,7 @@ function drawSiteList() {
   const pier = id => { const p = snap.piers.find(q => q.id === id); return p ? `${p.name ?? p.id}${p.P_j == null ? "" : ` (pier score ${p.P_j.toFixed(2)})`}` : id; };
   const items = candidates().slice(0, view.more ? undefined : TOP_LIST).map((s, i) => {
     const nm = s.agreement_merged;
-    const lead = h("div", { className: "lead", title: nm == null ? "agreement not available yet" : `${nm} independent signal group(s) agree (angles, not proof)` }, String(i + 1));
+    const lead = h("div", { className: "lead", title: nm == null ? "agreement not available yet" : `${NPU.plural(nm, "independent signal group agrees", "independent signal groups agree")} (angles, not proof)` }, String(i + 1));
     const badge = h("span", { className: "badge", title: lead.title }, nm == null ? "" : nm ? "●".repeat(nm) : "○");
     const locate = h("button", { type: "button", className: "link-btn state", title: "Show on the map" });
     locate.innerHTML = icon("locate"); locate.append("Map");
@@ -1431,11 +1473,11 @@ function drawSiteList() {
     head.append(locate);
     const timeline = h("div");
     const more = h("details", {}, h("summary", { className: "state" }, "Why, and what to check"), timeline,
-      fish ? "" : h("p", { className: "muted" }, `Score ${s.S.toFixed(2)} · p = ${s.p_perm.toFixed(3)}${s.bh_flag ? "" : " · below the significance bar, so a place to check rather than a flag"}`),
+      fish || s.bh_flag ? "" : h("p", { className: "muted" }, t("not_flagged")),
       h("ul", {}, ...s.reasons.slice(1).map(r => h("li", {}, r))),
       fish ? h("p", {}, s.top_piers.length ? `Harbours to watch: ${s.top_piers.map(pier).join(", ")}.` : "")
-        : h("p", {}, `Seen ${s.recurrence} time${s.recurrence === 1 ? "" : "s"}` + (s.followup_unobserved ? `; follow-up unobserved on ${s.followup_unobserved} days` : "") +
-        (s.top_piers.length ? `. Piers to check: ${s.top_piers.map(pier).join(", ")}.` : ".")));
+        : h("p", {}, `Seen ${NPU.plural(s.recurrence, "time")}` + (s.followup_unobserved ? `; follow-up unobserved on ${NPU.plural(s.followup_unobserved, "day")}` : "") +
+        (s.top_piers.length ? `. Piers to check: ${s.top_piers.map(pier).join(", ")}.` : ".")), fish ? "" : numbersDetails(s));
     if (!fish) more.addEventListener("toggle", () => { if (more.open && !timeline.childElementCount) timeline.append(siteTimeline(s)); }); // built on first open
     const li = h("li", {}, lead, h("div", {}, head, h("div", { className: "supporting" }, s.reasons[0] ?? ""), more));
     li.dataset.id = s.id;
@@ -1489,7 +1531,7 @@ function chartCard(title, subtitle, caption, svg, rows, extra = []) {
   const body = h("div", {}, svg, ...extra);
   const card = h("div", { className: "chart-card" });
   const tableBtn = h("button", { type: "button", className: "state" }, "Table"), chartBtn = h("button", { type: "button", className: "state" }, "Chart");
-  const toggle = h("div", { className: "seg compact", role: "group", ariaLabel: `${title}: chart or table` }, chartBtn, tableBtn);
+  const toggle = h("div", { className: "seg compact", role: "group", "aria-label": `${title}: view as` }, chartBtn, tableBtn);
   const show = asTable => {
     chartBtn.setAttribute("aria-pressed", !asTable); tableBtn.setAttribute("aria-pressed", asTable);
     body.replaceChildren(...(asTable ? [rows.length ? table(rows, caption) : empty("No values.")] : [svg, ...extra]));
@@ -1530,7 +1572,7 @@ function calibrationChart(rows, brier) {
   el("line", { x1: x(0), y1: y(0), x2: x(1), y2: y(1), class: "ref" }, svg, "Perfectly honest: predicted equals observed");
   for (const r of rows)
     mark(svg, "circle", { cx: x(r.mean_pred), cy: y(r.observed), r: 3 + (6 * r.n) / maxN, class: "s1" },
-      `Predicted ${pct(r.mean_pred)}, observed ${pct(r.observed)}, ${r.n} candidates`);
+      `Predicted ${pct(r.mean_pred)}, observed ${pct(r.observed)}, ${NPU.plural(r.n, "candidate")}`);
   return chartCard("Are the probabilities honest?", `Predicted against observed share, per bin · Brier ${fmt(brier, 3)} (lower is better)`,
     "Dots on the dashed line mean the probabilities can be taken at face value; dot size shows how many candidates are in the bin.", svg, rows);
 }
@@ -1611,13 +1653,13 @@ function trendChart(daily) {
   gapLine(svg, pts, "line");
   daily.forEach((d, i) => {
     if (d.unusual_cells === null) { el("text", { x: x(i), y: y(0) - 4, "text-anchor": "middle" }, svg, `${d.date}: no scored cells (not observed)`).textContent = "·"; return; }
-    mark(svg, "circle", { cx: x(i), cy: y(d.unusual_cells), r: 2.2, class: "s1" }, `${d.date}: ${d.unusual_cells} cells rated unusual (U ≥ ${AGREE_U})`);
-    if (d.flagged_cells) mark(svg, "rect", { x: x(i) - 3.5, y: y(d.flagged_cells) - 3.5, width: 7, height: 7, class: "s2" }, `${d.date}: ${d.flagged_cells} cells flagged after correcting for many tests`);
+    mark(svg, "circle", { cx: x(i), cy: y(d.unusual_cells), r: 2.2, class: "s1" }, `${d.date}: ${NPU.plural(d.unusual_cells, "cell")} rated unusual`);
+    if (d.flagged_cells) mark(svg, "rect", { x: x(i) - 3.5, y: y(d.flagged_cells) - 3.5, width: 7, height: 7, class: "s2" }, `${d.date}: ${NPU.plural(d.flagged_cells, "cell")} flagged after correcting for many tests`);
   });
-  return chartCard("Unusual cells per day", `Cells the detectors rate U ≥ ${AGREE_U}, and cells flagged · ${daily[0].date} to ${daily[daily.length - 1].date}`,
+  return chartCard("Unusual cells per day", `Cells the detectors rate unusual, and cells flagged · ${daily[0].date} to ${daily[daily.length - 1].date}`,
     "A gap means no cell was scored that day, not that nothing happened. The shaded week is the one on the map.",
     svg, daily.map(d => ({ date: d.date, unusual_cells: d.unusual_cells, flagged_cells: d.flagged_cells })),
-    [legendRow([["circle", "s1", "unusual (U ≥ 0.9)"], ["square", "s2", "flagged"]])]);
+    [legendRow([["circle", "s1", "unusual"], ["square", "s2", "flagged"]])]);
 }
 
 function coverageChart(daily) {
@@ -1631,7 +1673,7 @@ function coverageChart(daily) {
     if (!d.passes) { el("text", { x: x(i), y: y(0) - 3, "text-anchor": "middle" }, svg, `${d.date}: no radar pass`).textContent = "×"; return; }
     // the whole covered share hatched, the calm (usable) part drawn over it: the hatched rest is rough-only coverage
     mark(svg, "rect", { x: x(i) - bw / 2, y: y(d.covered_share), width: bw, height: y(0) - y(d.covered_share), rx: 2, class: "bar rough" },
-      `${d.date}: ${d.passes} pass(es), ${pct(d.covered_share)} of the sea covered, ${pct(d.calm_share)} on calm passes`);
+      `${d.date}: ${NPU.plural(d.passes, "pass", "passes")}, ${pct(d.covered_share)} of the sea covered, ${pct(d.calm_share)} on calm passes`);
     if (d.calm_share) el("rect", { x: x(i) - bw / 2, y: y(d.calm_share), width: bw, height: y(0) - y(d.calm_share), rx: 2, class: "bar" }, svg);
   });
   return chartCard("When we could see small boats", "Share of the 2 km sea cells covered by radar each day",
@@ -1650,7 +1692,7 @@ function siteTimeline(s) {
   for (const k of s.links) {
     el("line", { x1: x(k.age_days), x2: x(k.age_days), y1: y(0), y2: y(k.L), class: "whisker s1", "stroke-opacity": 0.35 + 0.65 * (k.weight / maxW) }, svg);
     mark(svg, "circle", { cx: x(k.age_days), cy: y(k.L), r: 2.5 + 3.5 * (k.weight / maxW), class: "s1", "fill-opacity": 0.35 + 0.65 * (k.weight / maxW) },
-      `${k.age_days} days before T: link score L ${fmt(k.L)}, counts ${fmt(k.weight, 3)} toward S`);
+      `${NPU.plural(k.age_days, "day")} before the snapshot date: a ${fmt(k.L)} match out of 1, adding ${fmt(k.weight, 3)} to the site's score`);
   }
   return chartCard("What builds this site's score", "Each dot is a slowdown followed by unusual small-boat activity nearby",
     "Days before the snapshot date T. Recent links count more: a link's weight halves every 30 days, and the weights add up to the score.",
@@ -1672,7 +1714,7 @@ function scheduleChart(asset, stops, budget) {
   });
   if (budget) el("line", { x1: x(budget), x2: x(budget), y1: m.t - 6, y2: hgt - m.b, class: "budget" }, svg, `${budget} h budget`);
   const used = stops.length > 1 ? stops[stops.length - 1].at_h : 0;
-  return chartCard(asset === "ship" ? "Ship (sea route)" : "Aircraft (straight-line sweep)", `${fmt(used, 1)} h of the ${budget ?? "–"} h budget · ${stops.length - 2} stops`,
+  return chartCard(asset === "ship" ? "Ship (sea route)" : "Aircraft (straight-line sweep)", `${fmt(used, 1)} h of the ${budget ?? "–"} h budget · ${NPU.plural(stops.length - 2, "stop")}`,
     "Thin bars: travelling. Blocks: time on station (purple: an exploration visit). Dashed line: the time budget.",
     svg, stops.map(s => ({ stop: s.id, arrival_utc: s.arrival_utc.slice(0, 16).replace("T", " "), at_h: s.at_h, dwell_h: s.dwell_h })));
 }
@@ -1820,12 +1862,18 @@ function drawFooter() {
     h("div", {}, `Snapshot generated ${m.generated_utc} · config ${String(m.config_hash).slice(0, 12)}…`));
 }
 
+// #499: stale only past export.stale_after_days; while that is unset (null, TODO(P7)) there is no out-of-date
+// warning, and the About dialog says so rather than implying the data was checked
+const staleAfter = () => snap.meta.stale_after_days ?? null;
+const isStale = () => staleAfter() !== null && (Date.now() - Date.parse(snap.meta.T)) / 86400000 > staleAfter();
 function drawBanner() {
-  const b = document.getElementById("banner");
-  b.dataset.label = snap.meta.data_label;
-  b.replaceChildren(`Updated ${snap.meta.T}`, h("span", { className: "sub" }, snap.meta.data_label === "real" ? "" : ` · ${snap.meta.data_label} data`));
-  // #440: the app fell back to the snapshot shipped with the dashboard, not this machine's own run
-  if (snap.meta.demo) b.append(h("span", { className: "demo", title: "No local run found: showing the demo snapshot shipped with the dashboard." }, "Demo data"));
+  const b = document.getElementById("banner"), m = snap.meta, stale = isStale();
+  b.dataset.label = m.data_label;
+  b.dataset.stale = stale;
+  // #524: one label. #440: the app fell back to the snapshot shipped with the dashboard, not this machine's own run
+  const label = h("span", { className: "label" }, t(m.demo ? "banner_demo" : "banner_label", { label: m.data_label[0].toUpperCase() + m.data_label.slice(1) }));
+  if (m.demo) label.title = t("banner_demo_tip");
+  b.replaceChildren(h("span", {}, t("banner_updated", { T: m.T })), ...(stale ? [h("span", { className: "sub" }, t("banner_stale", { n: staleAfter() }))] : []), label);
 }
 
 // A radio group with roving focus: arrow keys move, Enter or a click selects (WAI-ARIA radio pattern).
@@ -1900,7 +1948,7 @@ function setupControls() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (document.documentElement.dataset.pick === "auto") setTheme("auto"); });
   radioGroup(document.getElementById("map"), Object.entries(MAPS).map(([k, m]) => [k, m.title]), view.map,
     k => { view.map = k; if (snap) { fadeHeat(() => drawHeatmap(view.map, view.week)); } });
-  for (const b of document.querySelectorAll("#map button")) { b.title = MAPS[b.dataset.value].unit; b.disabled = true; }
+  for (const b of document.querySelectorAll("#map button")) { b.title = MAPS[b.dataset.value].plain; b.disabled = true; }
   const symbols = {
     backdrop: '<rect x="3" y="5" width="18" height="14" rx="2" class="backdrop-sym"/>',
     inshore: '<rect x="3" y="5" width="18" height="14" rx="2" class="inshore"/>',
@@ -1940,6 +1988,7 @@ function enableControls() {
   for (const b of document.querySelectorAll("#map button, #toggles button, #prev, #next, #play, #about, #print")) b.disabled = false;
   document.getElementById("printMeta").textContent = t("print_meta", { label: snap.meta.data_label, T: snap.meta.T, week: snap.meta.week, lens: t(`lens_${view.lens}`) });
   document.getElementById("t-backdrop").hidden = !backdrop();
+  document.getElementById("t-closed").hidden = !hasClosedAreas(); // #516: no layer button for a layer with nothing in it
   seeThrough();
   document.getElementById("prev").onclick = () => { setReplay(false); stepWeek(-1); };
   document.getElementById("next").onclick = () => { setReplay(false); stepWeek(1); };
@@ -1947,9 +1996,11 @@ function enableControls() {
   document.getElementById("more").onclick = () => { view.more = !view.more; drawSiteList(); };
   const dlg = document.getElementById("aboutDlg"), m = snap.meta;
   document.getElementById("about").onclick = () => {
-    const rows = [["Data", m.data_label], ["As of (T)", m.T], ["Weeks shown", m.weeks.join(", ")], ["Generated", m.generated_utc],
-      ["Region", `${m.region.lon_min}° to ${m.region.lon_max}°, ${m.region.lat_min}° to ${m.region.lat_max}°`], ["Config hash", m.config_hash]];
-    document.getElementById("aboutList").replaceChildren(...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]));
+    const dl = rows => rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]);
+    document.getElementById("aboutList").replaceChildren(...dl([["Data", m.data_label], ["Snapshot date", m.T], ["Weeks shown", m.weeks.join(", ")],
+      ["Generated", m.generated_utc], ["Region", `${m.region.lon_min}° to ${m.region.lon_max}°, ${m.region.lat_min}° to ${m.region.lat_max}°`],
+      ["Out-of-date warning", staleAfter() === null ? t("stale_off") : t("stale_on", { n: staleAfter() })]]));
+    document.getElementById("aboutTech").replaceChildren(...dl([["As of (T)", m.T], ["Config hash", m.config_hash]]));
     dlg.showModal();
   };
   document.getElementById("aboutClose").onclick = () => dlg.close();

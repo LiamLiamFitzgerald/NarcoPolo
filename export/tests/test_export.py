@@ -519,7 +519,7 @@ def test_plan_stops_carry_their_lens_and_only_the_zero_mix_is_ready(world):
 
 def _extras_snap(sites):
     lon, lat = to_wgs84(500_000, 5_700_000)
-    return {"piers": [{"id": "p", "name": "Harbour", "lon": float(lon), "lat": float(lat)}], "sites": sites,
+    return {"meta": {}, "piers": [{"id": "p", "name": "Harbour", "lon": float(lon), "lat": float(lat)}], "sites": sites,
             "cells": {"legends": {"unusual": {"breaks": [0.0, 1.0]}}}}  # fmt: skip
 
 
@@ -560,6 +560,7 @@ def test_dashboard_extras_recover_hand_made_places_kinds_and_numbers():
     assert (
         snap["cells"]["legends"]["unusual"]["min"] == 0.9
     )  # export's own "unusual" threshold, not 0.6
+    assert snap["meta"]["stale_after_days"] == cfg["export"]["stale_after_days"]  # #499
     snap = _extras_snap([_at(far, 0, reasons=[drop])])
     dashboard_extras(snap, None, cfg)  # no land layer: the coast distance is unknown, not a number
     assert snap["sites"][0]["coast_km"] is None and snap["sites"][0]["kind"] == "dropoff"

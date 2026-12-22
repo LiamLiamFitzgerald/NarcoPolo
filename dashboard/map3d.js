@@ -218,7 +218,7 @@ function start(host, snap, opts = {}) {
     const h = pickAt(e), r = host.getBoundingClientRect();
     renderer.domElement.style.cursor = h ? "pointer" : "grab";
     if (!h) { tip.hidden = true; return; }
-    tip.innerHTML = h.site ? `<b>#${h.site._rank} ${esc(h.site._name)}</b><br>${esc((h.site.reasons?.[0] ?? "").slice(0, 110))}` : `<b>Radar vessel ${h.pt[3] ? "with AIS" : "with no AIS"}</b><br>${h.pt[2] < 1 ? "today" : `${Math.round(h.pt[2])} day(s) ago`}`;
+    tip.innerHTML = h.site ? `<b>#${h.site._rank} ${esc(h.site._name)}</b><br>${esc((h.site.reasons?.[0] ?? "").slice(0, 110))}` : `<b>Radar vessel ${h.pt[3] ? "with AIS" : "with no AIS"}</b><br>${h.pt[2] < 1 ? "today" : `${window.NPU.plural(Math.round(h.pt[2]), "day")} ago`}`;
     tip.hidden = false; tip.style.left = `${Math.min(r.width - 290, e.clientX - r.left + 14)}px`; tip.style.top = `${e.clientY - r.top + 14}px`;
   });
 
