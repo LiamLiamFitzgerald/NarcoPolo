@@ -115,9 +115,8 @@ def test_rebuilt_exposure_matches_the_planted_passes(built):
     assert (
         m["calm_b"] == (m["wind_ms_b"] < c["calm_wind_ms"]) & (m["hs_m_b"] < c["calm_hs_m"])
     ).all()
-    sea = io.read_stage("reference/cells").set_index("cell_id")["sea_frac"]
-    # the simulator\'s covered_frac ignores land; P3\'s counts sea only (PR #122)
-    assert np.allclose(m["covered_frac_b"], m["covered_frac_p"] * m["cell_id"].map(sea), atol=1e-3)
+    # both are the share of the cell's sea under the footprint (#472)
+    assert np.allclose(m["covered_frac_b"], m["covered_frac_p"], atol=1e-3)
     assert pd.api.types.is_bool_dtype(b["post_storm"])
 
 
