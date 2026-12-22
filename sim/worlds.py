@@ -133,3 +133,16 @@ def recurring_burst(
         }
     regions = pd.Series(names, index=cells["cell_id"], name="region_id")
     return World(cells, _look(rng, passes, activity, 0.0), truth | {"mu": mu, "regions": regions})
+
+
+def small_hotspot(seed: int, *, side: int, n_days: int, normal: float, extra: float) -> World:
+    """One side x side region at a constant `normal` rate, with `extra` more in 3 cells next to each other, away from
+    the edge. truth: {"hot": their cell_ids, "mu": expected detections per look without the hotspot}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(side, side)
+    col, row = rng.integers(1, side - 1, 2)
+    hot = [row * side + col, row * side + col + 1, (row + 1) * side + col]
+    passes = _passes(rng, cells, n_days)
+    mu = normal * passes["exposure"] * passes["p_detect"]
+    looks = _look(rng, passes, normal + extra * passes["cell"].isin(hot), 0.0)
+    return World(cells, looks, {"hot": set(cells["cell_id"].iloc[hot]), "mu": mu})

@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from engine.evidence import fold, null_threshold, residual_llr
-from sim.worlds import recurring_burst
+from engine.evidence import fold, null_threshold, residual_llr, scan, scan_threshold
+from sim.worlds import recurring_burst, small_hotspot
 
 PERIODS = np.arange(5.0, 60.01, 1.0)  # a blind search: the planted period is not on the list
 WINDOWS = [3.0, 5.0]
@@ -82,3 +82,46 @@ def test_fold_finds_the_planted_window_and_uses_the_looks_not_the_days():
     assert f.llr == pytest.approx(150 * np.log(150 / 15) - 135)
     with pytest.raises(ValueError, match="no looks"):
         fold([], [], [], [7.0], WINDOWS)
+
+
+def _cells(seed, extra):
+    """x, y, detections, expectation and cell_id per cell of one 100-cell region."""
+    w = small_hotspot(seed, side=10, n_days=365, normal=0.1, extra=extra)
+    g = w.looks.assign(mu=w.truth["mu"]).groupby("cell_id")[["y", "mu"]].sum()
+    g = g.reindex(w.cells["cell_id"])
+    return w, w.cells["x_m"], w.cells["y_m"], g["y"].to_numpy(), g["mu"].to_numpy()
+
+
+def test_scan_finds_a_small_hotspot_the_whole_region_hides():
+    """3 hot cells in 100 (#488), both tests at 5% false alarms: the scan finds at least 80% of 50, in the right
+    place; judging the region as one finds far fewer."""
+    rng = np.random.default_rng(0)
+    found, whole = 0, 0
+    for seed in range(50):
+        w, x, y_m, y, mu = _cells(seed, extra=0.5)
+        best = scan(x, y_m, y, mu)
+        hit = best.llr > scan_threshold(x, y_m, mu, 0.05, 199, rng)
+        found += hit and bool(set(w.cells["cell_id"].iloc[best.cells]) & w.truth["hot"])
+        null = [residual_llr([n], [mu.sum()], [0.0]) for n in rng.poisson(mu.sum(), 199)]
+        whole += residual_llr(y, mu, np.zeros(100)) > np.quantile(null, 0.95)
+    assert found >= 40 and whole < 0.75 * found
+
+
+def test_scan_threshold_holds_its_false_alarm_rate():
+    """200 null regions at 5%: 2-9% exceed their threshold."""
+    rng = np.random.default_rng(1)
+    over = []
+    for seed in range(200):
+        _, x, y_m, y, mu = _cells(seed, extra=0.0)
+        over.append(scan(x, y_m, y, mu).llr > scan_threshold(x, y_m, mu, 0.05, 199, rng))
+    assert 0.02 <= np.mean(over) <= 0.09
+
+
+def test_scan_known_answer_and_loud_failures():
+    x, y_m = np.arange(5) * 2000.0, np.zeros(5)
+    best = scan(x, y_m, [0, 0, 6, 4, 0], np.ones(5))
+    assert set(best.cells) == {2, 3} and best.llr == pytest.approx(10 * np.log(5) - 8)
+    with pytest.raises(ValueError, match="no cells"):
+        scan([], [], [], [])
+    with pytest.raises(ValueError, match="expected none"):
+        scan([0.0], [0.0], [1], [0.0])

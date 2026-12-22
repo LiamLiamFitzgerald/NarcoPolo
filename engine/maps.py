@@ -2,16 +2,63 @@
 
 One row per cell and season ("all", "DJF", "MAM", "JJA", "SON"). A cell with fewer than engine.min_looks_trusted
 looked days has trusted = False: it belongs on the ignorance map and is never shown as unusual.
+
+The residual is estimated cell by cell, not copied from the region: a hotspot of a few cells would be averaged away in
+a region of a hundred (#488). Every cell starts from the same prior, wherever it is.
 """
 
 import pandas as pd
 
-from engine.layers import Fit
+from engine.layers import Fit, residual_rate
+
+_MONTHS = {
+    "all": range(1, 13),
+    "DJF": (12, 1, 2),
+    "MAM": (3, 4, 5),
+    "JJA": (6, 7, 8),
+    "SON": (9, 10, 11),
+}
 
 
-def build(model: Fit, looks: pd.DataFrame, regions: pd.Series, min_looks: int) -> pd.DataFrame:
+def build(
+    model: Fit,
+    looks: pd.DataFrame,
+    regions: pd.Series,
+    min_looks: int,
+    interval: float,
+    prior_rate: float,
+) -> pd.DataFrame:
     """engine/maps rows: cell_id, season, known_rate, residual_rate, residual_lo, residual_hi, looks, trusted.
 
-    Rates are activity per looked day (before exposure x p_detect). Known-answer test: test_maps.py.
+    Every cell in regions gets a row per season, looked at or not. Rates are activity per looked day (before
+    exposure x p_detect). A cell never looked at that season has an unknown (NaN) known_rate and the prior as its
+    residual. looks must be the ones the model was fitted on, or earlier. Known-answer test: test_maps.py.
     """
-    raise NotImplementedError("maps.build (#481 fill issue: maps)")
+    if not looks["cell_id"].isin(regions.index).all():
+        raise ValueError("looks contain cells that have no region")
+    looks = looks.assign(
+        known=model.beta["ais_hours"] * looks["ais_hours"],
+        seen=looks["exposure"] * looks["p_detect"],
+        month=pd.to_datetime(looks["date"]).dt.month,
+    )
+    nothing = looks.iloc[:0]
+    rows = []
+    for season, months in _MONTHS.items():
+        by_cell = dict(iter(looks[looks["month"].isin(months)].groupby("cell_id")))
+        for cell in regions.index:
+            lk = by_cell.get(cell, nothing)
+            rate = residual_rate(lk["y"], lk["known"], lk["seen"], interval, prior_rate)
+            rows.append((cell, season, lk["known"].mean(), *rate, len(lk), len(lk) >= min_looks))
+    return pd.DataFrame(
+        rows,
+        columns=[
+            "cell_id",
+            "season",
+            "known_rate",
+            "residual_rate",
+            "residual_lo",
+            "residual_hi",
+            "looks",
+            "trusted",
+        ],
+    )
