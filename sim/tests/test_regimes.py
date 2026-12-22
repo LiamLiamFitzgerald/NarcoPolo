@@ -86,12 +86,15 @@ def test_null_has_no_drops_and_every_file_validates(runs):
     assert not (truth["kind"].isin(["drop", "pickup", "visit"])).any()
     mp.setenv("NARCO_DATA", str(data))
     mp.setattr(io, "CONFIG_PATH", data.parent / "config.yaml")
-    for (
-        name
-    ) in io.SCHEMAS:  # every stage the simulator writes; fuse/* comes from the real fuse (#428)
-        if not name.startswith("fuse/"):
+    written_later = (
+        "fuse/",
+        "engine/",
+    )  # by the real fuse / engine, never the simulator (#428, #481)
+    for name in io.SCHEMAS:
+        if name.startswith(written_later):
+            assert not io.stage_path(name).exists()
+        else:
             io.read_stage(name)  # raises on a broken file
-    assert not any(io.stage_path(n).exists() for n in io.SCHEMAS if n.startswith("fuse/"))
     assert (
         not io.read_stage("match/events").query("event_type == 'slowdown'").empty
     )  # normal ships remain
