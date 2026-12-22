@@ -1,0 +1,30 @@
+"""Empty data roots and a config the engine can run on, for tests that go through stage files."""
+
+import json
+
+import pytest
+
+from core import io
+
+CURVE = {  # p_detect falls with wind only, so the length mix cannot change the answer
+    "cutoff": "2026-11-01",
+    "coef": {"const": {"b": 1.0}, "wind_ms": {"b": -0.5}},
+}
+
+
+@pytest.fixture
+def roots(tmp_path, monkeypatch):
+    """Empty data and report roots, and a config whose length mix is filled in (it is null until #365)."""
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("NARCO_RAW", str(tmp_path / "raw"))
+    monkeypatch.setenv("NARCO_REPORTS", str(tmp_path / "reports"))
+    cfg = tmp_path / "config.yaml"
+    text = io.CONFIG_PATH.read_text()
+    assert "length_weights: null" in text
+    assert "radar_source: gfw" in text
+    text = text.replace("length_weights: null", "length_weights: [1, 1, 1, 1]")
+    cfg.write_text(text.replace("radar_source: gfw", "radar_source: s1"))
+    monkeypatch.setattr(io, "CONFIG_PATH", cfg)
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "detect_prob.json").write_text(json.dumps(CURVE))
+    return tmp_path

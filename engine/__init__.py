@@ -4,15 +4,60 @@ Expected detections in a look = (known layers + residual) x exposure x p_detect.
 AIS-labelled boats; the residual starts from one prior that is the same everywhere. Every stage passes on a
 likelihood or a probability, never a rank.
 
-Stages: looks -> regions -> layers (joint fit) -> maps + evidence. Each function raises NotImplementedError until
-its fill issue lands; its known-answer test in engine/tests/ is xfail(strict) until then.
+Stages: looks -> regions -> layers (joint fit) -> maps + evidence. `python -m engine` runs them on everything up to the
+snapshot date.
 """
 
+import logging
+
+import numpy as np
+import pandas as pd
+
+from core import io
+from core.config import load
+from core.grid import centroid
 from core.split import Split
+from engine import evidence, layers, looks, maps, regions
+
+log = logging.getLogger(__name__)
 
 
 def run(split: Split) -> None:
-    """Build engine/looks, engine/regions, engine/maps and engine/evidence for this split. Fill issue: see #481."""
-    raise NotImplementedError(
-        "engine.run: wire looks -> regions -> layers -> maps, evidence (#481)"
+    """Build engine/looks, engine/regions, engine/maps and engine/evidence from the days before split.cutoff."""
+    cfg, _ = load(io.CONFIG_PATH)
+    e = cfg["engine"]
+    if unset := sorted(k for k, v in e.items() if v is None):
+        raise ValueError(f"config engine keys not decided yet: {', '.join(unset)}")
+    provenance = io.read_provenance("reference/presence_2km")
+
+    lk = looks.build(split)
+    io.write_stage("engine/looks", lk, provenance)
+    region = _regions(lk, e["n_regions"], cfg["seed"])
+    io.write_stage("engine/regions", region.reset_index(), provenance)
+    model = layers.fit(lk, region, split, cfg["interval"], e["residual_prior_rate"])
+    log.info("known layer: %s detections per unit", model.beta)
+    grid = maps.build(
+        model, lk, region, e["min_looks_trusted"], cfg["interval"], e["residual_prior_rate"]
     )
+    io.write_stage("engine/maps", grid, provenance)
+    found = evidence.table(
+        lk,
+        region,
+        layers.expected(model, lk, region),
+        e["periods_days"],
+        e["fold_windows_days"],
+        e["false_alarms_per_region_year"],
+        e["null_shuffles"],
+        np.random.default_rng(cfg["seed"]),
+    )
+    io.write_stage("engine/evidence", found, provenance)
+    log.info("%d of %d tests are unusual: worth checking", found["flag"].sum(), len(found))
+
+
+def _regions(lk: pd.DataFrame, n_regions: int, seed: int) -> pd.Series:
+    """region_id per looked cell. Cells are compared by their percentile of AIS hours and of detections per look: real
+    counts are so skewed that raw values put each busy cell in a region of its own. Only the grouping uses ranks."""
+    per_cell = lk.groupby("cell_id")[["ais_hours", "y"]].mean().rank(pct=True)
+    xy = np.array([centroid(c) for c in per_cell.index])
+    cells = pd.DataFrame({"cell_id": per_cell.index, "x_m": xy[:, 0], "y_m": xy[:, 1]})
+    return regions.cluster(cells, per_cell.reset_index(), n_regions, seed)

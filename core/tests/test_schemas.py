@@ -83,6 +83,7 @@ VALID = {
         period_days=29.5,
         phase_days=3.0,
         window_days=3.0,
+        cells=None,
     ),
     "coverage/exposure": row(
         cell_id="2000_0_0",

@@ -1,0 +1,87 @@
+"""The whole engine: the evidence table's known answers, then a simulated season from stage files to stage files."""
+
+import json
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from core import io
+from core.config import load
+from core.schemas import check
+from core.split import Split
+from engine import evidence, layers, run
+from sim.worlds import known_plus_residual, recurring_burst
+
+PERIODS, WINDOWS = [7.0, 14.77, 29.53], [3, 5]
+
+
+def _table(w, expected, per_region_year, seed=0):
+    rng = np.random.default_rng(seed)
+    out = evidence.table(
+        w.looks, w.truth["regions"], expected, PERIODS, WINDOWS, per_region_year, 999, rng
+    )
+    return check("engine/evidence", out)
+
+
+def test_false_alarms_stay_within_the_yearly_budget():
+    """Null worlds of one year with a budget of 0.15 per region: each of the 3 tests flags about 5% of 200."""
+    flags = []
+    for seed in range(10):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
+        mu = pd.DataFrame({"mu_known": w.truth["mu"], "mu_residual": 0.0})
+        flags.append(_table(w, mu, 0.15, seed))
+    rate = pd.concat(flags).groupby("kind")["flag"].mean()
+    assert set(rate.index) == set(evidence.KINDS)
+    assert (rate <= 0.09).all()
+
+
+def test_the_hotspot_region_is_flagged_and_the_busy_ground_is_not():
+    """The whole chain after the looks: a hotspot beside a busy AIS ground stands out against the sea's average."""
+    w = known_plus_residual(0, n_days=730, beta=0.05, hotspot_rate=0.5)
+    split = Split(cutoff=date(2027, 1, 1))
+    model = layers.fit(w.looks, w.truth["regions"], split, 0.9, prior_rate=0.5)
+    out = _table(w, layers.expected(model, w.looks, w.truth["regions"]), 0.01)
+    excess = out[out["kind"] == "excess"].set_index("region_id")["flag"]
+    assert excess["hotspot"] and not excess.drop("hotspot").any()
+
+
+def test_too_few_redraws_for_the_budget_fail_loudly():
+    w = recurring_burst(0, n_regions=2, n_days=365, extra=0.0, period_days=None)
+    mu = pd.DataFrame({"mu_known": w.truth["mu"], "mu_residual": 0.0})
+    with pytest.raises(ValueError, match="cannot resolve"):
+        _table(w, mu, 1e-4)
+
+
+def test_an_undecided_config_value_fails_before_any_work(roots):
+    text = io.CONFIG_PATH.read_text()
+    io.CONFIG_PATH.write_text(text.replace("  n_regions: 40 ", "  n_regions: null "))
+    with pytest.raises(ValueError, match="n_regions"):
+        run(Split(cutoff=date(2026, 11, 1)))
+
+
+@pytest.mark.slow
+def test_a_simulated_season_runs_end_to_end(roots):
+    from sim.simulate import simulate
+    from validate.detect_prob import _report
+
+    text = (
+        io.CONFIG_PATH.read_text()
+    )  # one short season: a yearly budget this small needs more redraws
+    io.CONFIG_PATH.write_text(text.replace("null_shuffles: 999", "null_shuffles: 1999"))
+    cfg = load(io.CONFIG_PATH)[0]
+    simulate(cfg, cfg["seed"])
+    cutoff = date.fromisoformat(json.loads(_report().read_text())["cutoff"])
+    run(Split(cutoff=cutoff))
+    looks, region = io.read_stage("engine/looks"), io.read_stage("engine/regions")
+    grid, found = io.read_stage("engine/maps"), io.read_stage("engine/evidence")
+    assert io.read_provenance("engine/maps") == "simulated"
+    assert region["region_id"].nunique() == cfg["engine"]["n_regions"]
+    assert len(grid) == 5 * looks["cell_id"].nunique()
+    assert len(found) == 3 * cfg["engine"]["n_regions"]
+    assert pd.to_datetime(looks["date"]).max() < pd.Timestamp(cutoff)
+    known = grid[(grid["season"] == "all") & (grid["known_rate"] > 0)]
+    assert len(
+        known
+    )  # the simulator's ships now show up on radar (#558), so the known layer has work to do
