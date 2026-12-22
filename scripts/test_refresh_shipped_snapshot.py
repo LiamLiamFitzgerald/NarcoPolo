@@ -54,3 +54,31 @@ def test_upgrade_refuses_a_snapshot_without_land():
     snap["basemap"]["features"] = []
     with pytest.raises(ValueError, match="no land"):
         rs.upgrade(snap)
+
+
+def test_upgrade_retimes_the_plan_on_the_planner_hours_and_closes_it_at_the_base():
+    # #512: a plan stopping at its last site, with stale times, read 3 lengths on 3 screens
+    snap = _snap()
+    t0 = "2026-11-28T00:00:00Z"
+    snap["meta"]["figures"] = {"ship_h": 99.0}
+    snap["plan"]["ship"] = [
+        {"id": "base", "arrival_utc": t0, "at_h": 0.0, "dwell_h": 0, **_ll(500_000, 5_700_000)},
+        {"id": "s", "arrival_utc": t0, "at_h": 0.1, "dwell_h": 1.0, "lens": "dropoff", **_ll(509_000, 5_700_000)},
+    ]  # fmt: skip
+    rs.upgrade(snap)
+    st, pl = snap["plan"]["ship"], snap["meta"]["planner"]
+    leg = pl["hours"]["ship"][pl["keys"].index("base")][pl["keys"].index("dropoff:s")]
+    assert [s["id"] for s in st] == ["base", "s", "base"]
+    assert st[1]["at_h"] == pytest.approx(leg, abs=1e-3)
+    assert st[2]["at_h"] == pytest.approx(2 * leg + 1.0, abs=1e-3)  # out, on station, and back
+    assert snap["meta"]["figures"]["ship_h"] == st[2]["at_h"]
+
+
+def test_retime_fails_on_a_leg_with_no_hours():
+    snap = {
+        "meta": {"planner": {"keys": ["base", "dropoff:s"], "hours": {"ship": [[0.0, None], [None, 0.0]]}}},
+        "plan": {"ship": [{"id": "base", "arrival_utc": "2026-11-28T00:00:00Z", "dwell_h": 0},
+                          {"id": "s", "arrival_utc": "2026-11-28T01:00:00Z", "dwell_h": 1.0}]},
+    }  # fmt: skip
+    with pytest.raises(ValueError, match="no ship hours"):
+        rs.retime_plans(snap)

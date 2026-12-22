@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import urllib.request
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -126,6 +127,49 @@ def test_shipped_snapshot_has_no_layer_that_export_does_not_write():
     assert "radar" not in json.loads((app.HERE / "snapshot.json").read_text())["cells"]  # #440
     for f in ("index.html", "ops.js", "map3d.js"):  # no page reads a layer export never writes
         assert "cells.radar" not in (app.HERE / f).read_text(), f
+
+
+@pytest.mark.parametrize("asset", ["ship", "aircraft"])
+def test_shipped_plan_reads_one_length_on_every_screen(asset):
+    # #512: the Briefing tile (meta.figures), the route card (last stop's at_h, len - 2 stops) and the
+    # Overview and Patrol plan (planner.js adds meta.planner's hours over plan[1:-1] and back) must agree
+    snap = json.loads((app.HERE / "snapshot.json").read_text())
+    st, pl = snap["plan"][asset], snap["meta"]["planner"]
+    assert (
+        st[0]["id"] == st[-1]["id"] == "base"
+    )  # as patrol writes it: planner.js drops the last stop
+    at = {k: i for i, k in enumerate(pl["keys"])}
+    keys = ["base", *(f"{s.get('lens', 'dropoff')}:{s['id']}" for s in st[1:-1]), "base"]
+    hours = pl["hours"][asset]
+    total = sum(hours[at[a]][at[b]] for a, b in pairwise(keys)) + sum(s["dwell_h"] for s in st)
+    tile, card = snap["meta"]["figures"][f"{asset}_h"], st[-1]["at_h"]
+    assert tile == card and round(total, 1) == round(card, 1)
+    assert tile <= snap["meta"]["figures"][f"{asset}_budget_h"]
+
+
+def test_site_counts_agree_and_say_what_they_count():
+    # #514: Overview counts the drop-off sites in the snapshot, Briefing and Places read export's figures
+    snap = json.loads((app.HERE / "snapshot.json").read_text())
+    f, drop = snap["meta"]["figures"], [s for s in snap["sites"] if s["lens"] == "dropoff"]
+    assert len(drop) == f["candidates"] == min(snap["meta"]["top_sites"], f["sites"])
+    assert f["flagged"] == sum(s["bh_flag"] for s in drop)  # flagged sites rank first; here none is
+    assert (
+        "sites in all" not in HTML and "(of ${scored} sites scored)" in HTML
+    )  # not snap.sites.length (both lenses)
+    assert "${f.flagged} significant" in HTML
+
+
+def test_about_names_both_week_ranges():
+    # #515: the briefing's map weeks (T's week and the 3 before) and the Overview's timeline are different ranges
+    snap = json.loads((app.HERE / "snapshot.json").read_text())
+    tl = snap["cells"]["timeline"]["weeks"]
+    assert snap["meta"]["weeks"] == [w["id"] for w in tl if w["kind"] == "past"][-4:]
+    assert {w["kind"] for w in tl} == {"past", "forecast"}
+    assert (
+        '["Map weeks (Briefing)", m.weeks' in HTML
+        and '["Overview timeline", `past ${span("past")}' in HTML
+    )
+    assert '"Weeks shown"' not in HTML
 
 
 def test_snapshot_path_follows_the_data_root(monkeypatch, tmp_path):
