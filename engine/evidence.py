@@ -7,6 +7,9 @@ residual did, at a threshold set on worlds with nothing planted.
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
+
+from core.grid import centroid
 
 
 def residual_llr(y, mu_known, mu_prior) -> float:
@@ -129,3 +132,81 @@ def _per_cell(y, mu) -> tuple[np.ndarray, np.ndarray]:
     if (bad := (y > 0) & (mu <= 0)).any():
         raise ValueError(f"{int(bad.sum())} cells have detections but expected none: check mu")
     return y, mu
+
+
+def excess_threshold(
+    mu_total: float, rate: float, n_shuffles: int, rng: np.random.Generator
+) -> float:
+    """The residual_llr a region exceeds by chance at `rate`, from redraws of its total from Poisson(mu_total)."""
+    drawn = rng.poisson(mu_total, n_shuffles).astype(float)
+    return float(np.quantile(_excess(drawn, np.full(n_shuffles, mu_total)), 1 - rate))
+
+
+KINDS = ("excess", "cluster", "recurrence")
+
+
+def table(
+    looks: pd.DataFrame,
+    regions: pd.Series,
+    expected: pd.DataFrame,
+    periods,
+    windows,
+    per_region_year: float,
+    n_shuffles: int,
+    rng: np.random.Generator,
+) -> pd.DataFrame:
+    """engine/evidence rows: three questions per region, each against its own redrawn null.
+
+    excess: does the whole region hold more than the known layer plus the sea's average residual (one rate, the same
+        everywhere)?
+    cluster: does a group of its cells hold more than the region's own average?
+    recurrence: does its activity come back at a regular phase, beyond its own average?
+
+    per_region_year false alarms are shared equally by the three over the years the looks span.
+    """
+    days = pd.to_datetime(looks["date"])
+    years = ((days.max() - days.min()).days + 1) / 365.25
+    rate = per_region_year * years / len(KINDS)
+    if rate * n_shuffles < 1:
+        raise ValueError(f"{n_shuffles} redraws cannot resolve a false-alarm rate of {rate:.2g}")
+    seen = looks["exposure"] * looks["p_detect"]
+    everywhere = max(0.0, (looks["y"] - expected["mu_known"]).sum() / seen.sum())
+    lk = looks.assign(
+        region=looks["cell_id"].map(regions),
+        day=(days - days.min()).dt.days,
+        known=expected["mu_known"],
+        sea=everywhere * seen,
+        own=expected["mu_known"] + expected["mu_residual"],
+    )
+    rows = []
+    for name, g in lk.groupby("region"):
+        cell = g.groupby("cell_id")[["y", "own"]].sum()
+        x, y_m = np.array([centroid(str(c)) for c in cell.index]).T
+        best = scan(x, y_m, cell["y"], cell["own"])
+        turn = fold(g["day"], g["y"], g["own"], periods, windows)
+        total = float((g["known"] + g["sea"]).sum())
+        rows += [
+            (name, "excess", residual_llr(g["y"], g["known"], g["sea"]),
+             excess_threshold(total, rate, n_shuffles, rng), None, None, None, None),
+            (name, "cluster", best.llr, scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng),
+             None, None, None, " ".join(cell.index[best.cells])),
+            (name, "recurrence", turn.llr,
+             null_threshold(g["day"], g["y"], g["own"], periods, windows, rate, n_shuffles, rng),
+             turn.period_days, turn.phase_days, turn.window_days, None),
+        ]  # fmt: skip
+    out = pd.DataFrame(
+        rows,
+        columns=[
+            "region_id",
+            "kind",
+            "llr",
+            "threshold",
+            "period_days",
+            "phase_days",
+            "window_days",
+            "cells",
+        ],
+    )
+    for c in ("period_days", "phase_days", "window_days"):
+        out[c] = out[c].astype(float)
+    return out.assign(flag=out["llr"] > out["threshold"])

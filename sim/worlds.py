@@ -28,7 +28,9 @@ class World:
 
 def _grid(nx: int, ny: int) -> pd.DataFrame:
     x, y = (a.ravel() * CELL_M for a in np.meshgrid(np.arange(nx), np.arange(ny)))
-    ids = [f"{CELL_M}_{a}_{b}" for a, b in zip(x, y, strict=True)]
+    ids = [
+        f"{CELL_M}_{a // CELL_M}_{b // CELL_M}" for a, b in zip(x, y, strict=True)
+    ]  # as core.grid
     return pd.DataFrame({"cell_id": ids, "x_m": x, "y_m": y})
 
 

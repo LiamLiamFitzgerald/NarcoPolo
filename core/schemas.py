@@ -411,7 +411,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
     "engine/evidence": _schema(  # one row per region and kind of evidence
         {
             "region_id": pa.Column(str, nullable=False),
-            "kind": _in("excess", "recurrence"),
+            "kind": _in("excess", "cluster", "recurrence"),
             "llr": _num(ge=0),
             "threshold": _num(
                 ge=0
@@ -420,6 +420,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "period_days": _num(nullable=True, ge=0),  # recurrence only
             "phase_days": _num(nullable=True, ge=0),
             "window_days": _num(nullable=True, ge=0),
+            "cells": pa.Column(str, nullable=True),  # cluster only: its cell_ids, space-separated
         },
         _unique("region_id", "kind"),
     ),

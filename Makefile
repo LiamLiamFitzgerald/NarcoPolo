@@ -1,4 +1,4 @@
-.PHONY: fetch sim all validate validate-quick demo test test-slow data-push data-pull real-smoke
+.PHONY: fetch sim all validate validate-quick engine demo test test-slow data-push data-pull real-smoke
 
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
@@ -8,6 +8,9 @@ sim:  ## synthetic region with known truth: raw/, stages up to forecast/expected
 
 all:  ## reference -> coverage -> validate.injection (p_boat training) -> detect -> match -> aggregate -> forecast -> detectors -> fuse -> patrol -> export
 	uv run python -m scripts.run_all  # one step or a few: uv run python -m scripts.run_all --steps detect,match
+
+engine:  ## engine v2 on everything up to the snapshot date: engine/looks, regions, maps, evidence (docs/specs/engine.md)
+	uv run python -m engine
 
 validate:  ## reports/validation.json (~35 min on the simulator)
 	uv run python -m validate
