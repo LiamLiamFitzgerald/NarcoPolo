@@ -382,3 +382,31 @@ def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
     assert (
         "hasWebGL()" in HTML and "s3_no_webgl" in HTML
     )  # without WebGL the rest of the page still works
+
+
+@pytest.mark.slow
+def test_charts_stay_inside_their_boxes_and_the_3d_map_starts(tmp_path, monkeypatch):
+    """#509, #510, #511, #540, #541, #542: on the shipped simulated snapshot, no chart mark is drawn outside
+    its chart, no chart is drawn above its viewBox size, chart patterns are rendered, and the 3D map draws a
+    canvas, fits Ireland, folds its controls on a phone and never overlaps its place labels. Runs
+    check_contained.mjs in Chromium; skipped where Node or Playwright is missing."""
+    check = Path(__file__).with_name("check_contained.mjs")
+    probe = subprocess.run(
+        ["node", "-e", "require('playwright')"], check=False, capture_output=True, cwd=check.parent
+    )
+    if probe.returncode:
+        pytest.skip("needs Node and Playwright")
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path))  # "we checked" answers go to a temporary folder
+    with http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), app._handler(app.HERE / "snapshot.json")
+    ) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        run = subprocess.run(
+            ["node", str(check), f"http://127.0.0.1:{srv.server_port}"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        srv.shutdown()
+    assert run.returncode == 0, run.stdout + run.stderr
