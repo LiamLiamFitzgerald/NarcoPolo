@@ -18,7 +18,8 @@ stub = pytest.mark.xfail(
 @stub
 def test_maps_match_the_schema_and_hide_untrusted_cells():
     w = known_plus_residual(0, n_days=730, beta=0.05, hotspot_rate=0.5)
-    m = fit(w.looks, w.truth["regions"], Split(cutoff=date(2025, 1, 1) + timedelta(days=700)), 0.9)
+    split = Split(cutoff=date(2025, 1, 1) + timedelta(days=700))
+    m = fit(split.train(w.looks), w.truth["regions"], split, 0.9, prior_rate=0.05)
     out = check("engine/maps", build(m, w.looks, w.truth["regions"], min_looks=60))
     assert set(out["season"]) == {"all", "DJF", "MAM", "JJA", "SON"}
     assert (out.loc[~out["trusted"], "looks"] < 60).all()

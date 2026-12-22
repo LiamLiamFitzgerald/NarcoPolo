@@ -18,10 +18,13 @@ def loglik(y, mu) -> np.ndarray:
     return poisson.logpmf(np.asarray(y), np.asarray(mu))
 
 
-def fit_rate(y, exposure, p_detect, interval: float) -> tuple[float, float, float]:
+def fit_rate(
+    y, exposure, p_detect, interval: float, prior_rate: float
+) -> tuple[float, float, float]:
     """Activity rate behind a set of looks, with its central `interval` credible bounds: (rate, lo, hi).
 
-    Uses every look, empty ones included. Conjugate Gamma posterior on Poisson thinning; the prior comes from
-    config engine.residual_prior_rate (raise if it is null). Known-answer test: test_observation.py.
+    Uses every look, empty ones included. Conjugate Gamma posterior on Poisson thinning. The prior is
+    exponential with mean prior_rate, the least-assuming one when only a mean is known; callers read it from config
+    engine.residual_prior_rate and raise if that is null. Known-answer test: test_observation.py.
     """
     raise NotImplementedError("observation.fit_rate (#481 fill issue: observation model)")

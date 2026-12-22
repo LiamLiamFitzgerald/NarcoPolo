@@ -22,7 +22,7 @@ def _world(seed):
 @stub
 def test_beta_and_residual_are_recovered():
     w, split = _world(0)
-    m = fit(w.looks, w.truth["regions"], split, 0.9)
+    m = fit(split.train(w.looks), w.truth["regions"], split, 0.9, prior_rate=0.05)
     assert m.beta["ais_hours"] == pytest.approx(w.truth["beta"], rel=0.2)
     r = m.residual.set_index("region_id")
     hot = w.truth["residual"].idxmax()
@@ -35,7 +35,9 @@ def test_hotspot_beside_the_known_ground_is_not_absorbed():
     wins = 0
     for seed in range(20):
         w, split = _world(seed)
-        r = fit(w.looks, w.truth["regions"], split, 0.9).residual.set_index("region_id")["rate"]
+        r = fit(
+            split.train(w.looks), w.truth["regions"], split, 0.9, prior_rate=0.05
+        ).residual.set_index("region_id")["rate"]
         wins += r.idxmax() == w.truth["residual"].idxmax()
     assert wins >= 18
 
@@ -44,13 +46,13 @@ def test_hotspot_beside_the_known_ground_is_not_absorbed():
 def test_fit_refuses_looks_after_the_cutoff():
     w, _ = _world(0)
     with pytest.raises(ValueError, match="look-ahead"):
-        fit(w.looks, w.truth["regions"], Split(cutoff=START), 0.9)
+        fit(w.looks, w.truth["regions"], Split(cutoff=START), 0.9, prior_rate=0.05)
 
 
 @stub
 def test_expected_splits_each_look_into_known_and_residual():
     w, split = _world(0)
-    m = fit(w.looks, w.truth["regions"], split, 0.9)
+    m = fit(split.train(w.looks), w.truth["regions"], split, 0.9, prior_rate=0.05)
     e = expected(m, w.looks, w.truth["regions"])
     assert list(e.columns) == ["mu_known", "mu_residual"]
     assert (e >= 0).all().all() and e.index.equals(w.looks.index)

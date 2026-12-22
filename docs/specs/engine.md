@@ -9,7 +9,7 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 - **One stub per PR.** The stub's known-answer test is already written in `engine/tests/` or `sim/tests/test_worlds.py`. Remove its `xfail` marker; the PR is done when the test passes as written.
 - **Never loosen a given test.** You may add tests. If a given test is wrong, comment on #481 and wait.
 - **Don't change a signature, schema or config key in a fill PR.** Interface changes go through #481 as a contract PR.
-- **`null` config values raise.** `engine.*` keys set to `null` are open questions. Code reading one must raise `ValueError` naming the key, never pick a number. Tests pass the value explicitly.
+- **`null` config values raise.** `engine.*` keys set to `null` are open questions. Code reading one must raise `ValueError` naming the key, never pick a number. Functions take the value as an argument (`prior_rate`), so tests pass it explicitly and only the caller that reads config raises.
 - **AGENTS.md hard rules apply:** every fit takes a `core.Split` and calls `split.assert_train`; unlooked cell-days have no row; no silent fallbacks.
 
 ## Stages and contracts
@@ -31,7 +31,7 @@ Schemas for `engine/looks`, `engine/regions`, `engine/maps` and `engine/evidence
 
 ```
 E[y_look] = (beta · ais_hours + r[region]) · exposure · p_detect      beta >= 0, r >= 0
-r ~ Gamma prior with mean engine.residual_prior_rate, identical in every region
+r ~ exponential prior with mean engine.residual_prior_rate, identical in every region
 ```
 
 - **Joint fit.** Fit `beta` and every `r` together as a non-negative Poisson model (EM or projected Newton; your choice, tested by `test_layers.py`). Don't remove the known layer first and then fit the residual: the result would depend on the order.

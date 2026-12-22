@@ -22,8 +22,11 @@ class Fit:
     )  # region_id, rate, lo, hi, looks: residual activity per region with its interval
 
 
-def fit(looks: pd.DataFrame, regions: pd.Series, split: Split, interval: float) -> Fit:
-    """Joint non-negative Poisson fit on looks before split.cutoff (split.assert_train first).
+def fit(
+    looks: pd.DataFrame, regions: pd.Series, split: Split, interval: float, prior_rate: float
+) -> Fit:
+    """Joint non-negative Poisson fit. Raises on looks at or after split.cutoff (split.assert_train first): callers pass
+    split.train(looks). Every residual has the same exponential prior with mean prior_rate (engine.residual_prior_rate).
 
     looks: engine/looks rows. regions: region_id per cell_id. Known covariates = config engine.known_layers.
     Known-answer test: test_layers.py (residual recovered and not absorbed by the known layer next to it).
