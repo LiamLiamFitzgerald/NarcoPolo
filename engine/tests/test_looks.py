@@ -1,40 +1,163 @@
-"""The looks table: built from the simulator's stage files, one row per looked cell-day, none for unlooked days."""
+"""The looks table: known answers on hand-made stage files, then one simulated season."""
 
-from datetime import date
+import json
+from datetime import date, timedelta
 
+import numpy as np
+import pandas as pd
 import pytest
+from shapely.geometry import box
 
+from core import io
+from core.config import load
+from core.detect_prob import mean_p
+from core.grid import centroid
 from core.schemas import check
 from core.split import Split
+from core.tests.test_schemas import frame
 from engine.looks import build
 
-stub = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="stub until its #481 fill issue lands"
-)
+DAY = date(2026, 11, 10)
+SPLIT = Split(cutoff=date(2026, 11, 20))
+CURVE = {  # p_detect falls with wind only, so the length mix cannot change the answer
+    "cutoff": "2026-11-01",
+    "coef": {"const": {"b": 1.0}, "wind_ms": {"b": -0.5}},
+}
 
 
-@stub
-def test_missing_stage_file_fails_loudly():
-    """No coverage/exposure in the (empty, per-test) data root: raise, never return an empty table."""
+def _p(wind):
+    return 1 / (1 + np.exp(-1 + 0.5 * wind))
+
+
+@pytest.fixture
+def roots(tmp_path, monkeypatch):
+    """Empty data and report roots, and a config whose length mix is filled in (it is null until #365)."""
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("NARCO_RAW", str(tmp_path / "raw"))
+    monkeypatch.setenv("NARCO_REPORTS", str(tmp_path / "reports"))
+    cfg = tmp_path / "config.yaml"
+    text = io.CONFIG_PATH.read_text()
+    assert "length_weights: null" in text
+    cfg.write_text(text.replace("length_weights: null", "length_weights: [1, 1, 1, 1]"))
+    monkeypatch.setattr(io, "CONFIG_PATH", cfg)
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "detect_prob.json").write_text(json.dumps(CURVE))
+    return tmp_path
+
+
+def _pass(cell, pid, day, exposure, wind, calm=True):
+    t = pd.Timestamp(day, tz="UTC") + pd.Timedelta(hours=6)
+    return {
+        "cell_id": cell, "pass_id": pid, "time_utc": t, "covered_frac": 1.0, "wind_ms": wind, "hs_m": 0.5,
+        "calm": calm, "exposure_small": exposure, "post_storm": False,
+    }  # fmt: skip
+
+
+def _det(i, pid, cell, day, p_boat, size="small", ghost=False):
+    x, y = centroid(cell)
+    return {
+        "det_id": f"d{i}", "pass_id": pid, "time_utc": pd.Timestamp(day, tz="UTC") + pd.Timedelta(hours=6),
+        "x_m": x, "y_m": y, "peak_ratio_vv_db": 9.0, "peak_ratio_vh_db": 6.0, "pol_agree": True,
+        "n_px": 3, "size_class": size, "ghost": ghost, "p_boat": p_boat,
+    }  # fmt: skip
+
+
+A, B = "2000_3_4", "2000_4_4"
+
+
+@pytest.fixture
+def stages(roots):
+    """A: two calm passes on DAY and a later one after the cutoff. B: one calm pass, one rough."""
+    late = SPLIT.cutoff + timedelta(days=1)
+    rough = DAY + timedelta(days=2)
+    exposure = [
+        _pass(A, "s1", DAY, 0.8, 2.0),
+        _pass(A, "s2", DAY, 0.4, 5.0),
+        _pass(B, "s1", DAY, 1.0, 2.0),
+        _pass(B, "s3", rough, 0.0, 9.0, calm=False),
+        _pass(A, "s4", late, 1.0, 2.0),
+    ]
+    dets = [
+        _det(1, "s1", A, DAY, 0.7),
+        _det(2, "s2", A, DAY, 1.0, size="large"),  # a cargo ship: the known layer has to see it
+        _det(3, "s1", A, DAY, 0.9, ghost=True),  # a radar ghost is never a boat
+        _det(4, "s3", B, rough, 0.8),  # seen on a rough pass, which is not a look
+        _det(5, "s4", A, late, 0.8),
+    ]
+    presence = pd.DataFrame(
+        [(A, DAY, "cargo", "<2", 1.5), (A, DAY, "carrier", "2-4", 0.5), (A, DAY, "fishing", "<2", 9.0),
+         (A, SPLIT.cutoff, "cargo", "<2", 3.0), (B, DAY - timedelta(days=5), "cargo", "<2", 3.0)],
+        columns=["cell_id", "date", "vessel_type", "speed_bin", "hours"],
+    )  # fmt: skip
+    cells = pd.concat(
+        [frame("reference/cells", cell_id=c, geometry=box(0, 0, 1, 1)) for c in (A, B)]
+    )
+    io.write_stage("reference/cells", cells, "simulated")
+    io.write_stage("coverage/exposure", pd.DataFrame(exposure), "simulated")
+    io.write_stage("detect/detections", pd.DataFrame(dets), "simulated")
+    io.write_stage("reference/presence_2km", presence, "simulated")
+    return roots
+
+
+def test_known_answer_on_hand_made_stages(stages):
+    looks = check("engine/looks", build(SPLIT)).set_index("cell_id")
+    assert list(looks.index) == [A, B] and set(looks["date"]) == {DAY}  # no rough and no late look
+    a, b = looks.loc[A].to_dict(), looks.loc[B].to_dict()
+    assert a["exposure"] == pytest.approx(1.2)  # two passes that day
+    assert a["exposure"] * a["p_detect"] == pytest.approx(0.8 * _p(2) + 0.4 * _p(5))
+    assert a["y"] == pytest.approx(1.7)  # the small boat and the large ship, not the ghost
+    assert a["ais_hours"] == pytest.approx(2.0)  # cargo and carrier, not fishing
+    assert b["y"] == 0 and b["ais_hours"] == 0  # looked, nothing there
+
+
+def test_looks_without_ais_data_are_dropped_not_zeroed(stages, caplog):
+    presence = io.read_stage("reference/presence_2km")
+    later = presence[pd.to_datetime(presence["date"]) > pd.Timestamp(DAY)]
+    io.write_stage("reference/presence_2km", later, "simulated")
+    with pytest.raises(ValueError, match="no usable radar pass"):
+        build(SPLIT)
+    assert "3 cell passes fall outside the AIS data" in caplog.text
+
+
+def test_missing_stage_file_fails_loudly(roots):
+    """No coverage/exposure in the empty data root: raise, never return an empty table."""
     with pytest.raises(FileNotFoundError):
-        build(Split(cutoff=date(2026, 11, 1)))
+        build(SPLIT)
 
 
-@stub
+def test_null_length_mix_and_a_curve_from_the_future_fail_loudly(stages):
+    with pytest.raises(ValueError, match="look-ahead"):
+        build(Split(cutoff=date(2026, 10, 1)))
+    io.CONFIG_PATH.write_text(
+        io.CONFIG_PATH.read_text().replace("length_weights: [1, 1, 1, 1]", "length_weights: null")
+    )
+    with pytest.raises(ValueError, match="#365"):
+        build(SPLIT)
+
+
 @pytest.mark.slow
-def test_simulated_season_gives_valid_looks_without_unlooked_days():
-    import subprocess
-    import sys
-    from datetime import timedelta
+def test_simulated_season_gives_valid_looks_without_unlooked_days(roots):
+    """A whole simulated season: only looked cell-days have a row, and every detection is counted.
+    The simulator's radar never detects its ships (only their ghosts), so the known layer is not tested here."""
+    from sim.simulate import simulate
+    from validate.detect_prob import _report
 
-    from core.config import PATH, load
-    from core.io import read_stage
+    cfg = load(io.CONFIG_PATH)[0]
+    simulate(cfg, cfg["seed"])
+    cutoff = date.fromisoformat(json.loads(_report().read_text())["cutoff"])
+    looks = check("engine/looks", build(Split(cutoff=cutoff)))
+    exposure = io.read_stage("coverage/exposure")
+    calm = exposure[exposure["calm"]]
+    looked = set(zip(calm["cell_id"], calm["time_utc"].dt.date, strict=True))
+    assert set(zip(looks["cell_id"], looks["date"], strict=True)) <= looked
+    assert looks["date"].max() < cutoff and (looks["y"] == 0).mean() > 0.5
+    d = io.read_stage("detect/detections")  # the simulator detects on calm passes only
+    d = d[~d["ghost"] & (d["time_utc"].dt.date < cutoff)]
+    assert looks["y"].sum() == pytest.approx(
+        d["p_boat"].sum(), rel=0.05
+    )  # a few sit off the sea cells
 
-    subprocess.run(
-        [sys.executable, "-m", "sim"], check=True
-    )  # `make sim`: raw/ and stages up to forecast/expected
-    start = date.fromisoformat(load(PATH)[0]["sim"]["start_date"])
-    looks = check("engine/looks", build(Split(cutoff=start + timedelta(days=60))))
-    exposure = read_stage("coverage/exposure")
-    looked = set(zip(exposure["cell_id"], exposure["time_utc"].dt.date))
-    assert set(zip(looks["cell_id"], looks["date"])) <= looked
+
+def test_mean_p_matches_the_curve_for_many_winds_at_once():
+    wind = np.array([[0.0, 2.0], [5.0, 9.0]])
+    assert np.allclose(mean_p(CURVE, wind, [0, 8, 24], [1, 3]), _p(wind))

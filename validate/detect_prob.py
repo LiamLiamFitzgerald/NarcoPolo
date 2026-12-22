@@ -26,15 +26,9 @@ import statsmodels.api as sm
 
 from core import io
 from core.config import load
+from core.detect_prob import TERMS, mean_p
 from core.split import Split, folds
 from validate.checks import _boat_hits, _clean, wilson
-
-_TERMS = {
-    "log_length_m": lambda b: np.log(b["length_m"]),
-    "length_m": lambda b: b["length_m"],
-    "wind_ms": lambda b: b["wind_ms"],
-    "incidence_deg": lambda b: b["incidence_deg"],
-}
 
 
 def _boats(detections: pd.DataFrame, truth: pd.DataFrame, exposure: pd.DataFrame) -> pd.DataFrame:
@@ -52,7 +46,7 @@ def _fit(boats: pd.DataFrame, split: Split, form: Sequence[str]) -> dict[str, An
     split.assert_train(train)
     terms = [t for t in form if t.removeprefix("log_") in train]
     dropped = [t for t in form if t not in terms]
-    X = pd.DataFrame({t: _TERMS[t](train) for t in terms}, index=train.index)
+    X = pd.DataFrame({t: TERMS[t](train) for t in terms}, index=train.index)
     keep = X.notna().all(axis=1)  # unknown wind or angle: left out, never 0
     X = pd.DataFrame(sm.add_constant(X[keep], has_constant="add"))
     res = sm.GLM(train.loc[keep, "hit"].astype(float), X, family=sm.families.Binomial()).fit()
@@ -73,27 +67,6 @@ def _fit(boats: pd.DataFrame, split: Split, form: Sequence[str]) -> dict[str, An
         "cutoff": str(split.cutoff),
         "coef": coef,
     }
-
-
-def _p(fit: Mapping[str, Any], frame: pd.DataFrame) -> np.ndarray:
-    c = fit["coef"]
-    eta = c["const"]["b"] + sum(
-        c[t]["b"] * np.asarray(_TERMS[t](frame), float) for t in c if t != "const"
-    )
-    return 1 / (1 + np.exp(-eta))
-
-
-def _mean_p(
-    fit: Mapping[str, Any], wind_ms: float, edges: Sequence[float], weights: Sequence[float] | None
-) -> float:
-    """p̄_detect at one pass's wind: the length-mix-weighted mean of p over each bin; NaN without a mix."""
-    if weights is None:
-        return float("nan")
-    per_bin = [
-        _p(fit, pd.DataFrame({"length_m": np.linspace(lo, hi, 21), "wind_ms": wind_ms})).mean()
-        for lo, hi in pairwise(edges)
-    ]
-    return float(np.dot(weights, per_bin) / np.sum(weights))
 
 
 def _recall_by_length(boats: pd.DataFrame, edges: Sequence[float]) -> pd.DataFrame:
@@ -153,7 +126,7 @@ def _report() -> Path:
         "recall_by_length": _recall_by_length(split.train(boats), dp["length_bins_m"]),
         "realism_anchor": _anchor_check(split.train(boats), dp["realism_anchor"]),
         "mean_p_detect": {  # null for every pass until #365 gives a length mix
-            pid: _mean_p(fit, w, dp["length_bins_m"], dp["length_weights"])
+            pid: float(mean_p(fit, w, dp["length_bins_m"], dp["length_weights"]))
             for pid, w in split.train(boats).groupby("pass_id")["wind_ms"].first().items()
         },
     }

@@ -377,9 +377,13 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
         {
             "cell_id": pa.Column(str, nullable=False),
             "date": _date(),
-            "exposure": _prob(),
-            "p_detect": _prob(),
-            "y": _num(ge=0),  # radar detections in the look
+            "exposure": _num(
+                ge=0
+            ),  # summed over the day's usable passes, so two passes can exceed 1
+            "p_detect": _prob(),  # exposure-weighted over those passes
+            "y": _num(
+                ge=0
+            ),  # sum of p_boat over every non-ghost detection, any size, matched to AIS or not
             "ais_hours": _num(ge=0),  # AIS vessel-hours that day: the known layer's label
         },
         _unique("cell_id", "date"),

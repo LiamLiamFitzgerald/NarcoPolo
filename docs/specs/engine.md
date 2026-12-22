@@ -17,7 +17,7 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 | Stage | Function | Reads | Writes | Test |
 | --- | --- | --- | --- | --- |
 | Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst`, `small_hotspot` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
-| Looks | `engine/looks.py: build(split)` | `coverage/exposure`, `match/events`, `reference/presence_2km`, `reports/detect_prob.json` | `engine/looks` | `engine/tests/test_looks.py` |
+| Looks | `engine/looks.py: build(split)` | `coverage/exposure`, `detect/detections`, `reference/presence_2km`, `reports/detect_prob.json` | `engine/looks` | `engine/tests/test_looks.py` |
 | Observation (layer 2) | `engine/observation.py: fit_rate` (`expected`, `loglik` are done) | – | – | `engine/tests/test_observation.py` |
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
 | Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual)` | `engine/tests/test_layers.py` |
@@ -39,6 +39,13 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual.
 - **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same prior everywhere. The fit stays per region.
 - **What counts is extra boats relative to √(expected).** One boat where 0.05 is expected is strong evidence; in a busy lane it is noise.
+
+## What a look counts
+
+- **`y` counts every boat radar saw** (#485): the sum of `p_boat` over all non-ghost `detect/detections`, any size, matched to AIS or not. Not `match/events`: its dark events have already dropped matched boats and large ships, which are what the known layer explains.
+- **`p_detect` needs a length mix.** The curve in `reports/detect_prob.json` is averaged over `detect_prob.length_weights`. That is null until #365 sources one, and `looks.build` raises until then. The curve covers boats under 24 m; for larger ships `beta` absorbs the difference in level, but not in how wind affects them.
+- **Rough passes are not looks.** Two usable passes on one day are one row: exposures add up, `p_detect` is their exposure-weighted mean.
+- **AIS hours of 0 mean "none seen"** only on days the presence data covers. Looks outside that range are dropped and logged.
 
 ## Evidence and recurrence
 
