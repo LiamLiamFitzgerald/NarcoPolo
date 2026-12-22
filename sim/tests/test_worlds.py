@@ -1,16 +1,24 @@
 """The planted worlds keep the engine/looks shape and the rules the engine depends on."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from core.schemas import check
-from sim.worlds import constant_rate, known_plus_residual, planted_regions, recurring_burst
+from sim.worlds import (
+    constant_rate,
+    known_plus_residual,
+    planted_regions,
+    recurring_burst,
+    small_hotspot,
+)
 
 WORLDS = [
     lambda: constant_rate(0, n_cells=4, n_days=120, rate=0.3),
     lambda: planted_regions(0, n_regions=4, side=10),
     lambda: known_plus_residual(0, n_days=120, beta=0.05, hotspot_rate=0.5),
     lambda: recurring_burst(0, n_regions=4, n_days=120, extra=5.0, period_days=29.53),
+    lambda: small_hotspot(0, side=6, n_days=120, normal=0.1, extra=0.5),
 ]
 
 
@@ -76,3 +84,12 @@ def test_burst_adds_what_was_planted_and_the_null_adds_nothing():
     null = recurring_burst(3, n_regions=20, n_days=365, extra=20.0, period_days=None)
     assert null.truth["region"] is None
     assert null.looks["y"].sum() == pytest.approx(null.truth["mu"].sum(), rel=0.1)
+
+
+def test_small_hotspot_adds_only_in_its_three_cells():
+    w = small_hotspot(0, side=10, n_days=3650, normal=0.1, extra=0.5)
+    rate = _seen(
+        w, pd.Series(w.cells["cell_id"].isin(w.truth["hot"]).to_numpy(), w.cells["cell_id"])
+    )
+    assert len(w.truth["hot"]) == 3
+    assert rate[True] == pytest.approx(0.6, rel=0.15) and rate[False] == pytest.approx(0.1, rel=0.1)

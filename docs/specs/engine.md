@@ -16,7 +16,7 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 
 | Stage | Function | Reads | Writes | Test |
 | --- | --- | --- | --- | --- |
-| Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
+| Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst`, `small_hotspot` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
 | Looks | `engine/looks.py: build(split)` | `coverage/exposure`, `detect/detections`, `reference/presence_2km`, `reports/detect_prob.json` | `engine/looks` | `engine/tests/test_looks.py` |
 | Observation (layer 2) | `engine/observation.py: fit_rate` (`expected`, `loglik` are done) | – | – | `engine/tests/test_observation.py` |
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
@@ -37,6 +37,7 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Joint fit.** Fit `beta` and every `r` together as a non-negative Poisson model (EM or projected Newton; your choice, tested by `test_layers.py`). Don't remove the known layer first and then fit the residual: the result would depend on the order.
 - **Not absorbed.** A residual hotspot next to a busy AIS ground must stay in the residual. This is the key test.
 - **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual.
+- **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same prior everywhere. The fit stays per region.
 - **What counts is extra boats relative to √(expected).** One boat where 0.05 is expected is strong evidence; in a busy lane it is noise.
 
 ## What a look counts
@@ -51,6 +52,7 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Excess:** `residual_llr` is the profiled Poisson log-likelihood ratio of a region's looks for "residual above prior" against "prior residual". Ratios add over looks, and a clean look lowers them.
 - **Recurrence:** `fold` phase-folds the residual over `engine.periods_days` (or a blind grid in the tests) and over windows of `engine.fold_windows_days`, and returns the best window's LLR, period and phase.
 - **Thresholds come from each region's own null:** its detections redrawn from Poisson(mu) on its own look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand. A circular shift does not work here: it keeps the series' rhythm, and the fold searches every phase (#490).
+- **Small hotspots:** `scan` looks inside each region for the group of neighbouring cells with the strongest excess (Kulldorff's circular scan), with its own redrawn threshold (`scan_threshold`). Judging a region only as a whole hides them: 3 hot cells in 100 were found 45% of the time that way and 94% with the scan, both at 5% false alarms (#488).
 - **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
 - **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
 

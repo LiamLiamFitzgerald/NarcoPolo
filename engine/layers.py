@@ -57,17 +57,8 @@ def fit(
     for name in names:
         mine = region == name
         hit = mine & (y > 0)
-        upper = float(
-            gamma.ppf(1 - 1e-9, 1 + y[mine].sum(), scale=1 / (seen[mine].sum() + 1 / prior_rate))
-        )
-        parts.append(
-            (
-                y[hit],
-                hours[hit],
-                seen[mine].sum() + 1 / prior_rate,
-                (np.arange(_GRID) + 0.5) * upper / _GRID,
-            )
-        )
+        weight = seen[mine].sum() + 1 / prior_rate
+        parts.append((y[hit], hours[hit], weight, _rates(y[hit].sum(), weight)))
 
     def log_post(betas: np.ndarray) -> list[np.ndarray]:
         """Per region, log density over (beta, r) up to a constant; the shared beta term is added below."""
@@ -93,12 +84,35 @@ def fit(
     rows = []
     for name, (*_, r), g in zip(names, parts, logs, strict=True):
         density = weight @ np.exp(g - logsumexp(g, axis=1, keepdims=True))
-        cdf = density.cumsum()
-        edge = r + r[0]  # r holds cell midpoints; cdf is reached at each cell's upper edge
-        lo, hi = np.interp([(1 - interval) / 2, (1 + interval) / 2], cdf, edge)
-        rows.append((name, float(density @ r), float(lo), float(hi), int((region == name).sum())))
+        rows.append((name, *_summary(density, r, interval), int((region == name).sum())))
     residual = pd.DataFrame(rows, columns=["region_id", "rate", "lo", "hi", "looks"])
     return Fit({"ais_hours": float(weight @ betas)}, residual)
+
+
+def _rates(detections: float, weight: float) -> np.ndarray:
+    """Grid midpoints covering every residual rate these detections allow, whatever the known layer explains."""
+    upper = gamma.ppf(1 - 1e-9, 1 + detections, scale=1 / weight)
+    return (np.arange(_GRID) + 0.5) * upper / _GRID
+
+
+def _summary(density: np.ndarray, r: np.ndarray, interval: float) -> tuple[float, float, float]:
+    """(mean, lo, hi) of a density on grid midpoints r; its cdf is reached at each step's upper edge."""
+    tails = [(1 - interval) / 2, (1 + interval) / 2]
+    lo, hi = np.interp(tails, density.cumsum(), r + r[0])
+    return float(density @ r), float(lo), float(hi)
+
+
+def residual_rate(
+    y, known_rate, seen, interval: float, prior_rate: float
+) -> tuple[float, float, float]:
+    """(rate, lo, hi) of the residual behind some looks once the known layer is fitted: known_rate is its activity
+    in each look, seen is exposure x p_detect. Same prior as fit; no looks gives the prior back."""
+    y, known_rate = np.asarray(y, float), np.asarray(known_rate, float)
+    hit = y > 0
+    weight = float(np.sum(seen)) + 1 / prior_rate
+    r = _rates(y.sum(), weight)
+    log_density = np.log(known_rate[hit, None] + r).T @ y[hit] - weight * r
+    return _summary(np.exp(log_density - logsumexp(log_density)), r, interval)
 
 
 def _region_of(looks: pd.DataFrame, regions: pd.Series) -> np.ndarray:

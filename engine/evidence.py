@@ -85,3 +85,47 @@ def null_threshold(
     drawn = rng.poisson(want[:, None], (len(d), n_shuffles))
     best = _excess(inside @ drawn, (inside @ want)[:, None]).max(axis=0)
     return float(np.quantile(best, 1 - rate))
+
+
+@dataclass(frozen=True)
+class Cluster:
+    llr: float
+    cells: np.ndarray  # positions in the arrays given to scan
+
+
+def scan(x_m, y_m, y, mu) -> Cluster:
+    """The group of neighbouring cells in one region with the strongest excess (Kulldorff's circular scan): each cell
+    with its nearest neighbours, every size up to the whole region. y, mu: detections and expectation per cell."""
+    order = _nearest(x_m, y_m)
+    y, mu = _per_cell(y, mu)
+    llr = _excess(y[order].cumsum(axis=1), mu[order].cumsum(axis=1))
+    centre, size = np.unravel_index(llr.argmax(), llr.shape)
+    return Cluster(float(llr[centre, size]), order[centre, : size + 1])
+
+
+def scan_threshold(x_m, y_m, mu, rate: float, n_shuffles: int, rng: np.random.Generator) -> float:
+    """The scan llr this region exceeds by chance at `rate`, from n_shuffles redraws of its detections from
+    Poisson(mu). Only as good as mu, as null_threshold."""
+    order = _nearest(x_m, y_m)
+    _, mu = _per_cell(np.zeros(len(order)), mu)
+    drawn = rng.poisson(mu[:, None], (len(mu), n_shuffles))
+    best = np.zeros(n_shuffles)
+    for near in order:  # one centre at a time keeps memory small in a large region
+        got = _excess(drawn[near].cumsum(axis=0), mu[near].cumsum()[:, None])
+        best = np.maximum(best, got.max(axis=0))
+    return float(np.quantile(best, 1 - rate))
+
+
+def _nearest(x_m, y_m) -> np.ndarray:
+    """For each cell, every cell of the region from nearest to farthest, itself first."""
+    x, y = np.asarray(x_m, float), np.asarray(y_m, float)
+    if not len(x):
+        raise ValueError("no cells to scan")
+    return np.argsort(np.hypot(x[:, None] - x, y[:, None] - y), axis=1, kind="stable")
+
+
+def _per_cell(y, mu) -> tuple[np.ndarray, np.ndarray]:
+    y, mu = np.asarray(y, float), np.asarray(mu, float)
+    if (bad := (y > 0) & (mu <= 0)).any():
+        raise ValueError(f"{int(bad.sum())} cells have detections but expected none: check mu")
+    return y, mu

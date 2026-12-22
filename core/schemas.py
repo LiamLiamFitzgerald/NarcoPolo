@@ -396,7 +396,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
         {
             "cell_id": pa.Column(str, nullable=False),
             "season": _in("all", "DJF", "MAM", "JJA", "SON"),
-            "known_rate": _num(ge=0),
+            "known_rate": _num(nullable=True, ge=0),  # unknown where the cell was never looked at
             "residual_rate": _num(ge=0),
             "residual_lo": _num(ge=0),
             "residual_hi": _num(ge=0),
