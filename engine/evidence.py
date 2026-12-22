@@ -15,7 +15,14 @@ def residual_llr(y, mu_known, mu_prior) -> float:
     With M = sum(mu_known + mu_prior) and Y = sum(y): Y log(Y/M) - (Y - M) if Y > M, else 0 (the profiled
     Poisson excess). Ratios add over looks; a clean look lowers it. Known-answer test: test_evidence.py.
     """
-    raise NotImplementedError("evidence.residual_llr (#481 fill issue: evidence)")
+    seen, want = float(np.sum(y)), float(np.sum(mu_known) + np.sum(mu_prior))
+    if seen <= want:
+        return 0.0
+    if want == 0:
+        raise ValueError(
+            f"{seen:g} detections in looks that expected none: check mu_known and mu_prior"
+        )
+    return seen * float(np.log(seen / want)) - (seen - want)
 
 
 @dataclass(frozen=True)
