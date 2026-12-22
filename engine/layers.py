@@ -9,9 +9,16 @@ from soaking up unexplained activity next to it.
 
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
+from scipy.special import logsumexp
+from scipy.stats import gamma
 
 from core.split import Split
+
+_GRID = 200  # numerical integration points for beta and for each residual, not a model setting
+_TINY = 1e-300  # keeps log(0) finite where beta and the residual are both 0
+# shortcut: one known covariate (ais_hours); a second one (fishing, #476) needs EM or sampling instead of a beta grid
 
 
 @dataclass(frozen=True)
@@ -31,9 +38,86 @@ def fit(
     looks: engine/looks rows. regions: region_id per cell_id. Known covariates = config engine.known_layers.
     Known-answer test: test_layers.py (residual recovered and not absorbed by the known layer next to it).
     """
-    raise NotImplementedError("layers.fit (#481 fill issue: known layers + residual)")
+    split.assert_train(looks)
+    if not prior_rate > 0:
+        raise ValueError(f"prior_rate must be positive, got {prior_rate}")
+    region = _region_of(looks, regions)
+    y = looks["y"].to_numpy(float)
+    seen = (looks["exposure"] * looks["p_detect"]).to_numpy(float)
+    hours = looks["ais_hours"].to_numpy(float)
+    known = float((hours * seen).sum())
+    if known == 0:
+        raise ValueError("no look has AIS hours: the known layer cannot be fitted")
+
+    # Given beta the regions are independent, so the posterior is exact on a grid: weigh each beta by how well it
+    # explains every region with that region's residual integrated out, then average the residuals over beta.
+    # Empty looks enter through `seen` and `known`; only looks with detections need the log term.
+    names = pd.unique(regions)
+    parts = []
+    for name in names:
+        mine = region == name
+        hit = mine & (y > 0)
+        upper = float(
+            gamma.ppf(1 - 1e-9, 1 + y[mine].sum(), scale=1 / (seen[mine].sum() + 1 / prior_rate))
+        )
+        parts.append(
+            (
+                y[hit],
+                hours[hit],
+                seen[mine].sum() + 1 / prior_rate,
+                (np.arange(_GRID) + 0.5) * upper / _GRID,
+            )
+        )
+
+    def log_post(betas: np.ndarray) -> list[np.ndarray]:
+        """Per region, log density over (beta, r) up to a constant; the shared beta term is added below."""
+        return [
+            np.array([np.log(b * h[:, None] + r + _TINY).T @ n for b in betas]) - rate * r
+            for n, h, rate, r in parts
+        ]
+
+    def beta_weight(betas: np.ndarray, logs: list[np.ndarray]) -> np.ndarray:
+        w = -betas * known + np.sum([logsumexp(g, axis=1) for g in logs], axis=0)
+        return np.exp(w - logsumexp(w))
+
+    betas = np.linspace(0, float(gamma.ppf(1 - 1e-9, 1 + y.sum(), scale=1 / known)), _GRID)
+    for _ in range(
+        2
+    ):  # zoom in: the first grid spans everything possible, beta's posterior is narrow
+        likely = betas[beta_weight(betas, log_post(betas)) > 1e-9]
+        step = betas[1] - betas[0]
+        betas = np.linspace(max(0.0, likely[0] - step), likely[-1] + step, _GRID)
+    logs = log_post(betas)
+    weight = beta_weight(betas, logs)
+
+    rows = []
+    for name, (*_, r), g in zip(names, parts, logs, strict=True):
+        density = weight @ np.exp(g - logsumexp(g, axis=1, keepdims=True))
+        cdf = density.cumsum()
+        edge = r + r[0]  # r holds cell midpoints; cdf is reached at each cell's upper edge
+        lo, hi = np.interp([(1 - interval) / 2, (1 + interval) / 2], cdf, edge)
+        rows.append((name, float(density @ r), float(lo), float(hi), int((region == name).sum())))
+    residual = pd.DataFrame(rows, columns=["region_id", "rate", "lo", "hi", "looks"])
+    return Fit({"ais_hours": float(weight @ betas)}, residual)
+
+
+def _region_of(looks: pd.DataFrame, regions: pd.Series) -> np.ndarray:
+    region = looks["cell_id"].map(regions)
+    if region.isna().any():
+        raise ValueError(
+            f"{looks.loc[region.isna(), 'cell_id'].nunique()} looked cells have no region"
+        )
+    return region.to_numpy()
 
 
 def expected(model: Fit, looks: pd.DataFrame, regions: pd.Series) -> pd.DataFrame:
     """Per look: mu_known and mu_residual (expected detections from each part), same index as looks."""
-    raise NotImplementedError("layers.expected (#481 fill issue: known layers + residual)")
+    seen = looks["exposure"] * looks["p_detect"]
+    rate = model.residual.set_index("region_id")["rate"]
+    return pd.DataFrame(
+        {
+            "mu_known": model.beta["ais_hours"] * looks["ais_hours"] * seen,
+            "mu_residual": rate.reindex(_region_of(looks, regions)).to_numpy() * seen,
+        },
+        index=looks.index,
+    )
