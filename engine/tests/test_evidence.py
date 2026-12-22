@@ -6,9 +6,6 @@ import pytest
 from engine.evidence import fold, null_threshold, residual_llr
 from sim.worlds import recurring_burst
 
-stub = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="stub until its #481 fill issue lands"
-)
 PERIODS = np.arange(5.0, 60.01, 1.0)  # a blind search: the planted period is not on the list
 WINDOWS = [3.0, 5.0]
 
@@ -50,7 +47,6 @@ def _region(w, r):
     return days, lk["y"].to_numpy(float), w.truth["mu"][lk.index].to_numpy(float)
 
 
-@stub
 def test_null_threshold_holds_its_false_alarm_rate():
     """On null worlds, regions above their own 5% threshold: 2-9% (200 regions)."""
     rng = np.random.default_rng(0)
@@ -64,7 +60,6 @@ def test_null_threshold_holds_its_false_alarm_rate():
     assert 0.02 <= np.mean(over) <= 0.09
 
 
-@stub
 def test_strong_recurring_burst_is_found_blind():
     """Toy 2: +10x normal for 2-5 days per cycle, period unknown, found in at least 70% of 20 worlds at 5%."""
     rng = np.random.default_rng(1)
@@ -76,3 +71,14 @@ def test_strong_recurring_burst_is_found_blind():
             d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng
         )
     assert found >= 14
+
+
+def test_fold_finds_the_planted_window_and_uses_the_looks_not_the_days():
+    """Daily looks, 5 extra boats on days 3-5 of every 10: the fold returns that window; no looks fails loudly."""
+    days = np.arange(100.0)
+    y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
+    f = fold(days, y, np.full(100, 0.5), [7.0, 10.0, 13.0], WINDOWS)
+    assert (f.period_days, f.phase_days, f.window_days) == (10.0, 3.0, 3.0)
+    assert f.llr == pytest.approx(150 * np.log(150 / 15) - 135)
+    with pytest.raises(ValueError, match="no looks"):
+        fold([], [], [], [7.0], WINDOWS)

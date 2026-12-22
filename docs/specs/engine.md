@@ -43,7 +43,7 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 
 - **Excess:** `residual_llr` is the profiled Poisson log-likelihood ratio of a region's looks for "residual above prior" against "prior residual". Ratios add over looks, and a clean look lowers them.
 - **Recurrence:** `fold` phase-folds the residual over `engine.periods_days` (or a blind grid in the tests) and over windows of `engine.fold_windows_days`, and returns the best window's LLR, period and phase.
-- **Thresholds come from each region's own null:** circular shifts of its (y, mu) against its look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand.
+- **Thresholds come from each region's own null:** its detections redrawn from Poisson(mu) on its own look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand. A circular shift does not work here: it keeps the series' rhythm, and the fold searches every phase (#490).
 - **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
 - **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
 
