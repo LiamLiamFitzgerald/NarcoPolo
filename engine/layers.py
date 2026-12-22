@@ -77,7 +77,7 @@ def fit(
         ]
 
     def beta_weight(betas: np.ndarray, logs: list[np.ndarray]) -> np.ndarray:
-        w = -betas * known + sum(logsumexp(g, axis=1) for g in logs)
+        w = -betas * known + np.sum([logsumexp(g, axis=1) for g in logs], axis=0)
         return np.exp(w - logsumexp(w))
 
     betas = np.linspace(0, float(gamma.ppf(1 - 1e-9, 1 + y.sum(), scale=1 / known)), _GRID)
