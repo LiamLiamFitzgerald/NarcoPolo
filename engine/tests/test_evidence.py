@@ -13,12 +13,34 @@ PERIODS = np.arange(5.0, 60.01, 1.0)  # a blind search: the planted period is no
 WINDOWS = [3.0, 5.0]
 
 
-@stub
 def test_llr_is_zero_without_excess_and_a_clean_look_lowers_it():
     assert residual_llr([0, 1], [0.5, 0.5], [0.0, 0.0]) == 0.0
     y, mu = np.array([3, 2]), np.array([0.5, 0.5])
     with_clean = residual_llr(np.r_[y, 0], np.r_[mu, 0.9], np.zeros(3))
     assert with_clean < residual_llr(y, mu, np.zeros(2))
+
+
+def test_llr_known_values_and_refuses_an_impossible_expectation():
+    """One boat where 0.05 is expected is strong evidence; the same extra boat in a busy lane is noise."""
+    assert residual_llr([1], [0.05], [0.0]) == pytest.approx(np.log(20) - 0.95)
+    assert residual_llr([21], [20.0], [0.0]) < 0.05
+    with pytest.raises(ValueError, match="expected none"):
+        residual_llr([1], [0.0], [0.0])
+
+
+def test_llr_grows_with_a_planted_burst_and_stays_small_without_one():
+    """Known answer: over 20 null worlds 2 x llr averages 0.5 (half a chi-square with 1 degree of freedom)."""
+    null, burst = [], []
+    for seed in range(20):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
+        for r in w.truth["regions"].unique():
+            _, y, mu = _region(w, r)
+            null.append(residual_llr(y, mu, np.zeros(len(mu))))
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=40.0, period_days=29.53)
+        _, y, mu = _region(w, w.truth["region"])
+        burst.append(residual_llr(y, mu, np.zeros(len(mu))))
+    assert 2 * np.mean(null) == pytest.approx(0.5, abs=0.15)
+    assert np.median(burst) > np.quantile(null, 0.95)
 
 
 def _region(w, r):
