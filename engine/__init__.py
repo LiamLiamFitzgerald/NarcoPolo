@@ -55,9 +55,10 @@ def run(split: Split) -> None:
 
 
 def _regions(lk: pd.DataFrame, n_regions: int, seed: int) -> pd.Series:
-    """region_id per looked cell. Cells are compared by their percentile of AIS hours and of detections per look: real
-    counts are so skewed that raw values put each busy cell in a region of its own. Only the grouping uses ranks."""
-    per_cell = lk.groupby("cell_id")[["ais_hours", "y"]].mean().rank(pct=True)
+    """region_id per looked cell, from its AIS hours alone. Never from its detections: regions drawn around the same
+    detections they are then tested on raise false alarms from pure noise (6.5 of 40 regions, against 0.3 wanted).
+    Percentiles, because real hours are so skewed that raw values put each busy cell in a region of its own."""
+    per_cell = lk.groupby("cell_id")[["ais_hours"]].mean().rank(pct=True)
     xy = np.array([centroid(c) for c in per_cell.index])
     cells = pd.DataFrame({"cell_id": per_cell.index, "x_m": xy[:, 0], "y_m": xy[:, 1]})
     return regions.cluster(cells, per_cell.reset_index(), n_regions, seed)

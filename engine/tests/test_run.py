@@ -11,7 +11,7 @@ from core import io
 from core.config import load
 from core.schemas import check
 from core.split import Split
-from engine import evidence, layers, run
+from engine import _regions, evidence, layers, run
 from sim.worlds import known_plus_residual, recurring_burst
 
 PERIODS, WINDOWS = [7.0, 14.77, 29.53], [3, 5]
@@ -35,6 +35,12 @@ def test_false_alarms_stay_within_the_yearly_budget():
     rate = pd.concat(flags).groupby("kind")["flag"].mean()
     assert set(rate.index) == set(evidence.KINDS)
     assert (rate <= 0.09).all()
+
+
+def test_regions_do_not_depend_on_the_detections_they_are_tested_on():
+    w = known_plus_residual(0, n_days=365, beta=0.05, hotspot_rate=0.5)
+    shuffled = w.looks.assign(y=w.looks["y"].sample(frac=1, random_state=1).to_numpy())
+    assert _regions(w.looks, 4, 0).equals(_regions(shuffled, 4, 0))
 
 
 def test_the_hotspot_region_is_flagged_and_the_busy_ground_is_not():
