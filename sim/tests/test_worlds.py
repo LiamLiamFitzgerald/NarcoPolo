@@ -1,13 +1,10 @@
 """The planted worlds keep the engine/looks shape and the rules the engine depends on."""
 
+import numpy as np
 import pytest
 
 from core.schemas import check
 from sim.worlds import constant_rate, known_plus_residual, planted_regions, recurring_burst
-
-stub = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="stub until its #481 fill issue lands"
-)
 
 WORLDS = [
     lambda: constant_rate(0, n_cells=4, n_days=120, rate=0.3),
@@ -17,7 +14,6 @@ WORLDS = [
 ]
 
 
-@stub
 @pytest.mark.parametrize("make", WORLDS)
 def test_world_looks_are_valid_sparse_and_include_empty_looks(make):
     w = make()
@@ -28,8 +24,55 @@ def test_world_looks_are_valid_sparse_and_include_empty_looks(make):
     assert (w.looks["p_detect"] < 0.1).any()
 
 
-@stub
 def test_same_seed_same_world():
     a = recurring_burst(5, n_regions=4, n_days=120, extra=5.0, period_days=None)
     b = recurring_burst(5, n_regions=4, n_days=120, extra=5.0, period_days=None)
     assert a.looks.equals(b.looks)
+
+
+def _seen(w, by):
+    """Detections per unit of exposure x p_detect: an unbiased estimate of activity."""
+    lk = w.looks.assign(by=w.looks["cell_id"].map(by), e=w.looks["exposure"] * w.looks["p_detect"])
+    g = lk.groupby("by")[["y", "e"]].sum()
+    return g["y"] / g["e"]
+
+
+def test_constant_rate_is_the_rate_behind_the_looks():
+    w = constant_rate(0, n_cells=200, n_days=365, rate=0.3)
+    e = (w.looks["exposure"] * w.looks["p_detect"]).sum()
+    assert w.looks["y"].sum() / e == pytest.approx(0.3, rel=0.15)
+
+
+def test_residual_is_what_the_known_layer_leaves_over():
+    w = known_plus_residual(0, n_days=730, beta=0.05, hotspot_rate=0.5)
+    lk = w.looks.assign(
+        y=w.looks["y"] - 0.05 * w.looks["ais_hours"] * w.looks["exposure"] * w.looks["p_detect"]
+    )
+    left = _seen(type(w)(w.cells, lk), w.truth["regions"])
+    assert np.allclose(left, w.truth["residual"][left.index], atol=0.15)
+    assert w.truth["residual"].idxmax() == "hotspot"
+
+
+def test_planted_regions_are_all_there_and_differ():
+    w = planted_regions(0, n_regions=6, side=20)
+    assert w.truth["region_id"].nunique() == 6
+    rates = np.sort(_seen(w, w.truth["region_id"]))
+    assert (np.diff(rates) > 0.2).all()
+
+
+def test_burst_adds_what_was_planted_and_the_null_adds_nothing():
+    """Activity above mu, averaged over 20 worlds: extra x length / period in the planted region, 0 elsewhere."""
+    planted, want, others = [], [], []
+    for seed in range(20):
+        w = recurring_burst(seed, n_regions=20, n_days=3650, extra=20.0, period_days=29.53)
+        above = _seen(
+            type(w)(w.cells, w.looks.assign(y=w.looks["y"] - w.truth["mu"])), w.truth["regions"]
+        )
+        planted.append(above[w.truth["region"]])
+        want.append(20.0 * w.truth["length_days"] / 29.53)
+        others.append(above.drop(w.truth["region"]).mean())
+    assert np.mean(planted) == pytest.approx(np.mean(want), rel=0.1)
+    assert np.mean(others) == pytest.approx(0, abs=0.05)
+    null = recurring_burst(3, n_regions=20, n_days=365, extra=20.0, period_days=None)
+    assert null.truth["region"] is None
+    assert null.looks["y"].sum() == pytest.approx(null.truth["mu"].sum(), rel=0.1)
