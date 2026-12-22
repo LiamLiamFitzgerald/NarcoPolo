@@ -1,8 +1,13 @@
 """The looks table (engine/looks): one row per cell and day that a radar pass covered in usable conditions.
 
-Columns: cell_id, date, exposure (covered sea share of calm passes, summed over the day), p_detect (the fitted curve in
-reports/detect_prob.json averaged over the length mix), y (radar detections that day, every size, matched to AIS or
-not), ais_hours (AIS vessel-hours in the cell that day, the known layer's label). Cell-days with no usable pass have
+Two radar sources (config engine.radar_source), never mixed because they see different boats:
+- "s1": our own Sentinel-1 processing (coverage/exposure, detect/detections); activity is in boats.
+- "gfw": Global Fishing Watch's detections (raw/gfw_sar.parquet), looks recovered by engine.gfw; activity is in
+  boats GFW can see, which leaves out most small ones.
+
+Columns: cell_id, date, exposure (covered sea share of usable passes, summed over the day), p_detect (s1: the fitted
+curve in reports/detect_prob.json averaged over the length mix; gfw: 1, by the unit above), y (radar detections that
+day, every size, matched to AIS or not), ais_hours (AIS vessel-hours in the cell that day, the known layer's label). Cell-days with no usable pass have
 no row (Design principle 4).
 """
 
@@ -12,30 +17,63 @@ import os
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+from shapely import contains_xy
 
 from core import io
-from core.config import load
+from core.config import Config, load
+from core.crs import to_utm
 from core.detect_prob import mean_p
-from core.grid import FINE, cell_ids
+from core.grid import FINE, cell_ids, centroid
 from core.split import Split
+from engine import gfw
 
 log = logging.getLogger(__name__)
 _DAY = ["cell_id", "date"]
 
 
 def build(split: Split) -> pd.DataFrame:
-    """Read coverage/exposure, detect/detections, reference/presence_2km and reports/detect_prob.json; return
-    engine/looks rows before the cutoff.
+    """engine/looks rows before the cutoff, from the radar source in config and reference/presence_2km.
 
-    Raises if an input is missing, the length mix is null (#365), or the curve was fitted on data from after the
-    cutoff; never returns an empty frame that looks real. Known-answer test: test_looks.py.
+    Raises if an input is missing or nothing usable is left; never returns an empty frame that looks real.
+    Known-answer tests: test_looks.py.
     """
     cfg, _ = load(io.CONFIG_PATH)
-    passes = io.read_stage("coverage/exposure")
-    dets = io.read_stage("detect/detections")
+    source = cfg["engine"]["radar_source"]
+    if source not in _SOURCES:
+        raise ValueError(
+            f"config engine.radar_source must be one of {sorted(_SOURCES)}, got {source!r}"
+        )
+    passes, y = _SOURCES[source](
+        cfg, split
+    )  # cell_id, date, exposure, seen per cell and pass; y per cell-day
+
     presence = io.read_stage("reference/presence_2km")
     presence = presence.assign(date=pd.to_datetime(presence["date"]).dt.date)
+    lo, hi = presence["date"].min(), presence["date"].max()
+    known = passes["date"].between(lo, hi)
+    if not known.all():
+        log.warning(
+            "%d cell passes fall outside the AIS data (%s to %s); dropped", (~known).sum(), lo, hi
+        )
+        passes = passes[known]
+    if passes.empty:
+        raise ValueError(f"no usable radar pass before {split.cutoff} with AIS data ({lo} to {hi})")
+
+    looks = passes.groupby(_DAY, as_index=False)[["exposure", "seen"]].sum()
+    ships = presence[presence["vessel_type"].isin(cfg["p4"]["presence_vessel_types"])]
+    hours = ships.groupby(_DAY)["hours"].sum()
+    for name, daily in {"y": y, "ais_hours": hours}.items():
+        looks = looks.join(daily.rename(name), on=_DAY).fillna({name: 0.0})  # looked, none seen
+    looks["p_detect"] = looks["seen"] / looks["exposure"]
+    return looks[[*_DAY, "exposure", "p_detect", "y", "ais_hours"]]
+
+
+def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
+    """Our own passes. Raises while the length mix is null (#365), or if the curve was fitted past the cutoff."""
+    passes = io.read_stage("coverage/exposure")
+    dets = io.read_stage("detect/detections")
     curve = json.loads(
         (
             Path(os.environ.get("NARCO_REPORTS", io.ROOT / "reports")) / "detect_prob.json"
@@ -50,35 +88,53 @@ def build(split: Split) -> pd.DataFrame:
         raise ValueError(
             f"detection curve fitted up to {curve['cutoff']}, past {split.cutoff}: look-ahead"
         )
-
     passes = passes.assign(date=passes["time_utc"].dt.date)
     passes = split.train(passes[passes["calm"] & (passes["exposure_small"] > 0)])
-    lo, hi = presence["date"].min(), presence["date"].max()
-    known = passes["date"].between(lo, hi)
-    if not known.all():
-        log.warning(
-            "%d cell passes fall outside the AIS data (%s to %s); dropped", (~known).sum(), lo, hi
-        )
-        passes = passes[known]
-    if passes.empty:
-        raise ValueError(f"no usable radar pass before {split.cutoff} with AIS data ({lo} to {hi})")
-
     p = mean_p(curve, passes["wind_ms"], mix["length_bins_m"], mix["length_weights"])
-    passes = passes.assign(seen=passes["exposure_small"] * p)
-    looks = passes.groupby(_DAY, as_index=False)[["exposure_small", "seen"]].sum()
+    passes = passes.assign(exposure=passes["exposure_small"], seen=passes["exposure_small"] * p)
 
     dets = dets[~dets["ghost"]]
     dets = dets.assign(cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE))
-    y = dets.merge(passes[["cell_id", "pass_id", "date"]], on=["cell_id", "pass_id"])
-    if len(y) < len(dets):
-        log.info("%d of %d detections are not in a usable look", len(dets) - len(y), len(dets))
-    ships = presence[presence["vessel_type"].isin(cfg["p4"]["presence_vessel_types"])]
-    for name, daily in {
-        "y": y.groupby(_DAY)["p_boat"].sum(),
-        "ais_hours": ships.groupby(_DAY)["hours"].sum(),
-    }.items():
-        looks = looks.join(daily.rename(name), on=_DAY).fillna({name: 0.0})  # looked, none seen
-    looks["p_detect"] = looks["seen"] / looks["exposure_small"]
-    return looks.rename(columns={"exposure_small": "exposure"})[
-        [*_DAY, "exposure", "p_detect", "y", "ais_hours"]
+    inside = dets.merge(passes[["cell_id", "pass_id", "date"]], on=["cell_id", "pass_id"])
+    _log_lost(len(inside), len(dets))
+    return passes, inside.groupby(_DAY)["p_boat"].sum()
+
+
+def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
+    """GFW's detections, with the passes they imply. Footprints are recovered from training days only."""
+    sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet", columns=["timestamp", "lon", "lat"])
+    x, y = to_utm(sar["lon"].to_numpy(), sar["lat"].to_numpy())
+    when = pd.to_datetime(sar["timestamp"], utc=True)
+    dets = split.train(pd.DataFrame({"x_m": x, "y_m": y, "time_utc": when, "date": when.dt.date}))
+
+    cells = io.read_stage("reference/cells")
+    cells = cells[(cells["level"] == FINE) & (cells["sea_frac"] > 0)]
+    centre = np.array([centroid(c) for c in cells["cell_id"]])
+    margin = cfg["engine"]["gfw_margin_m"]
+    (x0, y0), (x1, y1) = centre.min(axis=0) - margin, centre.max(axis=0) + margin
+    dets = dets[dets["x_m"].between(x0, x1) & dets["y_m"].between(y0, y1)]
+    found = gfw.passes(dets, cfg["engine"]["gfw_swath_max_m"])
+    # shortcut: a cell is in a pass or not, by its centre; use area shares if 2 km edges ever matter
+    rows = [
+        cells.loc[contains_xy(area, centre), ["cell_id", "sea_frac"]].assign(date=day, hour=hour)
+        for day, hour, area in zip(found["date"], found["hour"], found["footprint"], strict=True)
     ]
+    passes = pd.concat(rows, ignore_index=True)
+    passes = passes.assign(exposure=passes["sea_frac"], seen=passes["sea_frac"])
+
+    dets = dets.assign(
+        cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE),
+        hour=dets["time_utc"].dt.hour,
+    )
+    near = dets[dets["cell_id"].isin(set(cells["cell_id"]))]
+    inside = near.merge(passes[[*_DAY, "hour"]], on=[*_DAY, "hour"])
+    _log_lost(len(inside), len(near))
+    return passes, inside.groupby(_DAY).size().astype(float)
+
+
+_SOURCES = {"s1": _from_s1, "gfw": _from_gfw}
+
+
+def _log_lost(kept: int, total: int) -> None:
+    if kept < total:
+        log.info("%d of %d detections are not in a usable look", total - kept, total)

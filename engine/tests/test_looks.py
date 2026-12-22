@@ -6,16 +6,19 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 import pytest
+from shapely import contains_xy
 from shapely.geometry import box
 
 from core import io
 from core.config import load
+from core.crs import to_wgs84
 from core.detect_prob import mean_p
 from core.grid import centroid
 from core.schemas import check
 from core.split import Split
 from core.tests.test_schemas import frame
 from engine.looks import build
+from sim.worlds import START, orbit
 
 DAY = date(2026, 11, 10)
 SPLIT = Split(cutoff=date(2026, 11, 20))
@@ -38,7 +41,9 @@ def roots(tmp_path, monkeypatch):
     cfg = tmp_path / "config.yaml"
     text = io.CONFIG_PATH.read_text()
     assert "length_weights: null" in text
-    cfg.write_text(text.replace("length_weights: null", "length_weights: [1, 1, 1, 1]"))
+    assert "radar_source: gfw" in text
+    text = text.replace("length_weights: null", "length_weights: [1, 1, 1, 1]")
+    cfg.write_text(text.replace("radar_source: gfw", "radar_source: s1"))
     monkeypatch.setattr(io, "CONFIG_PATH", cfg)
     (tmp_path / "reports").mkdir()
     (tmp_path / "reports" / "detect_prob.json").write_text(json.dumps(CURVE))
@@ -161,3 +166,50 @@ def test_simulated_season_gives_valid_looks_without_unlooked_days(roots):
 def test_mean_p_matches_the_curve_for_many_winds_at_once():
     wind = np.array([[0.0, 2.0], [5.0, 9.0]])
     assert np.allclose(mean_p(CURVE, wind, [0, 8, 24], [1, 3]), _p(wind))
+
+
+def test_gfw_looks_include_the_empty_ones(roots):
+    """A simulated satellite over a sea with no boat near the region, plus 3 planted ones: every recovered pass is a
+    look at both cells, and only the planted day has detections (#562)."""
+    io.CONFIG_PATH.write_text(
+        io.CONFIG_PATH.read_text().replace("radar_source: s1", "radar_source: gfw")
+    )
+    dets, truth = orbit(1, n_days=720, shift_day=9999)
+    xa, ya = centroid(A)
+    dets = dets.assign(x_m=dets["x_m"] + xa, y_m=dets["y_m"] + ya)
+    over = truth[[bool(contains_xy(f, 0, 0)) for f in truth["footprint"]]]
+    want: set[date] = set(over["date"])
+    hit: date = over["date"].iloc[10]
+    t = pd.Timestamp(hit, tz="UTC") + pd.Timedelta(hours=int(over["hour"].iloc[10]))
+    dets = pd.concat([dets, pd.DataFrame({"x_m": [xa] * 3, "y_m": [ya] * 3, "time_utc": t})])
+    lon, lat = to_wgs84(dets["x_m"].to_numpy(), dets["y_m"].to_numpy())
+    (roots / "raw").mkdir()
+    pd.DataFrame({"timestamp": dets["time_utc"], "lon": lon, "lat": lat}).to_parquet(
+        roots / "raw" / "gfw_sar.parquet"
+    )
+    cells = pd.concat(
+        [frame("reference/cells", cell_id=c, geometry=box(0, 0, 1, 1)) for c in (A, B)]
+    )
+    io.write_stage("reference/cells", cells, "simulated")
+    days = [START, START + timedelta(days=719)]
+    ais = pd.DataFrame(
+        {"cell_id": A, "date": days, "vessel_type": "cargo", "speed_bin": "<2", "hours": [0.0, 2.0]}
+    )
+    io.write_stage("reference/presence_2km", ais, "simulated")
+
+    looks = check("engine/looks", build(Split(cutoff=START + timedelta(days=720))))
+    a = looks[looks["cell_id"] == A].set_index("date")
+    assert set(a.index) <= want and len(a) > 0.95 * len(want)
+    assert a["y"].sum() == 3 and a["y"].to_dict()[hit] == 3
+    assert (looks.loc[looks["cell_id"] == B, "y"] == 0).all()
+    assert (looks["p_detect"] == 1).all() and a["exposure"].min() == pytest.approx(
+        0.9
+    )  # its sea share
+
+
+def test_unknown_radar_source_fails_loudly(roots):
+    io.CONFIG_PATH.write_text(
+        io.CONFIG_PATH.read_text().replace("radar_source: s1", "radar_source: both")
+    )
+    with pytest.raises(ValueError, match="radar_source"):
+        build(SPLIT)
