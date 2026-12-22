@@ -11,6 +11,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from shapely import contains_xy
+from shapely.affinity import rotate
+from shapely.geometry import box
 
 START = date(2025, 1, 1)
 CELL_M = 2000
@@ -146,3 +149,39 @@ def small_hotspot(seed: int, *, side: int, n_days: int, normal: float, extra: fl
     mu = normal * passes["exposure"] * passes["p_detect"]
     looks = _look(rng, passes, normal + extra * passes["cell"].isin(hot), 0.0)
     return World(cells, looks, {"hot": set(cells["cell_id"].iloc[hot]), "mu": mu})
+
+
+def orbit(seed: int, *, n_days: int, shift_day: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Boats seen by a satellite on known tracks, as GFW reports them: (detections, passes).
+
+    detections: x_m, y_m, time_utc (whole hours) over a 1000 x 1000 km sea with crowded and empty parts, and nothing
+    at all within 60 km of the origin. passes: date, hour, footprint, for passes that took place (1 in 10 did not).
+    Each of 6 tracks repeats every 12 days; from shift_day on every track lies 145 km further west, as in June 2026.
+    """
+    rng = np.random.default_rng(seed)
+    half, swath = 500e3, 250e3
+    sea = box(-half, -half, half, half)
+    crowd = rng.uniform(-half, half, (12, 2))
+    dets, rows = [], []
+    for k, day0 in enumerate(rng.choice(12, 6, replace=False)):
+        hour, tilt = (
+            (6, -10.0) if k % 2 else (18, 10.0)
+        )  # descending in the morning, ascending in the evening
+        centre = rng.uniform(-200e3, 200e3)
+        for day in range(int(day0), n_days, 12):
+            x = centre - (145e3 if day >= shift_day else 0.0)
+            strip = rotate(box(x - swath / 2, -2 * half, x + swath / 2, 2 * half), tilt, (x, 0))
+            footprint = strip.intersection(sea)
+            if rng.random() < 0.1:
+                continue
+            xy = np.r_[
+                rng.uniform(-half, half, (300, 2)),
+                crowd[rng.integers(12, size=300)] + rng.normal(0, 30e3, (300, 2)),
+            ]
+            xy = xy[contains_xy(footprint, xy) & (np.hypot(*xy.T) > 60e3)]
+            time = pd.Timestamp(START, tz="UTC") + pd.Timedelta(days=day, hours=hour)
+            dets.append(pd.DataFrame({"x_m": xy[:, 0], "y_m": xy[:, 1], "time_utc": time}))
+            rows.append((time.date(), hour, footprint))
+    return pd.concat(dets, ignore_index=True), pd.DataFrame(
+        rows, columns=["date", "hour", "footprint"]
+    )

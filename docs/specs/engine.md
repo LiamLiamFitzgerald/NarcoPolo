@@ -17,7 +17,7 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 | Stage | Function | Reads | Writes | Test |
 | --- | --- | --- | --- | --- |
 | Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst`, `small_hotspot` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
-| Looks | `engine/looks.py: build(split)` | `coverage/exposure`, `detect/detections`, `reference/presence_2km`, `reports/detect_prob.json` | `engine/looks` | `engine/tests/test_looks.py` |
+| Looks | `engine/looks.py: build(split)`, `engine/gfw.py: passes` | `reference/presence_2km` and either (`s1`) `coverage/exposure`, `detect/detections`, `reports/detect_prob.json` or (`gfw`) `raw/gfw_sar.parquet`, `reference/cells` | `engine/looks` | `engine/tests/test_looks.py` |
 | Observation (layer 2) | `engine/observation.py: fit_rate` (`expected`, `loglik` are done) | – | – | `engine/tests/test_observation.py` |
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
 | Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual)` | `engine/tests/test_layers.py` |
@@ -46,6 +46,14 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **`p_detect` needs a length mix.** The curve in `reports/detect_prob.json` is averaged over `detect_prob.length_weights`. That is null until #365 sources one, and `looks.build` raises until then. The curve covers boats under 24 m; for larger ships `beta` absorbs the difference in level, but not in how wind affects them.
 - **Rough passes are not looks.** Two usable passes on one day are one row: exposures add up, `p_detect` is their exposure-weighted mean.
 - **AIS hours of 0 mean "none seen"** only on days the presence data covers. Looks outside that range are dropped and logged.
+
+## Two radar sources
+
+`engine.radar_source` picks one; they are never mixed, because they see different boats.
+
+- **`s1`**: our own Sentinel-1 processing. Activity is in boats. Needs downloaded scenes and the length mix.
+- **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look.
+- **Where GFW's satellite looked** is recovered, not given. Sentinel-1 repeats its ground track every 12 days, so detections stacked by (day in the cycle, hour) fill in each swath (`engine/gfw.py`). Passes that together are wider than one swath belong to different tracks. This needs detections from a much wider area than the region.
 
 ## Evidence and recurrence
 
