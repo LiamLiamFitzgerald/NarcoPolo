@@ -200,7 +200,7 @@ sim:                      # docs/specs/P1.md, "Simulator defaults"
   slowdown_rate_hot: 1.0         # ship slowdowns per cell-day in the anchorage and port zones
   slowdown_rate_cold: 0.01       # ... everywhere else
   pass_width_frac: [0.4, 0.8]    # share of the region (east-west) one pass covers
-  seed_offsets: {map: 1, weather: 2, boats: 3, slowdowns: 4, pickups: 5, passes: 6, observe: 7, scenes: 8, raw: 9, fixed_targets: 11, fishing: 12, illegal_fishing: 13}
+  seed_offsets: {map: 1, weather: 2, boats: 3, slowdowns: 4, pickups: 5, passes: 6, observe: 7, scenes: 8, raw: 9, fixed_targets: 11, fishing: 12, illegal_fishing: 13, ship_radar: 14}
   p_detect_scenarios: [0.1, 0.4]  # TODO(P1) #351: detection probabilities for the power comparison runs (the issue's illustration)
   baseline_rate: 0.5             # TODO(P1) #351: placeholder small boats per cell-day for the comparison runs (issue's illustration)
   fixed_targets:             # TODO(P1) #334: none of these are in the spec; a stack for the fixed-target suppression test

@@ -166,11 +166,34 @@ def test_dist_coast_is_measured_to_the_shoreline():
     )  # the inshore band did not move
 
 
+def _no_ships() -> pd.DataFrame:
+    """detect/detections without the ships (#558), which come last and are far larger than any boat here."""
+    det = io.read_stage("detect/detections")
+    return det[(det["n_px"] < 20) | det["ghost"]]
+
+
+def test_radar_sees_ordinary_ships_on_calm_passes_only(world):  # #558
+    data, mp = world
+    mp.setenv("NARCO_DATA", str(data))
+    det = io.read_stage("detect/detections")
+    ships = det.drop(_no_ships().index)
+    assert (
+        len(ships) > 100
+        and (ships["size_class"] == "large").all()
+        and (ships["p_boat"] > 0.9).all()
+    )
+    exposure = io.read_stage("coverage/exposure")
+    assert ships["pass_id"].isin(exposure.loc[exposure["calm"], "pass_id"]).all()
+    # each ship leaves one ghost beside it, on the same pass
+    ghosts = det[det["ghost"]].groupby("pass_id").size()
+    assert ships.groupby("pass_id").size().equals(ghosts)
+
+
 def test_pboat_training_is_labelled_by_truth(world):  # #209
     data, mp = world
     mp.setenv("NARCO_DATA", str(data))
     t = io.read_stage("validate/pboat_training")
-    det = io.read_stage("detect/detections")
+    det = _no_ships()  # the table stands in for injected small boats
     assert len(t) == len(det) and t["label"].any() and (~t["label"]).any()
     assert not t.loc[t["label"], "ghost"].any()  # a ghost is never a boat
     vv = t.groupby("label")["peak_ratio_vv_db"].mean()
@@ -260,7 +283,7 @@ def test_new_streams_leave_the_old_world_unchanged(world, tmp_path):
     mp.setenv("NARCO_DATA", str(tmp_path / "data"))
     mp.setenv("NARCO_RAW", str(tmp_path / "raw"))
     simulate({**cfg, "sim": {**cfg["sim"], **off}}, 20261127)
-    bare = {n: io.read_stage(n) for n in ("match/events", "detect/detections")}
+    bare = {"match/events": io.read_stage("match/events"), "detect/detections": _no_ships()}
     bare_truth = pd.read_parquet(io.truth_path())
     mp.setenv("NARCO_DATA", str(data))
     assert not bare_truth["kind"].isin(_FISH).any()
@@ -277,9 +300,8 @@ def test_new_streams_leave_the_old_world_unchanged(world, tmp_path):
         ),  # fishing boats' dark_small copies (#321, P4's rule) are the only new dark_small rows
         bare["match/events"],
     )
-    det = io.read_stage("detect/detections")
     pd.testing.assert_frame_equal(
-        det.iloc[: len(bare["detect/detections"])], bare["detect/detections"]
+        _no_ships().iloc[: len(bare["detect/detections"])], bare["detect/detections"]
     )
 
 

@@ -280,6 +280,46 @@ def _ship_key(seed: int, i: int) -> str:
     return hashlib.sha256(f"salt-{seed}-{i}".encode()).hexdigest()[:16]
 
 
+def _ship_detections(
+    config: Config,
+    seed: int,
+    ships: pd.DataFrame,
+    passes: pd.DataFrame,
+    weather: pd.DataFrame,
+    first: int,
+) -> pd.DataFrame:
+    """Radar sees every ordinary ship under a calm pass (#558): bright, large, almost surely a boat. Planted
+    slowdowns are left out, as their ghosts are. Numbered from `first`, so no other detection changes id."""
+    x0, _ = origin()
+    rng = _rng(config, "ship_radar", seed)
+    sh = ships[~ships["planted"]]
+    pass_of = {int(d): i for i, d in enumerate(passes["day"])}
+    k = np.array([pass_of.get(int(np.floor(d)), -1) for d in sh["day"]], int)
+    x = (sh["x_m"].to_numpy() - x0) / FINE
+    rough = weather["rough"].to_numpy()[passes["day"].to_numpy(int)]
+    seen = (
+        (k >= 0) & (passes["a"].to_numpy()[k] <= x) & (x <= passes["b"].to_numpy()[k]) & ~rough[k]
+    )
+    k, n = k[seen], int(seen.sum())
+    vv = 20 + rng.normal(0, 1, n)  # sim/scenes.py SHIP_DB
+    return pd.DataFrame(
+        {
+            "det_id": [f"det_{i:05d}" for i in range(first, first + n)],
+            "pass_id": passes["pass_id"].to_numpy()[k],
+            "time_utc": passes["time_utc"].iloc[k].reset_index(drop=True),
+            "x_m": sh["x_m"].to_numpy()[seen],
+            "y_m": sh["y_m"].to_numpy()[seen],
+            "peak_ratio_vv_db": vv,
+            "peak_ratio_vh_db": vv - 3 + rng.normal(0, 1, n),
+            "pol_agree": True,
+            "n_px": rng.integers(20, 60, n),
+            "size_class": "large",
+            "ghost": False,
+            "p_boat": np.clip(rng.normal(0.98, 0.01, n), 0, 0.999),
+        }
+    )
+
+
 def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
     if regime not in REGIMES:
         raise ValueError(f"unknown regime {regime!r}; expected one of {REGIMES}")
@@ -800,7 +840,10 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         "coverage/exposure": exp_df,
         "coverage/weather_daily": weather_daily,
         "validate/pboat_training": pboat_training,
-        "detect/detections": detections,
+        "detect/detections": pd.concat(
+            [detections, _ship_detections(config, seed, ships, passes, weather, len(detections))],
+            ignore_index=True,
+        ),
         "match/events": events.drop(columns="day"),
         "aggregate/observed": observed,
         "forecast/expected": expected,
