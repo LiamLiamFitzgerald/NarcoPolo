@@ -1,10 +1,10 @@
 # Rules for every agent
 
-Several people and their Claude Code agents work on NarcoPolo. Since 4 Dec 2026 (#450) there is no module ownership: **anyone may edit any folder** in a single PR, including `core/`, schemas and config. The areas P1 … P7 remain only as issue labels and an optional commit tag. The current work is the cleanup tracked in #448.
+Several people and their Claude Code agents work on NarcoPolo. Since 4 Dec 2026 (#450) there is no module ownership: **anyone may edit any folder** in a single PR, including `core/`, schemas and config. The areas P1 … P7 remain only as issue labels and an optional commit tag. The current work is engine v2, tracked in #481 (spec `docs/specs/engine.md`).
 
 ## Before you start
 
-1. Take one GitHub issue and assign it to yourself. Start with `scripts/new_task.sh <issue>` (branch `task/<issue>`), or `scripts/new_task.sh P<n> <issue>` (branch `mod/p<n>/<issue>`, commits get the `[P<n>]` area tag).
+1. Take one GitHub issue labelled `engine-v2` (the queue is listed in #481) and assign it to yourself. Skip issues labelled `later` or any other issue unless your human assigns it. Start with `scripts/new_task.sh <issue>` (branch `task/<issue>`), or `scripts/new_task.sh P<n> <issue>` (branch `mod/p<n>/<issue>`, commits get the `[P<n>]` area tag).
 2. Read `docs/shared.md` once per session, then the specs (`docs/specs/P<n>.md`) for the folders you touch. Query the code graph before reading lots of code (see CLAUDE.md).
 
 ## Hard rules (breaking any is a failed task, even if tests pass)

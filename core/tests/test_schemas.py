@@ -55,6 +55,35 @@ VALID = {
         lens="fisheries",
     ),
     "reference/travel_hours": row(cell_id="2000_0_0", pier_id="p1", hours=0.5),
+    "engine/looks": row(
+        cell_id="2000_0_0",
+        date=pd.Timestamp("2026-11-23").date(),
+        exposure=0.8,
+        p_detect=0.3,
+        y=0.0,
+        ais_hours=1.5,
+    ),
+    "engine/regions": row(cell_id="2000_0_0", region_id="r1"),
+    "engine/maps": row(
+        cell_id="2000_0_0",
+        season="all",
+        known_rate=0.2,
+        residual_rate=0.05,
+        residual_lo=0.01,
+        residual_hi=0.1,
+        looks=80,
+        trusted=True,
+    ),
+    "engine/evidence": row(
+        region_id="r1",
+        kind="recurrence",
+        llr=12.0,
+        threshold=9.5,
+        flag=True,
+        period_days=29.5,
+        phase_days=3.0,
+        window_days=3.0,
+    ),
     "coverage/exposure": row(
         cell_id="2000_0_0",
         pass_id="s1",
@@ -213,6 +242,10 @@ def test_every_schema_has_a_valid_example():
         ("fuse/sites", {"top_piers_hours": [0.5, 1.0]}),  # top_piers has one pier
         ("fuse/sites", {"check_outside_fishing": "maybe"}),
         ("fuse/sites", {"check_rare_slowdown": None}),  # only check_outside_fishing may be unknown
+        ("engine/looks", {"exposure": 1.5}),
+        ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
+        ("engine/maps", {"season": "winter"}),
+        ("engine/evidence", {"kind": "smuggling"}),
     ],
 )
 def test_broken_rule_is_rejected(name, bad):
@@ -243,7 +276,16 @@ def test_learning_columns_are_optional_but_checked():
         check("fuse/sites", frame("fuse/sites", p_site=1.5))
 
 
-@pytest.mark.parametrize("name", ["reference/presence_2km", "coverage/weather_daily"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "reference/presence_2km",
+        "coverage/weather_daily",
+        "engine/looks",
+        "engine/maps",
+        "engine/evidence",
+    ],
+)
 def test_one_row_per_key(name):  # #208
     with pytest.raises(SchemaErrors):
         check(name, pd.concat([frame(name)] * 2))

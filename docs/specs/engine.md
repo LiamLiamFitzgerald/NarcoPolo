@@ -1,0 +1,56 @@
+# Engine v2 — minimum version (#481)
+
+**Expected detections in a look = (known behaviours + residual) × exposure × p_detect.** Known behaviours are learned from AIS-labelled boats. The residual starts from one prior that is the same everywhere, so unexplained activity is never judged against a locally tuned baseline it could hide in. Every stage passes on a likelihood or a probability, never a rank, a max or a raw sum.
+
+This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simulator stopped writing fuse's answer (#479), that chain ranked the planted site 101st of 190: it ranked, maxed and summed the signal away, dropped empty looks, and used global hand-set thresholds. The full design, with the reasoning, toy results and later stages, is in Liam's design doc "NarcoPolo forecast engine design v2"; ask him for access. This file is the part agents build from.
+
+## Rules for fill PRs
+
+- **One stub per PR.** The stub's known-answer test is already written in `engine/tests/` or `sim/tests/test_worlds.py`. Remove its `xfail` marker; the PR is done when the test passes as written.
+- **Never loosen a given test.** You may add tests. If a given test is wrong, comment on #481 and wait.
+- **Don't change a signature, schema or config key in a fill PR.** Interface changes go through #481 as a contract PR.
+- **`null` config values raise.** `engine.*` keys set to `null` are open questions. Code reading one must raise `ValueError` naming the key, never pick a number. Tests pass the value explicitly.
+- **AGENTS.md hard rules apply:** every fit takes a `core.Split` and calls `split.assert_train`; unlooked cell-days have no row; no silent fallbacks.
+
+## Stages and contracts
+
+| Stage | Function | Reads | Writes | Test |
+| --- | --- | --- | --- | --- |
+| Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
+| Looks | `engine/looks.py: build(split)` | `coverage/exposure`, `match/events`, `reference/presence_2km`, `reports/detect_prob.json` | `engine/looks` | `engine/tests/test_looks.py` |
+| Observation (layer 2) | `engine/observation.py: fit_rate` (`expected`, `loglik` are done) | – | – | `engine/tests/test_observation.py` |
+| Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
+| Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual)` | `engine/tests/test_layers.py` |
+| Maps | `engine/maps.py: build` | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
+| Evidence (layer 5) | `engine/evidence.py: residual_llr`, `fold`, `null_threshold` | looks, fit | `engine/evidence` | `engine/tests/test_evidence.py` |
+| Wiring | `engine/__init__.py: run(split)` | all of the above | all engine stage files | added by the wiring PR |
+
+Schemas for `engine/looks`, `engine/regions`, `engine/maps` and `engine/evidence` are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
+
+## The model
+
+```
+E[y_look] = (beta · ais_hours + r[region]) · exposure · p_detect      beta >= 0, r >= 0
+r ~ Gamma prior with mean engine.residual_prior_rate, identical in every region
+```
+
+- **Joint fit.** Fit `beta` and every `r` together as a non-negative Poisson model (EM or projected Newton; your choice, tested by `test_layers.py`). Don't remove the known layer first and then fit the residual: the result would depend on the order.
+- **Not absorbed.** A residual hotspot next to a busy AIS ground must stay in the residual. This is the key test.
+- **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual.
+- **What counts is extra boats relative to √(expected).** One boat where 0.05 is expected is strong evidence; in a busy lane it is noise.
+
+## Evidence and recurrence
+
+- **Excess:** `residual_llr` is the profiled Poisson log-likelihood ratio of a region's looks for "residual above prior" against "prior residual". Ratios add over looks, and a clean look lowers them.
+- **Recurrence:** `fold` phase-folds the residual over `engine.periods_days` (or a blind grid in the tests) and over windows of `engine.fold_windows_days`, and returns the best window's LLR, period and phase.
+- **Thresholds come from each region's own null:** circular shifts of its (y, mu) against its look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand.
+- **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
+- **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
+
+## Toy evidence (scratch simulation, 8 Dec)
+
+The toy had 190 busy regions and a look every 6–12 days. The old-style rank scoring never found a planted recurring burst. A blind phase-folding search with a null-calibrated threshold (1% false alarms, confirmed at 0.9%) found 40% of bursts at 5× normal and 87% at 10× normal. `test_evidence.py` encodes a looser version of the second result.
+
+## Not in this version
+
+Landscapes and movement, hotspot agents, sighting records and behaviour cards, the agent-based model and backtest loop, forecast and decision wiring, and retiring U / L / S. They come in a second skeleton once this version holds up on real held-out data.

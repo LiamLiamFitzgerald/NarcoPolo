@@ -372,6 +372,53 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "age_days": _num(ge=0),  # per site, sum of L x 0.5^(age_days / 30) = S in fuse/sites
         }
     ),
+    # engine v2 (#481, docs/specs/engine.md)
+    "engine/looks": _schema(  # one row per looked cell-day; unlooked days have no row (principle 4)
+        {
+            "cell_id": pa.Column(str, nullable=False),
+            "date": _date(),
+            "exposure": _prob(),
+            "p_detect": _prob(),
+            "y": _num(ge=0),  # radar detections in the look
+            "ais_hours": _num(ge=0),  # AIS vessel-hours that day: the known layer's label
+        },
+        _unique("cell_id", "date"),
+    ),
+    "engine/regions": _schema(
+        {"cell_id": pa.Column(str, nullable=False), "region_id": pa.Column(str, nullable=False)},
+        _unique("cell_id"),
+    ),
+    "engine/maps": _schema(  # activity per looked day, before exposure x p_detect
+        {
+            "cell_id": pa.Column(str, nullable=False),
+            "season": _in("all", "DJF", "MAM", "JJA", "SON"),
+            "known_rate": _num(ge=0),
+            "residual_rate": _num(ge=0),
+            "residual_lo": _num(ge=0),
+            "residual_hi": _num(ge=0),
+            "looks": _num(int, ge=0),
+            "trusted": _flag(),  # looks >= engine.min_looks_trusted; untrusted cells go on the ignorance map
+        },
+        _unique("cell_id", "season"),
+        pa.Check(
+            lambda df: df["residual_lo"] <= df["residual_hi"], error="residual_lo > residual_hi"
+        ),
+    ),
+    "engine/evidence": _schema(  # one row per region and kind of evidence
+        {
+            "region_id": pa.Column(str, nullable=False),
+            "kind": _in("excess", "recurrence"),
+            "llr": _num(ge=0),
+            "threshold": _num(
+                ge=0
+            ),  # from the region's own null at engine.false_alarms_per_region_year
+            "flag": _flag(),  # llr > threshold: worth checking
+            "period_days": _num(nullable=True, ge=0),  # recurrence only
+            "phase_days": _num(nullable=True, ge=0),
+            "window_days": _num(nullable=True, ge=0),
+        },
+        _unique("region_id", "kind"),
+    ),
 }
 
 

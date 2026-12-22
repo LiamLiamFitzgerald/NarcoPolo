@@ -61,3 +61,7 @@ depends_on = ["core"]
 [[modules]]
 path = "export"
 depends_on = ["core"]
+
+[[modules]]
+path = "engine"
+depends_on = ["core"]  # engine v2 (#481): reads stage files, imports only core
