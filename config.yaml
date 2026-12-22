@@ -53,6 +53,7 @@ patrol:
 
 # #441: the overview's rough guess of what each drop-off place could be, moved from dashboard/ops.js into export
 export:
+  display_tz: Europe/Dublin  # #501: the dashboard and patrol sheet show times in this zone, 24-hour, UTC as small text
   site_kind:
     at_km: 2            # TODO(P7): a place this close to a harbour is named "At <harbour>" (was hand-set in the dashboard)
     coast_km: 3         # TODO(P7): inshore if closer to the coast than this (hand-set; tune once crews report back)

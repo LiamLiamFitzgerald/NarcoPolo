@@ -560,6 +560,7 @@ def test_dashboard_extras_recover_hand_made_places_kinds_and_numbers():
     assert (
         snap["cells"]["legends"]["unusual"]["min"] == 0.9
     )  # export's own "unusual" threshold, not 0.6
+    assert snap["meta"]["display_tz"] == cfg["export"]["display_tz"]  # #501: from config
     snap = _extras_snap([_at(far, 0, reasons=[drop])])
     dashboard_extras(snap, None, cfg)  # no land layer: the coast distance is unknown, not a number
     assert snap["sites"][0]["coast_km"] is None and snap["sites"][0]["kind"] == "dropoff"
