@@ -4,7 +4,7 @@
 (() => {
 "use strict";
 const THREE = window.THREE;
-const { esc, place, latlon } = window.NPU;
+const { esc, place, latlon, plural } = window.NPU;
 const LON0 = -8, LAT0 = 53.5, KX = 111.32 * Math.cos(LAT0 * Math.PI / 180), KY = 111.32;
 const X = lon => (lon - LON0) * KX, Z = lat => -(lat - LAT0) * KY;
 const IE = [-11.1, 51.0, -5.3, 55.6]; // Ireland detail box: Europe layers stay outside it
@@ -218,7 +218,7 @@ function start(host, snap, opts = {}) {
     const h = pickAt(e), r = host.getBoundingClientRect();
     renderer.domElement.style.cursor = h ? "pointer" : "grab";
     if (!h) { tip.hidden = true; return; }
-    tip.innerHTML = h.site ? `<b>#${h.site._rank} ${esc(h.site._name)}</b><br>${esc((h.site.reasons?.[0] ?? "").slice(0, 110))}` : `<b>Radar vessel ${h.pt[3] ? "with AIS" : "with no AIS"}</b><br>${h.pt[2] < 1 ? "today" : `${Math.round(h.pt[2])} day(s) ago`}`;
+    tip.innerHTML = h.site ? `<b>#${h.site._rank} ${esc(h.site._name)}</b><br>${esc((h.site.reasons?.[0] ?? "").slice(0, 110))}` : `<b>Radar vessel ${h.pt[3] ? "with AIS" : "with no AIS"}</b><br>${h.pt[2] < 1 ? "today" : `${plural(Math.round(h.pt[2]), "day")} ago`}`;
     tip.hidden = false; tip.style.left = `${Math.min(r.width - 290, e.clientX - r.left + 14)}px`; tip.style.top = `${e.clientY - r.top + 14}px`;
   });
 

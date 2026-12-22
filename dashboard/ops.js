@@ -3,7 +3,7 @@
 // and a detail drawer on the right. Draws only what the snapshot holds; nothing leaves the browser.
 (() => {
 "use strict";
-const { esc, pad, place } = window.NPU;
+const { esc, pad, place, plural } = window.NPU;
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const R = Math.PI / 180;
 const HEAT = {
@@ -301,7 +301,7 @@ function start(host, snap, api, cfg = {}) {
     const nPast = TL.weeks.filter(w => w.kind === "past").length;
     el.innerHTML = `<button type="button" class="ops-play" aria-label="${tPlay ? "Pause" : "Play the weeks"}">${tPlay ? "❚❚" : "▶"}</button>
       <div class="ops-weeks">${TL.weeks.map((w, i) => `${i === nPast ? '<span class="ops-now">now</span>' : ""}<button type="button" class="ops-wk ${w.kind}${i === tSel ? " on" : ""}" data-i="${i}" title="${w.kind === "forecast" ? "Forecast" : "Unusual areas"} · week ${esc(w.id.slice(6))}"><i style="height:${4 + 22 * v[i] / mxOf(i)}px"></i><span>${esc(w.id.slice(6))}</span></button>`).join("")}</div>
-      <div class="ops-time-l">${tSel < 0 ? "<b>This week</b> · pick a week, or play" : TL.weeks[tSel].kind === "forecast" ? `<b>Forecast · week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} likely areas, dashed: above normal` : `<b>Week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${TL.weeks[tSel].cells.length} unusual area(s)`}${tSel >= 0 ? ' <button type="button" class="link-btn ops-tnow">Back to now</button>' : ""}</div>`;
+      <div class="ops-time-l">${tSel < 0 ? "<b>This week</b> · pick a week, or play" : TL.weeks[tSel].kind === "forecast" ? `<b>Forecast · week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${plural(TL.weeks[tSel].cells.length, "likely area")}, dashed: above normal` : `<b>Week ${esc(TL.weeks[tSel].id.slice(6))}</b> · ${plural(TL.weeks[tSel].cells.length, "unusual area")}`}${tSel >= 0 ? ' <button type="button" class="link-btn ops-tnow">Back to now</button>' : ""}</div>`;
     legend();
     el.querySelectorAll(".ops-wk").forEach(b => b.onclick = () => { stopPlay(); tSel = +b.dataset.i === tSel ? -1 : +b.dataset.i; timeline(); ask(); });
     el.querySelector(".ops-tnow")?.addEventListener("click", () => { stopPlay(); tSel = -1; timeline(); ask(); });
@@ -314,7 +314,7 @@ function start(host, snap, api, cfg = {}) {
   function kpiPlan() {
     const p = api.planRoute?.(); if (!p) return;
     $(".kpi-plan").textContent = `${p.total.toFixed(1)} h`;
-    $(".kpi-plan-sub").textContent = `${p.n} stops${p.budget ? ` · of ${p.budget} h budget` : ""}`;
+    $(".kpi-plan-sub").textContent = `${plural(p.n, "stop")}${p.budget ? ` · of ${p.budget} h budget` : ""}`;
     $(".kpi-budget i").style.width = `${p.budget ? Math.min(100, 100 * p.total / p.budget) : 0}%`; $(".kpi-budget").classList.toggle("over", !!p.budget && p.total > p.budget);
   }
 

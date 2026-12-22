@@ -74,6 +74,30 @@ def test_shared_helpers_load_before_the_scripts_that_use_them():
         assert "window.NPU" in PAGE[f] and "const esc = " not in PAGE[f], f
 
 
+def test_plural_helper_counts_one_and_many():
+    # #523: "1 stop", "3 stops", "2 passes", never "1 stops" or "stop(s)"
+    js = (
+        "globalThis.window = {};\n"
+        + PAGE["util.js"]
+        + "\nconst { plural } = window.NPU;\n"
+        + "console.log(JSON.stringify([plural(1, 'stop'), plural(3, 'stop'), plural(0, 'stop'),"
+        + " plural(1, 'pass', 'passes'), plural(2, 'pass', 'passes'), plural(176, 'time')]))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-m", "nodejs_wheel", "-e", js], capture_output=True, text=True, check=True
+    ).stdout
+    assert json.loads(out) == ["1 stop", "3 stops", "0 stops", "1 pass", "2 passes", "176 times"]
+
+
+def test_page_text_has_no_bracketed_plurals():
+    # #523: counts go through NPU.plural, not "area(s)" or "pass(es)"
+    for name, src in PAGE.items():
+        hits = re.findall(r"[a-z]\((?:s|es)\)(?: [a-z·]|[\"`<])", src)
+        assert not hits, (name, hits)
+    for f in ("ops.js", "planner.js", "reports.js", "map3d.js"):
+        assert "plural" in re.search(r"const \{(.*?)\} = window\.NPU", PAGE[f]).group(1), f  # pyright: ignore[reportOptionalMemberAccess]
+
+
 def test_site_list_ranks_by_p_site_then_s():
     # D1 (#176): p_site ranks sites, S breaks ties; sites without p_site follow, by S
     src = re.search(r"function siteOrder\(.*?\n\}\n", HTML, re.DOTALL)
