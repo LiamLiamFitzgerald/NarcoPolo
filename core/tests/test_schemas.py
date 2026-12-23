@@ -80,9 +80,11 @@ VALID = {
         llr=12.0,
         threshold=9.5,
         flag=True,
+        start_date=None,
         period_days=29.5,
         phase_days=3.0,
         window_days=3.0,
+        cycles=6.0,
         cells=None,
     ),
     "coverage/exposure": row(
