@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize_scalar
+from scipy.special import gammaln, xlogy
 
 from core.grid import centroid
 
@@ -44,6 +46,30 @@ def _count_excess(seen: np.ndarray, want: np.ndarray) -> np.ndarray:
     out = y_log_y[seen] - seen * np.log(np.where(want > 0, want, 1)) + want
     out[(seen <= want) | (want <= 0)] = 0.0
     return out
+
+
+def clumpiness(y, mu) -> float:
+    """How far normal counts scatter beyond Poisson because boats come in groups: the c in variance = (1 + c) x mu
+    that makes these independent counts most likely, 0 for Poisson. One number for the whole sea, so a region with
+    a real burst cannot raise its own bar much (#559)."""
+    y, mu = np.asarray(y, float), np.asarray(mu, float)
+    y, mu = y[mu > 0], mu[mu > 0]
+
+    def loss(log_c: float) -> float:
+        c = np.exp(log_c)
+        return -float(
+            (
+                gammaln(y + mu / c) - gammaln(mu / c) + xlogy(y, c / (1 + c)) - mu / c * np.log1p(c)
+            ).sum()
+        )
+
+    best = minimize_scalar(loss, bounds=(np.log(1e-6), np.log(1e3)), method="bounded")
+    return float(np.exp(best.x))  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def _redraw(mu, clump: float, size, rng: np.random.Generator) -> np.ndarray:
+    """Counts with mean mu and variance (1 + clump) x mu: chance alone, with boats as clumpy as normal traffic."""
+    return rng.poisson(rng.gamma(np.asarray(mu) / clump, clump, size) if clump else mu, size)
 
 
 @dataclass(frozen=True)
@@ -119,17 +145,18 @@ def null_threshold(
     n_shuffles: int,
     rng: np.random.Generator,
     drop_best: bool = False,
+    clump: float = 0.0,
 ) -> float:
     """The fold llr this region exceeds by chance at `rate`: the (1 - rate) quantile of fold().llr over
-    n_shuffles redraws of its detections from Poisson(mu), on its own look days.
+    n_shuffles redraws of its detections around mu, on its own look days, as clumpy as `clump` says (clumpiness).
 
     Not a circular shift of (y, mu): sliding a series in time keeps its rhythm, and fold searches every phase, so a
-    real burst scores as high in its own null (#490). This null is only as good as mu: a normal set too low, or
-    traffic clumpier than Poisson, raises false alarms.
+    real burst scores as high in its own null (#490). This null is only as good as mu and clump: a normal set
+    too low raises false alarms.
     """
     d, _, want = _daily(days, y, mu)
     grid, inside = _windows(d, periods, windows)
-    drawn = rng.poisson(want[:, None], (len(d), n_shuffles))
+    drawn = _redraw(want[:, None], clump, (len(d), n_shuffles), rng)
     best = _fold_llr(d, grid, inside, drawn, want, drop_best).max(axis=0)
     return float(np.quantile(best, 1 - rate))
 
@@ -151,10 +178,12 @@ def burst(days, y, mu) -> Burst:
     return Burst(float(llr[k, i]), float(d[i]), float(spans[k][0]))
 
 
-def burst_threshold(days, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator) -> float:
+def burst_threshold(
+    days, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
+) -> float:
     """The burst llr this region exceeds by chance at `rate`, from redraws as in null_threshold."""
     d, _, want = _daily(days, y, mu)
-    drawn = rng.poisson(want[:, None], (len(d), n_shuffles))
+    drawn = _redraw(want[:, None], clump, (len(d), n_shuffles), rng)
     best = np.zeros(n_shuffles)
     for _, end in _spans(d):
         got = _count_excess(_within(drawn, end), _within(want, end)[:, None])
@@ -222,10 +251,10 @@ def _per_cell(y, mu) -> tuple[np.ndarray, np.ndarray]:
 
 
 def excess_threshold(
-    mu_total: float, rate: float, n_shuffles: int, rng: np.random.Generator
+    mu_total: float, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
 ) -> float:
     """The residual_llr a region exceeds by chance at `rate`, from redraws of its total from Poisson(mu_total)."""
-    drawn = rng.poisson(mu_total, n_shuffles)
+    drawn = _redraw(mu_total, clump, n_shuffles, rng)
     return float(np.quantile(_count_excess(drawn, np.array(mu_total)), 1 - rate))
 
 
@@ -278,6 +307,8 @@ def table(
         sea=everywhere * seen,
         own=expected["mu_known"] + expected["mu_residual"],
     )
+    daily = lk.groupby(["region", "day"])[["y", "own"]].sum()
+    clump = clumpiness(daily["y"], daily["own"])
     rows = []
     for name, g in lk.groupby("region"):
         cell = g.groupby("cell_id")[["y", "own"]].sum()
@@ -289,15 +320,15 @@ def table(
         total = float((g["known"] + g["sea"]).sum())
         rows += [
             {"kind": "excess", "llr": residual_llr(g["y"], g["known"], g["sea"]),
-             "threshold": excess_threshold(total, rate, n_shuffles, rng)},
+             "threshold": excess_threshold(total, rate, n_shuffles, rng, clump)},
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(cell.index[best.cells]),
              "threshold": scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng)},
             {"kind": "burst", "llr": once.llr, "window_days": once.length_days,
              "start_date": (days.min() + pd.Timedelta(days=once.start_day)).date(),
-             "threshold": burst_threshold(*own, rate, n_shuffles, rng)},
+             "threshold": burst_threshold(*own, rate, n_shuffles, rng, clump)},
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days,
              "phase_days": turn.phase_days, "window_days": turn.window_days, "cycles": turn.cycles,
-             "threshold": null_threshold(*own, periods, windows, rate, n_shuffles, rng, drop_best=True)},
+             "threshold": null_threshold(*own, periods, windows, rate, n_shuffles, rng, drop_best=True, clump=clump)},
         ]  # fmt: skip
         for row in rows[-len(KINDS) :]:
             row["region_id"] = name
