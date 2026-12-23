@@ -66,15 +66,15 @@ Checked line by line against both design docs on 23 Dec. Ideas are from 8 Dec un
 | Every look counts, empty ones included; ignorance kept apart from quiet | done |  |
 | One flat prior for the leftover, fitted together with the known layers | done |  |
 | Real satellite footprints instead of a stand-in | done | #573 checks them |
-| Thresholds from each region's own null, never by hand | done | #566, #559 |
-| A rhythm needs more than one busy day; a yearly one is weak evidence with two years | in review | #601 |
-| Bursts of any length | in review for whole regions | #592 for small places |
+| Thresholds from each region's own null, never by hand | done, tested on scrambled data (#566) and as clumpy as real traffic (#559) | #610 |
+| A rhythm needs more than one busy day; a yearly one is weak evidence with two years | done | #601 |
+| Bursts of any length | done for whole regions | #592 for small places |
 | Candidate periods averaged, so 15 and 30 days don't split the evidence; satellite rhythm as a control | no | #575 |
-| Several known layers: cargo, fishing, ferries, leisure, fixed objects | no, cargo only | #583, #584, #581 |
+| Several known layers: cargo, fishing, ferries, leisure, fixed objects | the fit takes several (#584); only cargo has data | #583, #581 |
 | A layer for ordinary small boats without AIS, and maps of the share without AIS | no | #606 |
 | Known layers have seasons, and weights for depth, shore, port, weather, weekday | no | #591, #607 |
-| Behaviour shapes that change over time; regions grouped by behaviour | no | #603, #595 |
-| Sighting record with its context | no | #604, #589 |
+| Behaviour shapes that change over time; regions grouped by behaviour | shapes done (#603), three settings to decide | #595 |
+| Sighting record with its context | done (#604), without depth, tide or wind | #589 |
 | Behaviour cards, stand-out score per sighting, card drift | no | #605 |
 | Calibrated probability, corrected for many tests | no | #610 |
 | An innocent leftover becomes a known layer; outcomes fed back | no | #614 |
@@ -83,12 +83,12 @@ Checked line by line against both design docs on 23 Dec. Ideas are from 8 Dec un
 | Forecast one to seven days ahead | old pipeline only | #612 |
 | Patrols to unexplained places, image requests to unseen ones | old pipeline only | #613 |
 | Simulated ordinary traffic matched to real maps, then power per behaviour | no | #616, #574, #576 |
-| Alarms per region checked against real history | no | #567, #615 |
+| Alarms per region checked against real history | held-out scoreboard done (#567) | #615 |
 | Our own radar scenes, with detection rates by size and wind | no | #619, #365, #585, #588 |
 | Night lights, optical, and images on request | no | #586, #587, #620 |
 | Which data a paid product may use | no | #621 |
 | Retire U, L, S and the global thresholds | no | #622 |
-| Faster tests and one shared simulated season | in review | #596 |
+| Faster tests and one shared simulated season | done | #596 |
 | *23 Dec:* quiet places are watched for longer | no | #608 |
 | *23 Dec:* similar quiet places share evidence | no | #609 |
 | *23 Dec:* every place and period in one of five categories, with a watch list | no | #611 |
