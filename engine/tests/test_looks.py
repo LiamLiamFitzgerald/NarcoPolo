@@ -17,7 +17,7 @@ from core.grid import centroid
 from core.schemas import check
 from core.split import Split
 from core.tests.test_schemas import frame
-from engine.looks import build
+from engine.looks import build, with_detections
 from engine.tests.conftest import CURVE
 from sim.worlds import START, orbit
 
@@ -92,6 +92,15 @@ def test_known_answer_on_hand_made_stages(stages):
     assert a["y"] == pytest.approx(1.7)  # the small boat and the large ship, not the ghost
     assert a["ais_hours"] == pytest.approx(2.0)  # cargo and carrier, not fishing
     assert b["y"] == 0 and b["ais_hours"] == 0  # looked, nothing there
+
+
+def test_the_detections_behind_y_come_back_one_by_one(stages):
+    """Our own scenes give no length and no AIS match, so those stay empty (#604)."""
+    looks, dets = with_detections(SPLIT)
+    assert looks.equals(build(SPLIT))
+    assert sorted(dets["weight"]) == [0.7, 1.0]  # not the ghost, the rough pass or the late one
+    assert set(dets["scene"]) == {"s1", "s2"} and set(dets["cell_id"]) == {A}
+    assert dets[["length_m", "matched"]].isna().all(axis=None)
 
 
 def test_looks_without_ais_data_are_dropped_not_zeroed(stages, caplog):
