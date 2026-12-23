@@ -124,6 +124,8 @@ validate:
   # #427 pass rules (reports/validation.json `checks`)
   recovery_max_rank: 1       # docs/specs/P1.md Validation table: the planted drop site ranks 1st
   recovery_rate_tol: 0.2     # docs/specs/P1.md Validation table: planted rates recovered within 20%
+  score_block_days: 7        # #567: the scoreboard redraws whole weeks, so days that share weather and traffic stay together
+  score_tracks_moved: "2026-06-30"  # #567: Sentinel-1's tracks moved and looks per month doubled; scores are also shown before and after
   interval_coverage_tol: null  # TODO(P1) #427: the spec says "about 0.9" (A14) with no tolerance; null = reported, no pass/fail
   quick:                     # #343: `make validate-quick`; the report says mode "quick" so it is never shown as the full result
     null_runs: 20            # TODO(P1): demo-speed value, not a calibrated choice (full: the spec's 200)
