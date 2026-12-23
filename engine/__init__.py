@@ -45,9 +45,13 @@ def run(split: Split) -> None:
     mu = layers.expected(model, lk, region)
     seen = sightings.build(dets, lk, region, mu)
     io.write_stage("engine/sightings", seen, provenance)
-    grid = maps.build(
-        model, lk, region, e["min_looks_trusted"], cfg["interval"], e["residual_prior_rate"]
+    at = pd.Series(range(len(region)), index=region.index)
+    lit = lk["exposure"] * lk["p_detect"]
+    shape, mean = layers.learn_prior(
+        lk["cell_id"].map(at), lk["y"], layers.known_rate(model, lk), lit, len(at)
     )
+    log.info("residual prior per cell: mean %.2g, shape %.2g", mean, shape)
+    grid = maps.build(model, lk, region, e["min_looks_trusted"], cfg["interval"], mean, shape)
     io.write_stage("engine/maps", grid, provenance)
     found = evidence.table(
         lk,

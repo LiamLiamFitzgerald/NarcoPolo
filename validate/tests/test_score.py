@@ -46,7 +46,7 @@ def test_the_true_model_wins_and_the_engine_beats_every_baseline():
             t.loc[["one rate", "rate per region", "rate per cell", "EWMA"], "gain_hi"] < 0
         ).all()
         assert (
-            t["loglik"].drop(["truth", "engine", "engine, cell map"]).max()
+            t.loc[["one rate", "rate per region", "rate per cell", "EWMA"], "loglik"].max()
             < t.loc["engine", "loglik"]
         )
         totals.append(t.loc["truth", ["actual", "expected"]].to_numpy(float))

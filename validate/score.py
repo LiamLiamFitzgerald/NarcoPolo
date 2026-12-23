@@ -117,25 +117,37 @@ def engine_regions(
     return mu.sum(axis=1).to_numpy()
 
 
+def _engine_cells(
+    train: pd.DataFrame, test: pd.DataFrame, regions: pd.Series, split: Split, by_region: bool
+) -> np.ndarray:
+    model = _engine_fit(train, regions, split)
+    cfg, _ = load(io.CONFIG_PATH)
+    at = pd.Series(range(len(regions)), index=regions.index)
+    known = layers.known_rate(model, train)
+    looks = (train["cell_id"].map(at), train["y"], known, _seen(train), len(at))
+    mean = None
+    if by_region:
+        mean = regions.map(model.residual.set_index("region_id")["rate"]).to_numpy(float)
+    shape, level = layers.learn_prior(*looks, mean)
+    prior = level if mean is None else mean
+    rate, _, _ = layers.residual_rates(*looks, cfg["interval"], prior, shape)
+    return (
+        (layers.known_rate(model, test) + rate[test["cell_id"].map(at)]) * _seen(test)
+    ).to_numpy()
+
+
 def engine_cells(
     train: pd.DataFrame, test: pd.DataFrame, regions: pd.Series, split: Split
 ) -> np.ndarray:
     """The same known layers + the residual the engine's map shows for each cell."""
-    model = _engine_fit(train, regions, split)
-    cfg, _ = load(io.CONFIG_PATH)
-    at = pd.Series(range(len(regions)), index=regions.index)
-    rate, _, _ = layers.residual_rates(
-        train["cell_id"].map(at),
-        train["y"],
-        layers.known_rate(model, train),
-        _seen(train),
-        len(at),
-        cfg["interval"],
-        cfg["engine"]["residual_prior_rate"],
-    )
-    return (
-        (layers.known_rate(model, test) + rate[test["cell_id"].map(at)]) * _seen(test)
-    ).to_numpy()
+    return _engine_cells(train, test, regions, split, by_region=False)
+
+
+def engine_cells_by_region(
+    train: pd.DataFrame, test: pd.DataFrame, regions: pd.Series, split: Split
+) -> np.ndarray:
+    """For forecasting only (#612): each cell's residual starts from its region's, so a hotspot can hide in it."""
+    return _engine_cells(train, test, regions, split, by_region=True)
 
 
 MODELS: dict[str, Model] = {
@@ -145,6 +157,7 @@ MODELS: dict[str, Model] = {
     "EWMA": ewma_forecast,
     "engine": engine_regions,
     "engine, cell map": engine_cells,
+    "engine, cells from region": engine_cells_by_region,
 }
 
 
