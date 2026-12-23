@@ -6,7 +6,7 @@ import pytest
 
 from core import io
 from core.config import load
-from sim.simulate import simulate
+from sim.tests.season import scored
 from validate import (
     calibration,
     evaluate,
@@ -26,10 +26,9 @@ def sim_world(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setenv("NARCO_DATA", str(tmp / "data"))
     mp.setenv("NARCO_REPORTS", str(tmp / "reports"))
-    simulate(load(io.CONFIG_PATH)[0], 20261127)
-    from scripts.run_all import main as run_all
-
-    run_all(["detectors", "fuse"])  # the real fuse/sites; the simulator writes none (#428)
+    scored(
+        load(io.CONFIG_PATH)[0], 20261127
+    )  # detectors and fuse too: the simulator writes no fuse/* (#428)
     yield tmp
     mp.undo()
 

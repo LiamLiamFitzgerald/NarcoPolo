@@ -12,7 +12,7 @@ from core.config import load
 from core.grid import cell_id
 from detectors import bh, cusum, gi_star, tail_pmid
 from detectors._common import PARAMS
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 KEY = ["cell_id", "date", "event_type"]
 
@@ -184,7 +184,7 @@ def test_score_cells_is_the_pure_core_of_run_cells(
     from core import io
     from core.config import load
     from detectors import score_cells
-    from sim.simulate import simulate
+    from sim.tests.season import simulate
 
     monkeypatch.setenv("NARCO_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("NARCO_RAW", str(tmp_path / "raw"))

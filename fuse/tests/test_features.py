@@ -9,7 +9,7 @@ import pytest
 from core import io
 from core.config import load
 from fuse.features import AGENTS, site_features, weekly_scores
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 @pytest.fixture(scope="module")

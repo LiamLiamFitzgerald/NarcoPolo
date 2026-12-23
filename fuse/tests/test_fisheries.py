@@ -9,7 +9,7 @@ import pytest
 from core import io, schemas
 from core.config import load
 from fuse.fisheries import COLUMNS, _gated, _weekly, fisheries
-from sim.simulate import simulate
+from sim.tests.season import scored
 
 _DAYS = pd.date_range("2026-11-02", periods=7)  # Monday .. Sunday: one ISO week
 _NORMAL = [f"n{i}" for i in range(20)]
@@ -165,12 +165,9 @@ def test_simulator_run_writes_fisheries_only_when_schema_and_inputs_exist(tmp_pa
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
     try:
-        simulate(load(cfg)[0], 20261127)
-        import detectors
-        import fuse
-
-        detectors.run_cells()  # fuse.run reads the real fuse/cells; the simulator writes none (#428)
-        fuse.run()
+        scored(
+            load(cfg)[0], 20261127
+        )  # detectors and fuse too: the simulator writes no fuse/* (#428)
         schemas.check("fuse/sites", io.read_stage("fuse/sites"))
         has_input = bool(np.any(io.read_stage("aggregate/observed")["event_type"] == "dark_medium"))
         if "fuse/fisheries" in schemas.SCHEMAS and has_input:

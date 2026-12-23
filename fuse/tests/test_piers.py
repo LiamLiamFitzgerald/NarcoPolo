@@ -14,7 +14,7 @@ from core import io
 from core.config import load
 from fuse import pier_scores, reasons
 from fuse.link import _NO_PIER, _finish
-from sim.simulate import simulate
+from sim.tests.season import scored
 
 _SITE = {
     "site_id": "a", "x_m": 0.0, "y_m": 0.0, "n_slowdowns": 3, "S": 1.0, "p_perm": 0.001, "bh_flag": True,
@@ -88,12 +88,7 @@ def sim_out(tmp_path_factory):
     cfg = tmp / "config.yaml"
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
-    simulate(load(cfg)[0], 20261127)
-    import detectors
-    import fuse
-
-    detectors.run_cells()  # the simulator writes no fuse/* (#428): the real cell scores first
-    fuse.run()
+    scored(load(cfg)[0], 20261127)  # detectors and fuse too: the simulator writes no fuse/* (#428)
     out = {
         n: io.read_stage(n)
         for n in ("fuse/sites", "fuse/piers", "fuse/links", "reference/travel_hours")

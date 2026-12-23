@@ -4,7 +4,7 @@ from statsmodels.stats.multitest import multipletests
 
 from core import io
 from core.config import load
-from sim.simulate import simulate
+from sim.tests.season import simulate
 from validate.power import _power, _power_block, _power_table, _sf
 
 
