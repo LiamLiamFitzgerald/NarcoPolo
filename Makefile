@@ -1,4 +1,4 @@
-.PHONY: fetch sim all validate validate-quick engine demo test test-slow data-push data-pull real-smoke
+.PHONY: fetch sim all validate validate-quick engine score demo test test-slow data-push data-pull real-smoke
 
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
@@ -17,6 +17,9 @@ validate:  ## reports/validation.json (~35 min on the simulator)
 
 validate-quick:  ## the same report with the reduced counts in config validate.quick; marked "mode": "quick"
 	uv run python -m validate --quick
+
+score:  ## held-out scoreboard: which model of engine/looks, fitted on the first year, predicts the second best (#567)
+	uv run python -m validate.score
 
 demo:  ## make all on top of an existing reports/validation.json (never runs validate)
 	uv run python -m scripts.demo
