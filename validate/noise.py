@@ -1,0 +1,129 @@
+"""Noise test for engine v2 (docs/specs/engine.md, #566): how many places it flags when there is nothing to find.
+
+Real looks, scrambled detections, then every step of the engine after the looks (engine.judge). Three scrambles:
+- poisson: detections redrawn from the known layer plus one flat rate. Tests the code; must stay within the budget.
+- clumps: the same expectation, but boats arrive in the groups the real ones come in (touching cells, same day).
+- days: whole days swapped among days that looked at the same cells. Busy days stay busy, their dates mean nothing.
+The last two test whether Poisson thresholds are good enough for real traffic (#559).
+
+`uv run python -m validate.noise --runs 4 --seed 0` reads the stage engine/looks; a looser --per-region-year needs fewer runs.
+"""
+
+import argparse
+
+import numpy as np
+import pandas as pd
+from scipy.sparse import coo_array
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import KDTree
+
+from core import io
+from core.config import Config, load
+from core.grid import FINE, centroid
+from core.split import Split
+from engine import judge, layers
+from validate.checks import wilson
+
+NULLS = {
+    "poisson": ("excess", "cluster", "burst", "recurrence"),
+    "clumps": ("excess", "cluster", "burst", "recurrence"),
+    # swapping days leaves every cell its real total, so excess and cluster would only repeat the real answer
+    "days": ("burst", "recurrence"),
+}
+
+
+def flat_expectation(lk: pd.DataFrame, split: Split, cfg: Config) -> np.ndarray:
+    """Expected detections per look if nothing is unusual anywhere: the fitted known layer plus one rate for the whole
+    sea. Not the fitted regional rates: a region above the sea's average is what `excess` looks for."""
+    everywhere = pd.Series("sea", index=pd.unique(lk["cell_id"]))
+    model = layers.fit(lk, everywhere, split, cfg["interval"], cfg["engine"]["residual_prior_rate"])
+    return layers.expected(model, lk, everywhere).sum(axis=1).to_numpy()
+
+
+def scramble(null: str, lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
+    """The same looks with nothing to find in them. mu: flat_expectation of lk."""
+    if null == "poisson":
+        return lk.assign(y=rng.poisson(mu).astype(float))
+    return lk.assign(y=_clumps(lk, mu, rng)) if null == "clumps" else _swap_days(lk, rng)
+
+
+def _swap_days(lk: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """Each day's looks, AIS hours and detections together, moved to the date of another day with the same cells."""
+    cells = lk.groupby("date")["cell_id"].agg(frozenset)
+    new = {}
+    for _, same in cells.groupby(cells):
+        new |= dict(zip(same.index, rng.permutation(same.index), strict=True))
+    return lk.assign(date=lk["date"].map(new))
+
+
+def _clumps(lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Detections per look when the real groups of boats, drawn with replacement, land at random in proportion to mu.
+    Boats of a group that land outside the day's looked cells go unseen."""
+    names, code = np.unique(lk["cell_id"], return_inverse=True)
+    cell = (np.array([centroid(c) for c in names]) // FINE).astype(int)[code]
+    day = pd.to_datetime(lk["date"]).to_numpy().astype("datetime64[D]").astype(int)
+    at = np.c_[day, cell]
+    y = lk["y"].to_numpy()
+    hit = np.flatnonzero(y)
+    touching = KDTree(at[hit] * [2, 1, 1]).query_pairs(1, p=np.inf, output_type="ndarray")
+    pairs = coo_array((np.ones(len(touching)), touching.T), shape=(len(hit), len(hit)))
+    n, group = connected_components(pairs, directed=False)
+
+    members = pd.Series(hit).groupby(group).agg(list)
+    drawn = members.iloc[rng.integers(n, size=rng.poisson(mu.sum() * n / y.sum()))]
+    anchor = rng.choice(len(lk), len(drawn), p=mu / mu.sum())
+    moved = [at[m] - at[rng.choice(m)] + at[a] for m, a in zip(drawn, anchor, strict=True)]
+    row = pd.MultiIndex.from_arrays(list(at.T)).get_indexer(
+        pd.MultiIndex.from_arrays(list(np.concatenate(moved).T))
+    )
+    boats = y[np.concatenate(drawn.to_list())]
+    return np.bincount(row[row >= 0], boats[row >= 0], len(lk))
+
+
+def noise_test(
+    lk: pd.DataFrame, split: Split, cfg: Config, null: str, runs: int, seed: int
+) -> pd.DataFrame:
+    """engine/evidence rows of `runs` scrambled seas, with the scramble's name and the run's number."""
+    mu = flat_expectation(lk, split, cfg)
+    out = []
+    for run in range(runs):
+        rng = np.random.default_rng([seed, run])
+        world = scramble(null, lk, mu, rng)
+        found = judge(world, split, {**cfg, "seed": int(rng.integers(2**31))})[2]
+        out.append(found[found["kind"].isin(NULLS[null])].assign(null=null, run=run))
+    return pd.concat(out, ignore_index=True)
+
+
+def rates(found: pd.DataFrame, target: float) -> pd.DataFrame:
+    """Share of regions flagged per scramble and kind, with a 95% interval, beside the share the budget allows."""
+    out = found.groupby(["null", "kind"])["flag"].agg(["sum", "size"])
+    ends = [wilson(int(k), int(n)) for k, n in out.itertuples(index=False)]
+    out[["lo", "hi"]] = ends
+    return out.assign(rate=out["sum"] / out["size"], target=target)
+
+
+def target_rate(lk: pd.DataFrame, cfg: Config) -> float:
+    """Chance flags the budget allows per region and kind over the days watched, as evidence.table shares it out."""
+    days = pd.to_datetime(lk["date"])
+    years = ((days.max() - days.min()).days + 1) / 365.25
+    return cfg["engine"]["false_alarms_per_region_year"] * years / len(NULLS["poisson"])
+
+
+if __name__ == "__main__":
+    cfg = load(io.CONFIG_PATH)[0]
+    engine = cfg["engine"]
+    ask = argparse.ArgumentParser()
+    ask.add_argument("--runs", type=int, required=True, help="scrambled seas per scramble")
+    ask.add_argument("--seed", type=int, required=True)
+    ask.add_argument("--nulls", nargs="+", choices=NULLS, default=list(NULLS))
+    ask.add_argument(
+        "--per-region-year", type=float, default=engine["false_alarms_per_region_year"]
+    )
+    ask.add_argument("--shuffles", type=int, default=engine["null_shuffles"])
+    a = ask.parse_args()
+    budget = {"false_alarms_per_region_year": a.per_region_year, "null_shuffles": a.shuffles}
+    cfg = {**cfg, "engine": {**engine, **budget}}
+    looks = io.read_stage("engine/looks")
+    before = Split(cutoff=(pd.to_datetime(looks["date"]).max() + pd.Timedelta(days=1)).date())
+    seas = [noise_test(looks, before, cfg, null, a.runs, a.seed) for null in a.nulls]
+    print(rates(pd.concat(seas), target_rate(looks, cfg)).round(4).to_string())
