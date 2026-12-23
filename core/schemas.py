@@ -384,7 +384,8 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "y": _num(
                 ge=0
             ),  # sum of p_boat over every non-ghost detection, any size, matched to AIS or not
-            "ais_hours": _num(ge=0),  # AIS vessel-hours that day: the known layer's label
+            # AIS vessel-hours that day, one column per known layer (config engine.known_layers), at least one
+            r"^\w+_hours$": pa.Column(float, pa.Check.ge(0), coerce=True, regex=True),
         },
         _unique("cell_id", "date"),
     ),

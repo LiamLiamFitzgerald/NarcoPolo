@@ -34,8 +34,14 @@ def run(split: Split) -> None:
     io.write_stage("engine/looks", lk, provenance)
     region = _regions(lk, e["n_regions"], cfg["seed"])
     io.write_stage("engine/regions", region.reset_index(), provenance)
-    model = layers.fit(lk, region, split, cfg["interval"], e["residual_prior_rate"])
-    log.info("known layer: %s detections per unit", model.beta)
+    model = layers.fit(
+        lk, region, split, cfg["interval"], e["residual_prior_rate"], list(e["known_layers"])
+    )
+    log.info("known layers: %s detections per unit", model.beta)
+    for group in model.tied:
+        log.warning(
+            "known layers %s cannot be told apart: only their sum means anything", " + ".join(group)
+        )
     mu = layers.expected(model, lk, region)
     seen = sightings.build(dets, lk, region, mu)
     io.write_stage("engine/sightings", seen, provenance)

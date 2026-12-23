@@ -94,6 +94,43 @@ def test_known_answer_on_hand_made_stages(stages):
     assert b["y"] == 0 and b["ais_hours"] == 0  # looked, nothing there
 
 
+def _add_fishing_layer():
+    text = io.CONFIG_PATH.read_text()
+    old = "    ais_hours: [cargo, carrier]"
+    assert old in text
+    io.CONFIG_PATH.write_text(text.replace(old, "    fishing_hours: [fishing]\n" + old))
+
+
+def test_each_known_layer_gets_its_own_column(stages):
+    """Fishing as a second layer in config (#584): one more column, zero where a look saw none."""
+    _add_fishing_layer()
+    looks = check("engine/looks", build(SPLIT)).set_index("cell_id")
+    assert looks["fishing_hours"].to_dict() == {A: 9.0, B: 0.0}  # looked that day, no fishing at B
+    assert looks["ais_hours"].to_dict() == {A: pytest.approx(2.0), B: 0.0}
+
+
+def test_days_only_one_layer_has_data_for_are_dropped(stages, caplog):
+    _add_fishing_layer()
+    presence = io.read_stage("reference/presence_2km")
+    fishing = presence["vessel_type"] == "fishing"
+    late = presence["date"].mask(fishing, pd.Timestamp(SPLIT.cutoff))
+    presence = presence.assign(date=late)  # cargo covers DAY, fishing does not
+    io.write_stage("reference/presence_2km", presence, "simulated")
+    with pytest.raises(ValueError, match="no usable radar pass"):
+        build(SPLIT)
+    assert "fall outside the AIS data" in caplog.text
+
+
+def test_a_known_layer_without_any_data_fails_loudly(stages):
+    _add_fishing_layer()
+    presence = io.read_stage("reference/presence_2km")
+    io.write_stage(
+        "reference/presence_2km", presence[presence["vessel_type"] != "fishing"], "simulated"
+    )
+    with pytest.raises(ValueError, match="fishing_hours"):
+        build(SPLIT)
+
+
 def test_the_detections_behind_y_come_back_one_by_one(stages):
     """Our own scenes give no length and no AIS match, so those stay empty (#604)."""
     looks, dets = with_detections(SPLIT)
