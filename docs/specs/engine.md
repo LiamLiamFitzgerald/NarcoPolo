@@ -24,8 +24,10 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 | Sightings (#604) | `engine/sightings.py: build`, `engine/sky.py` | detections and looks, regions, fit, `reference/cells` | `engine/sightings` | `engine/tests/test_sightings.py`, `test_sky.py` |
 | Maps | `engine/maps.py: build` | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
 | Evidence (layer 5) | `engine/evidence.py: residual_llr`, `fold`, `null_threshold` | looks, fit | `engine/evidence` | `engine/tests/test_evidence.py` |
+| Behaviour maps (#603) | `engine/behaviours.py: run(split)`; `python -m engine.behaviours`, not part of `make engine` | `reference/presence_2km` | `engine/behaviours`, `engine/shapes` | `engine/tests/test_behaviours.py` |
 | Wiring | `engine/__init__.py: run(split)`; `make engine` runs it up to the snapshot date | all of the above | all engine stage files | `engine/tests/test_run.py` |
 
+Schemas for every engine stage file are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
 Schemas for `engine/looks`, `engine/regions`, `engine/sightings`, `engine/maps` and `engine/evidence` are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
 
 ## The model
@@ -80,6 +82,16 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **The simulator's planted drop site is not a test of this engine.** In the default season radar detects none of its pick-ups before the cutoff (0 to 2 in six seasons), so no radar method can find it. Detection power is tested on `sim/worlds.py`, where the planted strength is known.
 - **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
 - **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
+
+## Behaviour maps
+
+What boats do and where, from AIS alone (#603). A map, and an input for regions (#595); nothing here enters the fit.
+
+- **A behaviour** is a vessel type and an activity: `stopped`, `slow` or `under_way`, cut at `engine.behaviours.speed_cuts_kn`. A cut-off that falls inside one of GFW's speed bins raises. Any vessel type in the presence data gets its own behaviours.
+- **A shape** is a connected piece (edges or corners touch) of the smallest set of cells holding `shape_share` of a behaviour's hours in a period of `period_days`. Periods count from the first day of data, so later data never renames earlier shapes; the last one is usually short, and `days` says so.
+- **Following a shape.** It keeps the id of the shape it shares most cells with one period earlier; `cells` and `moved_m` then show it grow and move. `before` and `after` are `same` only when each overlaps nothing else, and `ambiguous` for a split or a merge. A move clear of the old cells reads as `vanished` and `appeared`. So does a place that skips a period: it returns under a new id.
+- **Sparse behaviours need longer periods.** On West Cork cargo, 30 days is enough for stopped ships (about 4 shapes). Ships under way break into about 130 pieces, 60% of them one cell; over a year the main lane is one shape with three quarters of the hours.
+- **The three config values are `null`** until Liam decides them, and only this stage raises.
 
 ## Held-out scoreboard (#567)
 

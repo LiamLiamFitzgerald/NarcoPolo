@@ -8,6 +8,7 @@ from core.schemas import check
 from sim.worlds import (
     constant_rate,
     known_plus_residual,
+    lane_and_anchorage,
     planted_regions,
     recurring_burst,
     small_hotspot,
@@ -93,3 +94,13 @@ def test_small_hotspot_adds_only_in_its_three_cells():
     )
     assert len(w.truth["hot"]) == 3
     assert rate[True] == pytest.approx(0.6, rel=0.15) and rate[False] == pytest.approx(0.1, rel=0.1)
+
+
+def test_lane_and_anchorage_is_valid_presence_and_only_the_anchorage_moves():  # #603
+    presence, truth = lane_and_anchorage(0, n_days=20, shift_cells=6)
+    check("reference/presence_2km", presence)
+    late = pd.to_datetime(presence["date"]) >= pd.Timestamp("2025-01-11")
+    for half, planted in zip((presence[~late], presence[late]), truth["anchorage"], strict=True):
+        hours = half.groupby(["speed_bin", "cell_id"])["hours"].sum()
+        assert set(hours["<2"].nlargest(len(planted)).index) == planted
+        assert set(hours["10-15"].nlargest(len(truth["lane"])).index) == truth["lane"]
