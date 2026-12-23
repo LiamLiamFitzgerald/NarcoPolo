@@ -6,7 +6,7 @@ import pytest
 
 from core import io
 from core.config import load
-from sim.simulate import simulate
+from sim.tests.season import simulate
 from validate.injection import COLUMNS, _add_spot, injection_test
 
 

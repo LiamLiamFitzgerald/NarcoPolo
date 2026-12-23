@@ -69,7 +69,7 @@ def test_an_undecided_config_value_fails_before_any_work(roots):
 
 @pytest.mark.slow
 def test_a_simulated_season_runs_end_to_end(roots):
-    from sim.simulate import simulate
+    from sim.tests.season import simulate
     from validate.detect_prob import _report
 
     text = (

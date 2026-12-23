@@ -9,10 +9,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import sim.simulate
 from core import io
 from core.config import load
 from ingest import gfw
+from sim.tests.season import simulate
 
 SEED = 20261127
 CFG = load(io.CONFIG_PATH)[0]
@@ -24,7 +24,7 @@ def simraw(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("NARCO_DATA", str(root / "data"))
         mp.setenv("NARCO_RAW", str(root / "raw"))
-        sim.simulate.simulate(CFG, SEED)
+        simulate(CFG, SEED)
     return root / "raw"
 
 

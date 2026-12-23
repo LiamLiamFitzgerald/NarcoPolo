@@ -22,7 +22,7 @@ def sim_cell(tmp_path_factory):
     import shutil
 
     from core.config import load
-    from sim.simulate import simulate
+    from sim.tests.season import simulate
 
     tmp = tmp_path_factory.mktemp("p4w")
     mp = pytest.MonkeyPatch()

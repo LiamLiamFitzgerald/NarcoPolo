@@ -132,7 +132,7 @@ def test_null_length_mix_and_a_curve_from_the_future_fail_loudly(stages):
 def test_simulated_season_gives_valid_looks_without_unlooked_days(roots):
     """A whole simulated season: only looked cell-days have a row, and every detection is counted.
     Detections per unit of exposure x p_detect are higher where AIS traffic is (#558)."""
-    from sim.simulate import simulate
+    from sim.tests.season import simulate
     from validate.detect_prob import _report
 
     cfg = load(io.CONFIG_PATH)[0]
