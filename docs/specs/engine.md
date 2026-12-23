@@ -82,6 +82,19 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Bursts of any length** (`burst`, part of #592): windows start on a look day and last 1, 2, 4, ... days, up to half the time watched. It works on a whole region, so a burst in a few cells of a large region can still be missed. Against a flat yearly average, a busy summer is a burst until known layers have seasons (#591).
 - **Regions are drawn from AIS hours only**, never from the detections they are tested on. Using both raised 6.5 false flags in 40 regions from pure noise; AIS alone raised 0.2, against 0.3 wanted. Hours are compared by percentile because raw values made many regions a single cell.
 - **The simulator's planted drop site is not a test of this engine.** In the default season radar detects none of its pick-ups before the cutoff (0 to 2 in six seasons), so no radar method can find it. Detection power is tested on `sim/worlds.py`, where the planted strength is known.
+- **Noise test** (`validate/noise.py`, #566): real looks, scrambled detections, then `engine.judge`, the same chain `run` uses. Re-run it after any change to regions, fit or evidence: `uv run python -m validate.noise --runs 7 --seed 1 --per-region-year 0.1 --shuffles 199`.
+
+  Share of the 40 West Cork regions flagged, 7 scrambled seas each, at a loose budget of 5.0% per kind (95% interval):
+
+  | Scramble | excess | cluster | burst | recurrence |
+  | --- | --- | --- | --- | --- |
+  | `poisson`: redrawn from the known layer plus one flat rate | 6.1% (3.8-9.5) | 1.8% (0.8-4.1) | 2.9% (1.5-5.5) | 0.4% (0.1-2.0) |
+  | `clumps`: the same, but boats arrive in the real same-day groups | 7.9% (5.3-11.6) | 2.9% (1.5-5.5) | **16.1%** (12.2-20.8) | 2.1% (1.0-4.6) |
+  | `days`: whole real days swapped among days that looked at the same cells | - | - | **13.6%** (10.1-18.1) | 3.2% (1.7-6.0) |
+
+  At the real budget (0.5% per kind, 160 regions per scramble) `poisson` raised no flags at all; *burst* raised 7 with `clumps` and 8 with `days`, where 0.8 were allowed.
+
+  The code keeps its budget on Poisson noise. Real traffic is clumpier, and *burst* then fires about three times too often: most of those flags are single busy days in large regions. Until #559 is fixed, read a one-day burst flag with care. The `days` scramble says nothing about excess or cluster, because each cell keeps its total. Sentinel-1's tracks moved in late June 2026, so days are only swapped within either side of that date and a change between the two can remain.
 - **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
 - **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
 
