@@ -55,9 +55,8 @@ jobs:
       - name: Module boundaries
         run: uvx tach check
 
-  tests:
-    # Every PR and every push (#423). Slow tests are in their own job below.
-    name: Types and tests
+  types:
+    name: Types
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,12 +65,33 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: uv sync --frozen
-      - name: Types
-        run: uv run basedpyright
+      - run: uv run basedpyright
+
+  fast-tests:
+    # Every PR and every push (#423). Slow tests are in their own job below.
+    name: Fast tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv sync --frozen
       - name: Tests (simulator only, no network; slow tests excluded by pyproject addopts)
-        run: uv run pytest -q --tb=short
+        run: uv run pytest -q --tb=short -n auto --dist loadfile --durations=60
         env:
           NARCO_NO_NETWORK: "1"
+
+  tests:
+    # The one check people rely on: green only when every job above it passed (a skipped or cancelled one fails it).
+    name: Types and tests
+    needs: [types, fast-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Types and every test job passed
+        run: test "${{ needs.types.result }} ${{ needs.fast-tests.result }}" = "success success"
 
   slow-tests:
     name: Slow tests
@@ -85,7 +105,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: uv sync --frozen
       - name: Slow tests
-        run: uv run pytest -q --tb=short -m slow
+        run: uv run pytest -q --tb=short -n auto --dist loadfile --durations=40 -m slow
         env:
           NARCO_NO_NETWORK: "1"
 
