@@ -36,6 +36,16 @@ def _excess(seen: np.ndarray, want: np.ndarray) -> np.ndarray:
     return np.where(up, seen * (out - np.log(np.where(up, want, 1))) - (seen - want), 0.0)
 
 
+def _count_excess(seen: np.ndarray, want: np.ndarray) -> np.ndarray:
+    """_excess for whole counts, as redraws are: Y log Y comes from a table and M needs one log per row, not one per
+    element. want broadcasts against seen. Same answers, several times faster (#570)."""
+    n = np.arange(max(int(seen.max(initial=0)), 1) + 1)
+    y_log_y = n * np.log(np.maximum(n, 1)) - n
+    out = y_log_y[seen] - seen * np.log(np.where(want > 0, want, 1)) + want
+    out[(seen <= want) | (want <= 0)] = 0.0
+    return out
+
+
 @dataclass(frozen=True)
 class Fold:
     llr: float
@@ -62,8 +72,10 @@ def fold(days, y, mu, periods, windows, drop_best: bool = False) -> Fold:
 
 def _fold_llr(d, grid, inside, seen, want, drop_best: bool) -> np.ndarray:
     """Excess of each trial (rows) for each column of seen (look days x worlds)."""
+    score = _count_excess if np.issubdtype(seen.dtype, np.integer) else _excess
     if not drop_best:
-        return _excess(inside @ seen, (inside @ want)[:, None])
+        got = (inside @ seen).astype(seen.dtype)
+        return score(got, (inside @ want)[:, None])
     out = np.zeros((len(grid), seen.shape[1]))
     for i, (period, phase, _) in enumerate(grid):
         at = np.flatnonzero(inside[i])
@@ -74,7 +86,7 @@ def _fold_llr(d, grid, inside, seen, want, drop_best: bool) -> np.ndarray:
         got = np.add.reduceat(seen[at], first, axis=0)
         mu = np.add.reduceat(want[at], first)
         # leave each cycle out in turn and keep the weakest: no single cycle can carry a rhythm
-        rest = _excess(got.sum(axis=0) - got, (mu.sum() - mu)[:, None])
+        rest = score(got.sum(axis=0) - got, (mu.sum() - mu)[:, None])
         out[i] = rest.min(axis=0)
     return out
 
@@ -145,7 +157,7 @@ def burst_threshold(days, y, mu, rate: float, n_shuffles: int, rng: np.random.Ge
     drawn = rng.poisson(want[:, None], (len(d), n_shuffles))
     best = np.zeros(n_shuffles)
     for _, end in _spans(d):
-        got = _excess(_within(drawn, end), _within(want, end)[:, None])
+        got = _count_excess(_within(drawn, end), _within(want, end)[:, None])
         best = np.maximum(best, got.max(axis=0))
     return float(np.quantile(best, 1 - rate))
 
@@ -161,7 +173,7 @@ def _spans(d: np.ndarray) -> list[tuple[int, np.ndarray]]:
 
 def _within(values: np.ndarray, end: np.ndarray) -> np.ndarray:
     """Sum of values from each look day to its window's end."""
-    total = np.concatenate([np.zeros((1, *values.shape[1:])), values.cumsum(axis=0)])
+    total = np.concatenate([np.zeros((1, *values.shape[1:]), values.dtype), values.cumsum(axis=0)])
     return total[end] - total[:-1]
 
 
@@ -189,7 +201,7 @@ def scan_threshold(x_m, y_m, mu, rate: float, n_shuffles: int, rng: np.random.Ge
     drawn = rng.poisson(mu[:, None], (len(mu), n_shuffles))
     best = np.zeros(n_shuffles)
     for near in order:  # one centre at a time keeps memory small in a large region
-        got = _excess(drawn[near].cumsum(axis=0), mu[near].cumsum()[:, None])
+        got = _count_excess(drawn[near].cumsum(axis=0), mu[near].cumsum()[:, None])
         best = np.maximum(best, got.max(axis=0))
     return float(np.quantile(best, 1 - rate))
 
@@ -213,8 +225,8 @@ def excess_threshold(
     mu_total: float, rate: float, n_shuffles: int, rng: np.random.Generator
 ) -> float:
     """The residual_llr a region exceeds by chance at `rate`, from redraws of its total from Poisson(mu_total)."""
-    drawn = rng.poisson(mu_total, n_shuffles).astype(float)
-    return float(np.quantile(_excess(drawn, np.full(n_shuffles, mu_total)), 1 - rate))
+    drawn = rng.poisson(mu_total, n_shuffles)
+    return float(np.quantile(_count_excess(drawn, np.array(mu_total)), 1 - rate))
 
 
 KINDS = ("excess", "cluster", "burst", "recurrence")

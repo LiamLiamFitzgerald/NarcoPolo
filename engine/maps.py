@@ -7,9 +7,10 @@ The residual is estimated cell by cell, not copied from the region: a hotspot of
 a region of a hundred (#488). Every cell starts from the same prior, wherever it is.
 """
 
+import numpy as np
 import pandas as pd
 
-from engine.layers import Fit, residual_rate
+from engine.layers import Fit, residual_rates
 
 _MONTHS = {
     "all": range(1, 13),
@@ -41,24 +42,30 @@ def build(
         seen=looks["exposure"] * looks["p_detect"],
         month=pd.to_datetime(looks["date"]).dt.month,
     )
-    nothing = looks.iloc[:0]
-    rows = []
+    order = {cell: i for i, cell in enumerate(regions.index)}
+    looks = looks.assign(place=looks["cell_id"].map(order))
+    parts = []
     for season, months in _MONTHS.items():
-        by_cell = dict(iter(looks[looks["month"].isin(months)].groupby("cell_id")))
-        for cell in regions.index:
-            lk = by_cell.get(cell, nothing)
-            rate = residual_rate(lk["y"], lk["known"], lk["seen"], interval, prior_rate)
-            rows.append((cell, season, lk["known"].mean(), *rate, len(lk), len(lk) >= min_looks))
-    return pd.DataFrame(
-        rows,
-        columns=[
-            "cell_id",
-            "season",
-            "known_rate",
-            "residual_rate",
-            "residual_lo",
-            "residual_hi",
-            "looks",
-            "trusted",
-        ],
-    )
+        lk = looks[looks["month"].isin(months)]
+        n = np.bincount(lk["place"], minlength=len(order))
+        rate, lo, hi = residual_rates(
+            lk["place"], lk["y"], lk["known"], lk["seen"], len(order), interval, prior_rate
+        )
+        parts.append(
+            pd.DataFrame(
+                {
+                    "cell_id": regions.index,
+                    "season": season,
+                    "known_rate": lk.groupby("place")["known"]
+                    .mean()
+                    .reindex(range(len(order)))
+                    .to_numpy(),
+                    "residual_rate": rate,
+                    "residual_lo": lo,
+                    "residual_hi": hi,
+                    "looks": n,
+                    "trusted": n >= min_looks,
+                }
+            )
+        )
+    return pd.concat(parts, ignore_index=True)

@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 
 from engine.evidence import (
+    _count_excess,
+    _excess,
     burst,
     burst_threshold,
     fold,
@@ -31,6 +33,15 @@ def test_llr_known_values_and_refuses_an_impossible_expectation():
     assert residual_llr([21], [20.0], [0.0]) < 0.05
     with pytest.raises(ValueError, match="expected none"):
         residual_llr([1], [0.0], [0.0])
+
+
+def test_the_fast_excess_for_whole_counts_equals_the_exact_one():
+    """#570: the redraws use a lookup table; it must give the same scores, zeros and impossible rows included."""
+    rng = np.random.default_rng(0)
+    want = np.r_[0.0, rng.gamma(0.5, 4.0, 200)][:, None]
+    seen = rng.poisson(1.5 * want, (201, 300))
+    np.testing.assert_allclose(_count_excess(seen, want), _excess(seen, want), atol=1e-9)
+    assert not _count_excess(np.zeros((3, 2), int), np.ones((3, 1))).any()
 
 
 def test_llr_grows_with_a_planted_burst_and_stays_small_without_one():
