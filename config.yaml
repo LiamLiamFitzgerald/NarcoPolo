@@ -319,7 +319,7 @@ engine:                       # engine v2, minimum version (docs/specs/engine.md
   gfw_margin_m: 400000        # #562: detections this far around the region show each pass along most of its track
   known_layers:                # looks column (must end in _hours): AIS vessel types it adds up. Fitted together (#584)
     ais_hours: [cargo, carrier]   # as p4.presence_vessel_types (#239). Add fishing_hours: [fishing] once #583's download exists
-  residual_prior_rate: 0.5    # boats per cell and looked day, the same everywhere. #492 (Liam, 22 Dec): a starting value; far lower ones shrink real hotspots
+  residual_prior_rate: 0.5    # boats per looked day, the prior of each region's residual, the same everywhere. #492 (Liam, 22 Dec): a starting value, weak because a region has thousands of looks. Cells learn theirs (#629)
   n_regions: 40               # #492 (Liam, 22 Dec): a starting value
   min_looks_trusted: 60       # TODO(P1): looked days before a cell's residual is shown (design v2, "Maps to look at")
   periods_days: [7, 14.77, 29.53, 30.44, 365.25]  # week, spring-neap, lunar month, mean calendar month, year

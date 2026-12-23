@@ -42,7 +42,7 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Betas run a little low** (about 6% in the two-layer test worlds, 11% with one layer), because the residual's prior is never exactly 0 and takes a share of what a layer explains.
 - **Not absorbed.** A residual hotspot next to a busy AIS ground must stay in the residual. This is the key test.
 - **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual.
-- **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same prior everywhere. The fit stays per region.
+- **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same learned prior everywhere (#629). The fit stays per region.
 - **What counts is extra boats relative to √(expected).** One boat where 0.05 is expected is strong evidence; in a busy lane it is noise.
 
 ## What a look counts
@@ -125,10 +125,12 @@ West Cork, fitted before 27 Nov 2025, 1700 boats in 459,550 later looks:
 | **rate per cell, shrunk to its region** | 1512 | **+269** | 148 to 388 | 66 to 551 |
 | EWMA, frozen at the cutoff (made for a week ahead) | 1325 | -1916 | -2283 to -1595 | -2237 to -1565 |
 | engine | 1549 | 0 | | |
-| engine, residual per cell as on the map | 5965 | -1960 | -2192 to -1730 | -2187 to -1662 |
+| engine, cell map (#629) | 1537 | +202 | 129 to 279 | 41 to 433 |
+| **engine, cells from region (#629)** | 1565 | **+290** | 217 to 369 | 119 to 540 |
 
-- **The engine loses to each cell's own average**, at three cutoffs and on both sets of tracks. The gain is concentrated: one cell gives 122 of the 269 and the ten best cells more than all of it.
-- **The map's cell residuals add up to 3.5 times too many boats.** A prior mean of 0.5 boats per look is over 100 times the real average (0.003), and each quiet cell keeps a little of it. They do know where boats are (`where_gain` +169), so it is the level that is wrong.
+- **One residual per region is too coarse to predict with**: the plain engine loses to each cell's own average. That gain is concentrated: one cell gives 122 of the 269.
+- **Each cell gets its own residual, from one learned prior** (`layers.learn_prior`, #629): a gamma whose mean and shape come from all cells at once, the same everywhere, so no cell gets a normal to hide in. The map uses this. With the old set value of 0.5, over 100 times the real average, it predicted 5965 boats.
+- **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (290, 272 and 226 against 269, 244 and 212). Never use it for the map or the evidence: a busy region would explain its own hotspot.
 - **Splitting cargo hours into stopped, slow and under way does not help**: gain -0.1 (-3.1 to 3.0).
 
 ## Toy evidence (scratch simulation, 8 Dec)

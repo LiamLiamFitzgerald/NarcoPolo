@@ -13,8 +13,8 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
-from scipy.special import logsumexp
+from scipy.optimize import minimize, minimize_scalar
+from scipy.special import gammaln, logsumexp
 from scipy.stats import chi2, gamma, norm, qmc
 
 from core.split import Split
@@ -197,20 +197,62 @@ def _summary(density: np.ndarray, r: np.ndarray, interval: float) -> tuple[float
 
 
 def residual_rates(
-    place, y, known_rate, seen, n_places: int, interval: float, prior_rate: float
+    place, y, known_rate, seen, n_places: int, interval: float, prior_rate, prior_shape: float = 1.0
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(rate, lo, hi) of the residual at each place once the known layers are fitted. One entry per look: place is
-    0 .. n_places - 1, known_rate the known layers' activity, seen is exposure x p_detect. Same prior as fit; a place
-    with no looks gets the prior back."""
+    0 .. n_places - 1, known_rate the known layers' activity, seen is exposure x p_detect. The prior is a gamma with
+    mean prior_rate (one, or one per place) and prior_shape; shape 1 is fit's exponential. No looks gives it back."""
+    r, edge, log_density, _ = _posterior(
+        place, y, known_rate, seen, n_places, prior_rate, prior_shape
+    )
+    density = np.exp(log_density - logsumexp(log_density, axis=1, keepdims=True))
+    tails = [(1 - interval) / 2, (1 + interval) / 2]
+    lo, hi = np.array(
+        [np.interp(tails, d.cumsum(), e) for d, e in zip(density, edge, strict=True)]
+    ).T
+    return (density * r).sum(axis=1), lo, hi
+
+
+def _posterior(place, y, known_rate, seen, n_places: int, mean, shape: float):
+    """Per place, on _GRID steps: rates, their upper edges and log posterior mass; and each place's log likelihood.
+
+    Steps are even in r ** min(shape, 1): a prior with shape below 1 piles up at 0 and is flat on that scale."""
     place, y, known_rate = np.asarray(place), np.asarray(y, float), np.asarray(known_rate, float)
-    weight = np.bincount(place, seen, n_places) + 1 / prior_rate
-    r = _rates(np.bincount(place, y, n_places)[:, None], weight[:, None])
-    log_density = -weight[:, None] * r
+    prior = np.broadcast_to(shape / np.asarray(mean, float), n_places)
+    weight = (np.bincount(place, seen, n_places) + prior)[:, None]
+    detections = np.bincount(place, y, n_places)[:, None]
+    upper = gamma.ppf(1 - 1e-9, shape + detections, scale=1 / weight)
+    power = min(shape, 1.0)
+    r = upper * ((np.arange(_GRID) + 0.5) / _GRID) ** (1 / power)
+    edge = upper * ((np.arange(_GRID) + 1) / _GRID) ** (1 / power)
+    log_density = (shape - power) * np.log(r) - weight * r
     hit = y > 0
     np.add.at(log_density, place[hit], np.log(known_rate[hit, None] + r[place[hit]]) * y[hit, None])
-    density = np.exp(log_density - logsumexp(log_density, axis=1, keepdims=True))
-    rate, lo, hi = np.array([_summary(d, x, interval) for d, x in zip(density, r, strict=True)]).T
-    return rate, lo, hi
+    step = shape * np.log(prior) - gammaln(shape) - np.log(power * _GRID) + power * np.log(upper).T
+    return r, edge, log_density, logsumexp(log_density, axis=1) + step[0]
+
+
+def learn_prior(place, y, known_rate, seen, n_places: int, mean=None) -> tuple[float, float]:
+    """(shape, mean) of the gamma that best explains every place's looks at once: how often a place is quiet and how
+    far the busy ones stand out (#629). One prior for all of them, so no place gets a normal of its own to hide in.
+
+    mean: a known mean per place instead; then the second number is 1 and only the shape is learned. A place without
+    looks says nothing. Known-answer test: test_prior.py."""
+    args = (np.asarray(place), y, known_rate, seen, n_places)
+    lowest = 1 / float(np.sum(seen))  # one boat in all the looks: less cannot be told from none
+
+    def loss(x: np.ndarray) -> float:
+        m = np.exp(x[1]) if mean is None else mean
+        return -float(_posterior(*args, m, float(np.exp(x[0])))[3].sum())
+
+    shapes = (np.log(1e-2), np.log(1e2))  # from "a few places hold everything" to "all alike"
+    if mean is not None:
+        best = minimize_scalar(lambda k: loss(np.array([k])), bounds=shapes, method="bounded")
+        return float(np.exp(best.x)), 1.0  # pyright: ignore[reportAttributeAccessIssue]
+    start = np.log(max(lowest, float(np.sum(y)) / float(np.sum(seen))))
+    box = [shapes, (np.log(lowest), max(start, np.log(lowest)) + np.log(10))]
+    best = minimize(loss, [np.log(0.5), start], method="Nelder-Mead", bounds=box)
+    return float(np.exp(best.x[0])), float(np.exp(best.x[1]))
 
 
 def _region_of(looks: pd.DataFrame, regions: pd.Series) -> np.ndarray:
