@@ -17,15 +17,16 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 | Stage | Function | Reads | Writes | Test |
 | --- | --- | --- | --- | --- |
 | Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst`, `small_hotspot` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
-| Looks | `engine/looks.py: build(split)`, `engine/gfw.py: passes` | `reference/presence_2km` and either (`s1`) `coverage/exposure`, `detect/detections`, `reports/detect_prob.json` or (`gfw`) `raw/gfw_sar.parquet`, `reference/cells` | `engine/looks` | `engine/tests/test_looks.py` |
+| Looks | `engine/looks.py: build(split)`, `with_detections(split)`, `engine/gfw.py: passes` | `reference/presence_2km` and either (`s1`) `coverage/exposure`, `detect/detections`, `reports/detect_prob.json` or (`gfw`) `raw/gfw_sar.parquet`, `reference/cells` | `engine/looks` | `engine/tests/test_looks.py` |
 | Observation (layer 2) | `engine/observation.py: fit_rate` (`expected`, `loglik` are done) | – | – | `engine/tests/test_observation.py` |
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
 | Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual)` | `engine/tests/test_layers.py` |
+| Sightings (#604) | `engine/sightings.py: build`, `engine/sky.py` | detections and looks, regions, fit, `reference/cells` | `engine/sightings` | `engine/tests/test_sightings.py`, `test_sky.py` |
 | Maps | `engine/maps.py: build` | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
 | Evidence (layer 5) | `engine/evidence.py: residual_llr`, `fold`, `null_threshold` | looks, fit | `engine/evidence` | `engine/tests/test_evidence.py` |
 | Wiring | `engine/__init__.py: run(split)`; `make engine` runs it up to the snapshot date | all of the above | all engine stage files | `engine/tests/test_run.py` |
 
-Schemas for `engine/looks`, `engine/regions`, `engine/maps` and `engine/evidence` are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
+Schemas for `engine/looks`, `engine/regions`, `engine/sightings`, `engine/maps` and `engine/evidence` are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
 
 ## The model
 
@@ -55,6 +56,17 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look.
 - **Where GFW's satellite looked** is recovered, not given. Sentinel-1 repeats its ground track every 12 days, so detections stacked by (day in the cycle, hour) fill in each swath (`engine/gfw.py`). Passes that together are wider than one swath belong to different tracks. This needs detections from a much wider area than the region.
 
+## The sighting record
+
+`engine/sightings` (#604) keeps one row per detection counted in `engine/looks`, so behaviour cards (#605) have something to read. Its `weight` summed per cell and day is `y`; the stage raises if it isn't.
+
+- **What the sensor saw:** time, position, length, whether it matched an AIS ship, and the radar scene.
+- **Context:** region, the cell's facts from `reference/cells`, sun up or down, moon phase. A cell flag that is true nowhere in the region counts as a layer nobody built, so it is empty, not "no".
+- **What was expected:** `mu_known` and `mu_residual` of the whole look, so several rows can share one value. The fit used these same detections: this is not a held-out forecast.
+- **What GFW's gridded data leaves out:** no length and no scene. Time is known to the hour and position to 0.01 degree. `sun_up` is empty when the sun rose or set within that hour.
+- **No column yet:** depth, slipway, wind and tide. Tide needs a port's measured constants, not a formula (#589).
+- **`s1`** rows have no length and no AIS match; both stay empty.
+
 ## Evidence and recurrence
 
 - **Excess:** `residual_llr` is the profiled Poisson log-likelihood ratio of a region's looks for "residual above prior" against "prior residual". Ratios add over looks, and a clean look lowers them.
@@ -82,10 +94,33 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
 - **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
 
+## Held-out scoreboard (#567)
+
+`make score` (`validate/score.py`) fits every model in `MODELS` on the first half of `engine/looks` and scores the second by Poisson log-likelihood. `uv run python -m validate.score 2025-08-28 2026-02-26` tries other cutoffs. **A change to the model must beat the `engine` row**; add the new model as one entry.
+
+- **A model never gets the test detections.** It does get that day's AIS hours, so the score judges what the model makes of the ships, not a forecast of them.
+- **Two intervals.** `gain_lo`/`gain_hi` redraw whole weeks, `cells_lo`/`cells_hi` redraw cells. A gain should be above 0 in both: the second is wide when a few cells make all of it.
+- **`where_gain`** sets every model's total to the actual one in each week, so more satellites or a busier year can't produce it. Scores are also shown before and after the tracks moved (30 June 2026).
+
+West Cork, fitted before 27 Nov 2025, 1700 boats in 459,550 later looks:
+
+| Model | Expected boats | Gain over the engine | by weeks (90%) | by cells (90%) |
+| --- | --- | --- | --- | --- |
+| one rate everywhere | 1496 | -556 | -674 to -449 | -968 to -243 |
+| rate per region | 1498 | -218 | -309 to -139 | -430 to -38 |
+| **rate per cell, shrunk to its region** | 1512 | **+269** | 148 to 388 | 66 to 551 |
+| EWMA, frozen at the cutoff (made for a week ahead) | 1325 | -1916 | -2283 to -1595 | -2237 to -1565 |
+| engine | 1549 | 0 | | |
+| engine, residual per cell as on the map | 5965 | -1960 | -2192 to -1730 | -2187 to -1662 |
+
+- **The engine loses to each cell's own average**, at three cutoffs and on both sets of tracks. The gain is concentrated: one cell gives 122 of the 269 and the ten best cells more than all of it.
+- **The map's cell residuals add up to 3.5 times too many boats.** A prior mean of 0.5 boats per look is over 100 times the real average (0.003), and each quiet cell keeps a little of it. They do know where boats are (`where_gain` +169), so it is the level that is wrong.
+- **Splitting cargo hours into stopped, slow and under way does not help**: gain -0.1 (-3.1 to 3.0).
+
 ## Toy evidence (scratch simulation, 8 Dec)
 
 The toy had 190 busy regions and a look every 6–12 days. The old-style rank scoring never found a planted recurring burst. A blind phase-folding search with a null-calibrated threshold (1% false alarms, confirmed at 0.9%) found 40% of bursts at 5× normal and 87% at 10× normal. `test_evidence.py` encodes a looser version of the second result.
 
 ## Not in this version
 
-Landscapes and movement, hotspot agents, sighting records and behaviour cards, the agent-based model and backtest loop, forecast and decision wiring, and retiring U / L / S. They come in a second skeleton once this version holds up on real held-out data.
+Landscapes and movement, hotspot agents, behaviour cards, the agent-based model and backtest loop, forecast and decision wiring, and retiring U / L / S. They come in a second skeleton once this version holds up on real held-out data.

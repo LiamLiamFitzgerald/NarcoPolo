@@ -7,7 +7,7 @@ import pytest
 
 from core import io
 from core.config import load, section
-from sim.simulate import simulate
+from sim.tests.season import simulate
 from validate.null import _NAMES, _shift, null_test
 
 

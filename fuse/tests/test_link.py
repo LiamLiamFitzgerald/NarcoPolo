@@ -15,7 +15,7 @@ from core.grid import FINE, centroid, neighbours
 from fuse import link_table, sites
 from fuse._common import PARAMS
 from fuse.link import _exposure, _link_slowdowns, _lookup, _u_small
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 @pytest.fixture(scope="module")

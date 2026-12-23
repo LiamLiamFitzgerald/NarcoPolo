@@ -4,10 +4,10 @@ import shutil
 
 import pytest
 
-import sim.simulate
 from core import io
 from core.config import load
 from ingest import cache
+from sim.tests.season import simulate
 
 REQ = {"product": "s1", "bbox": [-10.6, 51.1, -7.9, 51.95], "date": "2026-11-20"}
 SEED = 20261127
@@ -107,7 +107,7 @@ def test_works_on_simulator_manifest(tmp_path, monkeypatch):
     cfg = tmp_path / "config.yaml"
     shutil.copy(io.ROOT / "config.yaml", cfg)
     monkeypatch.setattr(io, "CONFIG_PATH", cfg)
-    sim.simulate.simulate(load(cfg)[0], SEED)
+    simulate(load(cfg)[0], SEED)
     raw = tmp_path / "raw"
     before = _manifest(raw)
 

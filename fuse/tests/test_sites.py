@@ -13,7 +13,7 @@ from core.grid import centroid
 from fuse import permutation, recurrence, site_score, suppress
 from fuse._common import PARAMS
 from fuse.link import LinkTable, sites
-from sim.simulate import simulate
+from sim.tests.season import scored, simulate
 
 
 def test_site_score_halves_every_half_life_and_skips_missing_L():
@@ -104,12 +104,7 @@ def sim_sites(tmp_path_factory):
     cfg = tmp / "config.yaml"
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
-    simulate(load(cfg)[0], 20261127)
-    import detectors
-    import fuse
-
-    detectors.run_cells()  # the simulator writes no fuse/* (#428): the real cell scores first
-    fuse.run()
+    scored(load(cfg)[0], 20261127)  # detectors and fuse too: the simulator writes no fuse/* (#428)
     out = io.read_stage("fuse/sites"), pd.read_parquet(io.truth_path())
     yield out
     mp.undo()

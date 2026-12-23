@@ -11,7 +11,7 @@ from core.config import load
 from core.grid import FINE, origin
 from reference import _real
 from reference import piers as rp
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 KN = 0.514444
 

@@ -9,11 +9,11 @@ import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 
-import sim.simulate
 from core import io
 from core.config import load
 from ingest import gfw
 from ingest.tests.conftest import IDENTITY
+from sim.tests.season import simulate
 
 CFG = load(io.CONFIG_PATH)[0]
 BBOX = (-10.6, 51.1, -7.9, 51.95)
@@ -29,7 +29,7 @@ def simraw(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("NARCO_DATA", str(root / "data"))
         mp.setenv("NARCO_RAW", str(root / "raw"))
-        sim.simulate.simulate(CFG, 20261127)
+        simulate(CFG, 20261127)
     return root / "raw"
 
 
