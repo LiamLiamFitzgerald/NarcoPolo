@@ -17,16 +17,18 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 | Stage | Function | Reads | Writes | Test |
 | --- | --- | --- | --- | --- |
 | Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst`, `small_hotspot` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
-| Looks | `engine/looks.py: build(split)`, `engine/gfw.py: passes` | `reference/presence_2km` and either (`s1`) `coverage/exposure`, `detect/detections`, `reports/detect_prob.json` or (`gfw`) `raw/gfw_sar.parquet`, `reference/cells` | `engine/looks` | `engine/tests/test_looks.py` |
+| Looks | `engine/looks.py: build(split)`, `with_detections(split)`, `engine/gfw.py: passes` | `reference/presence_2km` and either (`s1`) `coverage/exposure`, `detect/detections`, `reports/detect_prob.json` or (`gfw`) `raw/gfw_sar.parquet`, `reference/cells` | `engine/looks` | `engine/tests/test_looks.py` |
 | Observation (layer 2) | `engine/observation.py: fit_rate` (`expected`, `loglik` are done) | – | – | `engine/tests/test_observation.py` |
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
 | Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual)` | `engine/tests/test_layers.py` |
+| Sightings (#604) | `engine/sightings.py: build`, `engine/sky.py` | detections and looks, regions, fit, `reference/cells` | `engine/sightings` | `engine/tests/test_sightings.py`, `test_sky.py` |
 | Maps | `engine/maps.py: build` | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
 | Evidence (layer 5) | `engine/evidence.py: residual_llr`, `fold`, `null_threshold` | looks, fit | `engine/evidence` | `engine/tests/test_evidence.py` |
 | Behaviour maps (#603) | `engine/behaviours.py: run(split)`; `python -m engine.behaviours`, not part of `make engine` | `reference/presence_2km` | `engine/behaviours`, `engine/shapes` | `engine/tests/test_behaviours.py` |
 | Wiring | `engine/__init__.py: run(split)`; `make engine` runs it up to the snapshot date | all of the above | all engine stage files | `engine/tests/test_run.py` |
 
 Schemas for every engine stage file are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
+Schemas for `engine/looks`, `engine/regions`, `engine/sightings`, `engine/maps` and `engine/evidence` are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
 
 ## The model
 
@@ -55,6 +57,17 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **`s1`**: our own Sentinel-1 processing. Activity is in boats. Needs downloaded scenes and the length mix.
 - **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look.
 - **Where GFW's satellite looked** is recovered, not given. Sentinel-1 repeats its ground track every 12 days, so detections stacked by (day in the cycle, hour) fill in each swath (`engine/gfw.py`). Passes that together are wider than one swath belong to different tracks. This needs detections from a much wider area than the region.
+
+## The sighting record
+
+`engine/sightings` (#604) keeps one row per detection counted in `engine/looks`, so behaviour cards (#605) have something to read. Its `weight` summed per cell and day is `y`; the stage raises if it isn't.
+
+- **What the sensor saw:** time, position, length, whether it matched an AIS ship, and the radar scene.
+- **Context:** region, the cell's facts from `reference/cells`, sun up or down, moon phase. A cell flag that is true nowhere in the region counts as a layer nobody built, so it is empty, not "no".
+- **What was expected:** `mu_known` and `mu_residual` of the whole look, so several rows can share one value. The fit used these same detections: this is not a held-out forecast.
+- **What GFW's gridded data leaves out:** no length and no scene. Time is known to the hour and position to 0.01 degree. `sun_up` is empty when the sun rose or set within that hour.
+- **No column yet:** depth, slipway, wind and tide. Tide needs a port's measured constants, not a formula (#589).
+- **`s1`** rows have no length and no AIS match; both stay empty.
 
 ## Evidence and recurrence
 
@@ -109,4 +122,4 @@ The toy had 190 busy regions and a look every 6–12 days. The old-style rank sc
 
 ## Not in this version
 
-Landscapes and movement, hotspot agents, sighting records and behaviour cards, the agent-based model and backtest loop, forecast and decision wiring, and retiring U / L / S. They come in a second skeleton once this version holds up on real held-out data.
+Landscapes and movement, hotspot agents, behaviour cards, the agent-based model and backtest loop, forecast and decision wiring, and retiring U / L / S. They come in a second skeleton once this version holds up on real held-out data.

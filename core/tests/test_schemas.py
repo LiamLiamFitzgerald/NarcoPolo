@@ -74,6 +74,30 @@ VALID = {
         looks=80,
         trusted=True,
     ),
+    "engine/sightings": row(
+        cell_id="2000_0_0",
+        region_id="r1",
+        date=pd.Timestamp("2026-11-27").date(),
+        time_utc=T,
+        x_m=1.0,
+        y_m=2.0,
+        weight=1.0,
+        length_m=np.nan,
+        matched=False,
+        scene=None,
+        dist_coast_m=500.0,
+        sea_frac=0.9,
+        inshore_frac=np.nan,
+        static_frac=np.nan,
+        lane=None,
+        anchorage=None,
+        port_zone=True,
+        exclusion=False,
+        sun_up=None,
+        moon_phase=0.6,
+        mu_known=0.1,
+        mu_residual=0.05,
+    ),
     "engine/evidence": row(
         region_id="r1",
         kind="recurrence",
@@ -272,6 +296,8 @@ def test_every_schema_has_a_valid_example():
         ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
         ("engine/maps", {"season": "winter"}),
         ("engine/evidence", {"kind": "smuggling"}),
+        ("engine/sightings", {"length_m": -1.0}),
+        ("engine/sightings", {"moon_phase": 1.5}),
         ("engine/behaviours", {"activity": "loitering"}),
         ("engine/shapes", {"before": "vanished"}),
     ],
@@ -282,7 +308,7 @@ def test_broken_rule_is_rejected(name, bad):
 
 
 def test_extra_column_rejected_so_ship_ids_cannot_leak_past_match():
-    for name in ("fuse/cells", "fuse/sites"):
+    for name in ("fuse/cells", "fuse/sites", "engine/sightings"):
         with pytest.raises(pa.errors.SchemaErrors):
             check(name, frame(name).assign(ship_key="abc"))
 

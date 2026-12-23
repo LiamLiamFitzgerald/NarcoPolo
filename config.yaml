@@ -277,6 +277,7 @@ reads:
   engine/evidence: [x0, y0, region_bbox, split, seed, interval, engine]
   engine/behaviours: [x0, y0, region_bbox, engine]   # #603
   engine/shapes: [x0, y0, region_bbox, engine]
+  engine/sightings: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #604
 
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:
