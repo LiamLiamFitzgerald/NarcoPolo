@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from core import io
-from core.config import load
+from core.config import Config, load
 from core.grid import centroid
 from core.split import Split
 from engine import evidence, layers, looks, maps, regions, sightings
@@ -32,11 +32,7 @@ def run(split: Split) -> None:
 
     lk, dets = looks.with_detections(split)
     io.write_stage("engine/looks", lk, provenance)
-    region = _regions(lk, e["n_regions"], cfg["seed"])
-    io.write_stage("engine/regions", region.reset_index(), provenance)
-    model = layers.fit(
-        lk, region, split, cfg["interval"], e["residual_prior_rate"], list(e["known_layers"])
-    )
+    region, model, found = judge(lk, split, cfg)
     log.info("known layers: %s detections per unit", model.beta)
     for group in model.tied:
         log.warning(
@@ -52,19 +48,33 @@ def run(split: Split) -> None:
     )
     log.info("residual prior per cell: mean %.2g, shape %.2g", mean, shape)
     grid = maps.build(model, lk, region, e["min_looks_trusted"], cfg["interval"], mean, shape)
+    io.write_stage("engine/regions", region.reset_index(), provenance)
     io.write_stage("engine/maps", grid, provenance)
+    io.write_stage("engine/evidence", found, provenance)
+    log.info("%d of %d tests are unusual: worth checking", found["flag"].sum(), len(found))
+
+
+def judge(
+    lk: pd.DataFrame, split: Split, cfg: Config
+) -> tuple[pd.Series, layers.Fit, pd.DataFrame]:
+    """Regions, fit and evidence for a looks table: every step that can raise a false flag, so the noise test
+    (validate/noise.py) runs the same chain as the engine."""
+    e = cfg["engine"]
+    region = _regions(lk, e["n_regions"], cfg["seed"])
+    model = layers.fit(
+        lk, region, split, cfg["interval"], e["residual_prior_rate"], list(e["known_layers"])
+    )
     found = evidence.table(
         lk,
         region,
-        mu,
+        layers.expected(model, lk, region),
         e["periods_days"],
         e["fold_windows_days"],
         e["false_alarms_per_region_year"],
         e["null_shuffles"],
         np.random.default_rng(cfg["seed"]),
     )
-    io.write_stage("engine/evidence", found, provenance)
-    log.info("%d of %d tests are unusual: worth checking", found["flag"].sum(), len(found))
+    return region, model, found
 
 
 def _regions(lk: pd.DataFrame, n_regions: int, seed: int) -> pd.Series:
