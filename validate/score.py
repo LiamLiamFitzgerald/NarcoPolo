@@ -103,14 +103,16 @@ def ewma_forecast(
 
 def _engine_fit(train: pd.DataFrame, regions: pd.Series, split: Split) -> layers.Fit:
     cfg, _ = load(io.CONFIG_PATH)
-    prior = cfg["engine"]["residual_prior_rate"]
-    return layers.fit(train, regions, split, cfg["interval"], prior)
+    e = cfg["engine"]
+    return layers.fit(
+        train, regions, split, cfg["interval"], e["residual_prior_rate"], list(e["known_layers"])
+    )
 
 
 def engine_regions(
     train: pd.DataFrame, test: pd.DataFrame, regions: pd.Series, split: Split
 ) -> np.ndarray:
-    """The engine's model: known layer + one residual per region."""
+    """The engine's model: known layers + one residual per region."""
     mu = layers.expected(_engine_fit(train, regions, split), test, regions)
     return mu.sum(axis=1).to_numpy()
 
@@ -118,20 +120,22 @@ def engine_regions(
 def engine_cells(
     train: pd.DataFrame, test: pd.DataFrame, regions: pd.Series, split: Split
 ) -> np.ndarray:
-    """The same known layer + the residual the engine's map shows for each cell."""
-    beta = _engine_fit(train, regions, split).beta["ais_hours"]
+    """The same known layers + the residual the engine's map shows for each cell."""
+    model = _engine_fit(train, regions, split)
     cfg, _ = load(io.CONFIG_PATH)
     at = pd.Series(range(len(regions)), index=regions.index)
     rate, _, _ = layers.residual_rates(
         train["cell_id"].map(at),
         train["y"],
-        beta * train["ais_hours"],
+        layers.known_rate(model, train),
         _seen(train),
         len(at),
         cfg["interval"],
         cfg["engine"]["residual_prior_rate"],
     )
-    return ((beta * test["ais_hours"] + rate[test["cell_id"].map(at)]) * _seen(test)).to_numpy()
+    return (
+        (layers.known_rate(model, test) + rate[test["cell_id"].map(at)]) * _seen(test)
+    ).to_numpy()
 
 
 MODELS: dict[str, Model] = {

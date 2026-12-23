@@ -384,7 +384,8 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "y": _num(
                 ge=0
             ),  # sum of p_boat over every non-ghost detection, any size, matched to AIS or not
-            "ais_hours": _num(ge=0),  # AIS vessel-hours that day: the known layer's label
+            # AIS vessel-hours that day, one column per known layer (config engine.known_layers), at least one
+            r"^\w+_hours$": pa.Column(float, pa.Check.ge(0), coerce=True, regex=True),
         },
         _unique("cell_id", "date"),
     ),
@@ -407,24 +408,6 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
         pa.Check(
             lambda df: df["residual_lo"] <= df["residual_hi"], error="residual_lo > residual_hi"
         ),
-    ),
-    "engine/evidence": _schema(  # one row per region and kind of evidence
-        {
-            "region_id": pa.Column(str, nullable=False),
-            "kind": _in("excess", "cluster", "burst", "recurrence"),
-            "llr": _num(ge=0),
-            "threshold": _num(
-                ge=0
-            ),  # from the region's own null at engine.false_alarms_per_region_year
-            "flag": _flag(),  # llr > threshold: worth checking
-            "start_date": _date(nullable=True),  # burst only: its first day
-            "period_days": _num(nullable=True, ge=0),  # recurrence only
-            "phase_days": _num(nullable=True, ge=0),
-            "window_days": _num(nullable=True, ge=0),  # recurrence and burst: how long it lasts
-            "cycles": _num(nullable=True, ge=0),  # recurrence only: cycles with a detection
-            "cells": pa.Column(str, nullable=True),  # cluster only: its cell_ids, space-separated
-        },
-        _unique("region_id", "kind"),
     ),
     "engine/sightings": _schema(  # #604: one row per detection counted in engine/looks; empty = no source for it
         {
@@ -451,6 +434,58 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "mu_known": _num(ge=0),  # expected detections in its whole look, not per detection
             "mu_residual": _num(ge=0),
         }
+    ),
+    "engine/evidence": _schema(  # one row per region and kind of evidence
+        {
+            "region_id": pa.Column(str, nullable=False),
+            "kind": _in("excess", "cluster", "burst", "recurrence"),
+            "llr": _num(ge=0),
+            "threshold": _num(
+                ge=0
+            ),  # from the region's own null at engine.false_alarms_per_region_year
+            "flag": _flag(),  # llr > threshold: worth checking
+            "start_date": _date(nullable=True),  # burst only: its first day
+            "period_days": _num(nullable=True, ge=0),  # recurrence only
+            "phase_days": _num(nullable=True, ge=0),
+            "window_days": _num(nullable=True, ge=0),  # recurrence and burst: how long it lasts
+            "cycles": _num(nullable=True, ge=0),  # recurrence only: cycles with a detection
+            "cells": pa.Column(str, nullable=True),  # cluster only: its cell_ids, space-separated
+        },
+        _unique("region_id", "kind"),
+    ),
+    "engine/behaviours": _schema(  # #603: AIS hours per cell, period and behaviour; no row where none were seen
+        {
+            "period_start": _date(),
+            "vessel_type": pa.Column(str, nullable=False),  # as in reference/presence_2km
+            "activity": _in("stopped", "slow", "under_way"),
+            "cell_id": pa.Column(str, nullable=False),
+            "hours": _num(ge=0),
+            "shape_id": pa.Column(nullable=True),  # in engine/shapes; none outside every shape
+        },
+        _unique("period_start", "vessel_type", "activity", "cell_id"),
+    ),
+    "engine/shapes": _schema(  # #603: connected cells holding most of a behaviour's hours in a period
+        {
+            "period_start": _date(),
+            "days": _num(int, ge=1),  # days with AIS data; the last period is usually shorter
+            "vessel_type": pa.Column(str, nullable=False),
+            "activity": _in("stopped", "slow", "under_way"),
+            "shape_id": pa.Column(str, nullable=False),  # kept while it overlaps itself
+            "cells": _num(int, ge=1),
+            "hours": _num(ge=0),
+            "share": _prob(),  # of the behaviour's hours that period
+            "x_m": _num(),  # centre, weighted by hours
+            "y_m": _num(),
+            "moved_m": _num(nullable=True, ge=0),  # centre since the period before
+            # against the period before / after; none in the first / last one
+            "before": pa.Column(
+                checks=pa.Check.isin(["appeared", "same", "ambiguous"]), nullable=True
+            ),
+            "after": pa.Column(
+                checks=pa.Check.isin(["vanished", "same", "ambiguous"]), nullable=True
+            ),
+        },
+        _unique("period_start", "shape_id"),
     ),
 }
 

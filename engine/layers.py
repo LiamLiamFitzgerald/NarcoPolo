@@ -3,22 +3,25 @@
     E[y] = (beta . known_covariates + residual[region]) x exposure x p_detect,   beta >= 0, residual >= 0
 
 The residual has the same prior everywhere (config engine.residual_prior_rate). Fitting jointly means the result
-does not depend on the order layers are removed; fitting beta on AIS-labelled covariates keeps the known layer
-from soaking up unexplained activity next to it.
+does not depend on the order layers are removed; fitting the betas on labelled covariates keeps the known
+layers from soaking up unexplained activity next to it.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 from scipy.special import logsumexp
-from scipy.stats import gamma
+from scipy.stats import chi2, gamma, norm, qmc
 
 from core.split import Split
 
-_GRID = 200  # numerical integration points for beta and for each residual, not a model setting
-_TINY = 1e-300  # keeps log(0) finite where beta and the residual are both 0
-# shortcut: one known covariate (ais_hours); a second one (fishing, #476) needs EM or sampling instead of a beta grid
+# numerical integration, not model settings: grid points per residual, sample points for the betas (a power of 2),
+# the fewest of them that may carry the answer, and the tail weight of the distribution they are drawn from
+_GRID, _POINTS, _MIN_EFFECTIVE, _T_DF = 200, 512, 100, 5
 
 
 @dataclass(frozen=True)
@@ -27,70 +30,161 @@ class Fit:
     residual: (
         pd.DataFrame
     )  # region_id, rate, lo, hi, looks: residual activity per region with its interval
+    # groups of layers the data cannot tell apart: only their summed contribution means anything, not each beta
+    tied: tuple[tuple[str, ...], ...] = ()
 
 
 def fit(
-    looks: pd.DataFrame, regions: pd.Series, split: Split, interval: float, prior_rate: float
+    looks: pd.DataFrame,
+    regions: pd.Series,
+    split: Split,
+    interval: float,
+    prior_rate: float,
+    known: Sequence[str] = ("ais_hours",),
 ) -> Fit:
     """Joint non-negative Poisson fit. Raises on looks at or after split.cutoff (split.assert_train first): callers pass
     split.train(looks). Every residual has the same exponential prior with mean prior_rate (engine.residual_prior_rate).
 
-    looks: engine/looks rows. regions: region_id per cell_id. Known covariates = config engine.known_layers.
-    Known-answer test: test_layers.py (residual recovered and not absorbed by the known layer next to it).
+    looks: engine/looks rows. regions: region_id per cell_id. known: the looks columns that are known layers (the keys
+    of config engine.known_layers); a missing or all-zero one raises.
+    Known-answer tests: test_layers.py (residual recovered and not absorbed by the known layers next to it) and
+    test_several_layers.py (each of two layers recovered; two copies of one layer reported as tied).
     """
     split.assert_train(looks)
     if not prior_rate > 0:
         raise ValueError(f"prior_rate must be positive, got {prior_rate}")
-    region = _region_of(looks, regions)
+    known = list(known)
+    if not known or len(set(known)) < len(known):
+        raise ValueError(f"known layers must be one or more different columns, got {known}")
+    if missing := [k for k in known if k not in looks]:
+        raise ValueError(f"looks have no column for known layers: {', '.join(missing)}")
+    region = pd.Categorical(_region_of(looks, regions), categories=pd.unique(regions))
     y = looks["y"].to_numpy(float)
     seen = (looks["exposure"] * looks["p_detect"]).to_numpy(float)
-    hours = looks["ais_hours"].to_numpy(float)
-    known = float((hours * seen).sum())
-    if known == 0:
-        raise ValueError("no look has AIS hours: the known layer cannot be fitted")
+    x = looks[known].to_numpy(float)
+    total = seen @ x
+    if (total == 0).any():
+        empty = ", ".join(k for k, t in zip(known, total, strict=True) if t == 0)
+        raise ValueError(f"no look has any activity in known layers: {empty}")
+    # Work in shares: the detections a layer would explain, over all detections. Puts every beta on one scale.
+    unit = max(y.sum(), 1) / total
 
-    # Given beta the regions are independent, so the posterior is exact on a grid: weigh each beta by how well it
-    # explains every region with that region's residual integrated out, then average the residuals over beta.
-    # Empty looks enter through `seen` and `known`; only looks with detections need the log term.
-    names = pd.unique(regions)
+    # Given the betas the regions are independent, so each residual is integrated out exactly on its own grid.
+    # Empty looks enter through `total` and `weight`; only looks with detections need the log term.
+    weights = np.bincount(region.codes, seen, len(region.categories)) + 1 / prior_rate
     parts = []
-    for name in names:
-        mine = region == name
-        hit = mine & (y > 0)
-        weight = seen[mine].sum() + 1 / prior_rate
-        parts.append((y[hit], hours[hit], weight, _rates(y[hit].sum(), weight)))
+    for code, weight in enumerate(weights):
+        hit = (region.codes == code) & (y > 0)
+        rows, which = np.unique(x[hit] * unit, axis=0, return_inverse=True)
+        n = np.bincount(which.ravel(), y[hit], len(rows))
+        parts.append((n, rows, weight, _rates(n.sum(), weight)))
+    model = _Marginal(parts, unit * total)
 
-    def log_post(betas: np.ndarray) -> list[np.ndarray]:
-        """Per region, log density over (beta, r) up to a constant; the shared beta term is added below."""
-        return [
-            np.array([np.log(b * h[:, None] + r + _TINY).T @ n for b in betas]) - rate * r
-            for n, h, rate, r in parts
-        ]
-
-    def beta_weight(betas: np.ndarray, logs: list[np.ndarray]) -> np.ndarray:
-        w = -betas * known + np.sum([logsumexp(g, axis=1) for g in logs], axis=0)
-        return np.exp(w - logsumexp(w))
-
-    betas = np.linspace(0, float(gamma.ppf(1 - 1e-9, 1 + y.sum(), scale=1 / known)), _GRID)
-    for _ in range(
-        2
-    ):  # zoom in: the first grid spans everything possible, beta's posterior is narrow
-        likely = betas[beta_weight(betas, log_post(betas)) > 1e-9]
-        step = betas[1] - betas[0]
-        betas = np.linspace(max(0.0, likely[0] - step), likely[-1] + step, _GRID)
-    logs = log_post(betas)
-    weight = beta_weight(betas, logs)
-
+    best, top = model.peak()
+    points, w, logs = _sample(model, best)
     rows = []
-    for name, (*_, r), g in zip(names, parts, logs, strict=True):
-        density = weight @ np.exp(g - logsumexp(g, axis=1, keepdims=True))
-        rows.append((name, *_summary(density, r, interval), int((region == name).sum())))
+    for i, (name, (*_, r)) in enumerate(zip(region.categories, parts, strict=True)):
+        g = logs[:, i]  # one row per point: log density over this region's residual grid
+        density = w @ np.exp(g - logsumexp(g, axis=1, keepdims=True))
+        rows.append((name, *_summary(density, r, interval), int((region.codes == i).sum())))
     residual = pd.DataFrame(rows, columns=["region_id", "rate", "lo", "hi", "looks"])
-    return Fit({"ais_hours": float(weight @ betas)}, residual)
+    beta = dict(zip(known, (w @ points * unit).tolist(), strict=True))
+    return Fit(beta, residual, _tied(model, top, known, interval))
+
+
+class _Marginal:
+    """Log posterior of the betas with every region's residual integrated out. It is concave, so it has one peak."""
+
+    def __init__(self, parts: list, cost: np.ndarray):
+        self.parts, self.cost = parts, cost  # cost: expected detections per unit of each beta
+
+    def regions(self, b: np.ndarray) -> np.ndarray:
+        """One row per region, log density over its residual grid up to a constant, without the shared beta term."""
+        return np.array(
+            [n @ np.log((x @ b)[:, None] + r) - rate * r for n, x, rate, r in self.parts]
+        )
+
+    def slopes(self, b: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+        """(log posterior, gradient, curvature = minus its second derivative) at b."""
+        logs = self.regions(b)
+        slope, curve = -self.cost.copy(), np.zeros((len(b), len(b)))
+        for (n, x, _, r), g in zip(self.parts, logs, strict=True):
+            p = np.exp(g - logsumexp(g))
+            pull = 1 / ((x @ b)[:, None] + r)
+            s = (n[:, None] * pull).T @ x  # per residual value, the slope in each beta
+            mean = p @ s
+            slope += mean
+            curve += (x * (n * (pull**2 @ p))[:, None]).T @ x - (s - mean).T @ (s * p[:, None])
+        return float(np.asarray(logsumexp(logs, axis=1)).sum() - self.cost @ b), slope, curve
+
+    def peak(self, without: Sequence[int] = ()) -> tuple[np.ndarray, float]:
+        """(betas, log posterior) at the highest point, with the layers in `without` held at 0."""
+        k = len(self.cost)
+
+        def down(b):
+            value, slope, _ = self.slopes(b)
+            return -value, -slope
+
+        bounds = [(0, 0 if i in without else None) for i in range(k)]
+        start = np.array([0.0 if i in without else 1 / (k + 1) for i in range(k)])
+        found = minimize(down, start, jac=True, method="L-BFGS-B", bounds=bounds)
+        if not np.isfinite(found.fun):
+            raise RuntimeError(f"the known layers' fit did not converge: {found.message}")
+        return found.x, -float(found.fun)
+
+
+def _sample(model: _Marginal, centre: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Points (one row of betas each), the weights that average over the betas' posterior, and model.regions at each
+    point. Importance sampling from a Student t around the peak, re-centred on its own result until enough points
+    count. Same points every run."""
+    k = len(centre)
+    u = qmc.Sobol(k + 1, rng=np.random.default_rng(0)).random(_POINTS)
+    noise = norm.ppf(u[:, :k]) * np.sqrt(_T_DF / chi2.ppf(u[:, k:], _T_DF))
+    log_q = -(_T_DF + k) / 2 * np.log1p((noise**2).sum(axis=1) / _T_DF)
+    # adding 1 keeps identical layers finite: a share cannot be uncertain by more than about 1
+    cov = np.linalg.inv(model.slopes(centre)[2] + np.eye(k))
+    for _ in range(10):
+        points = centre + noise @ np.linalg.cholesky(cov).T
+        inside = (points >= 0).all(axis=1)
+        points = points[inside]
+        logs = np.array([model.regions(p) for p in points])
+        w = np.asarray(logsumexp(logs, axis=2)).sum(axis=1) - points @ model.cost - log_q[inside]
+        w = np.exp(w - logsumexp(w))
+        if 1 / (w**2).sum() >= _MIN_EFFECTIVE:
+            return points, w, logs
+        centre = w @ points
+        cov = (points - centre).T @ ((points - centre) * w[:, None])
+    raise RuntimeError("the known layers' posterior could not be sampled: too few points count")
+
+
+def _tied(
+    model: _Marginal, top: float, known: list[str], interval: float
+) -> tuple[tuple[str, ...], ...]:
+    """Smallest groups of layers where any one can go without a noticeable loss, but not all of them together.
+    Noticeable: a likelihood ratio past the `interval` point of its null. The loss beyond what the layers cost one by
+    one is what counts, so two weak but different layers are not called tied."""
+    noticeable = chi2.ppf(interval, 1) / 2
+    if len(known) == 1:
+        return ()
+    alone = {i: top - model.peak([i])[1] for i in range(len(known))}
+    spare = [i for i, loss in alone.items() if loss < noticeable]
+    groups: list[tuple[int, ...]] = []
+    for size in range(2, len(spare) + 1):
+        for group in combinations(spare, size):
+            if any(set(g) <= set(group) for g in groups):
+                continue
+            if top - model.peak(group)[1] - sum(alone[i] for i in group) > noticeable:
+                groups.append(group)
+    return tuple(tuple(known[i] for i in g) for g in groups)
+
+
+def known_rate(model: Fit, looks: pd.DataFrame) -> pd.Series:
+    """Per look: activity from all known layers together, before exposure x p_detect."""
+    return looks[list(model.beta)] @ pd.Series(model.beta)
 
 
 def _rates(detections, weight) -> np.ndarray:
-    """Grid midpoints covering every residual rate these detections allow, whatever the known layer explains."""
+    """Grid midpoints covering every residual rate these detections allow, whatever the known layers explain."""
     upper = gamma.ppf(1 - 1e-9, 1 + detections, scale=1 / weight)
     return (np.arange(_GRID) + 0.5) * upper / _GRID
 
@@ -105,8 +199,8 @@ def _summary(density: np.ndarray, r: np.ndarray, interval: float) -> tuple[float
 def residual_rates(
     place, y, known_rate, seen, n_places: int, interval: float, prior_rate: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(rate, lo, hi) of the residual at each place once the known layer is fitted. One entry per look: place is
-    0 .. n_places - 1, known_rate the known layer's activity, seen is exposure x p_detect. Same prior as fit; a place
+    """(rate, lo, hi) of the residual at each place once the known layers are fitted. One entry per look: place is
+    0 .. n_places - 1, known_rate the known layers' activity, seen is exposure x p_detect. Same prior as fit; a place
     with no looks gets the prior back."""
     place, y, known_rate = np.asarray(place), np.asarray(y, float), np.asarray(known_rate, float)
     weight = np.bincount(place, seen, n_places) + 1 / prior_rate
@@ -134,7 +228,7 @@ def expected(model: Fit, looks: pd.DataFrame, regions: pd.Series) -> pd.DataFram
     rate = model.residual.set_index("region_id")["rate"]
     return pd.DataFrame(
         {
-            "mu_known": model.beta["ais_hours"] * looks["ais_hours"] * seen,
+            "mu_known": known_rate(model, looks) * seen,
             "mu_residual": rate.reindex(_region_of(looks, regions)).to_numpy() * seen,
         },
         index=looks.index,

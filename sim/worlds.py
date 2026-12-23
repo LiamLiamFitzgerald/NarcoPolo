@@ -109,6 +109,26 @@ def known_plus_residual(seed: int, *, n_days: int, beta: float, hotspot_rate: fl
     return World(cells, looks, {"beta": beta, "residual": residual, "regions": regions})
 
 
+def two_known_layers(seed: int, *, n_days: int, betas: dict[str, float], hotspot: float) -> World:
+    """A cargo ground and a fishing ground with a residual hotspot between them, and a quiet region. Both layers'
+    hours spill into the hotspot and into each other's ground. betas: detections per ais_hours and per fishing_hours.
+    truth: {"residual": pd.Series rate per region_id, "regions": pd.Series region_id per cell_id}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(12, 4)  # four 3 x 4 blocks, left to right
+    names = np.array(["cargo", "hotspot", "fishing", "quiet"])
+    block = cells["x_m"].to_numpy() // CELL_M // 3
+    passes = _passes(rng, cells, n_days)
+    mine = block[passes["cell"]]
+    mean_hours = {"ais_hours": [20.0, 4.0, 2.0, 0.5], "fishing_hours": [2.0, 4.0, 10.0, 0.5]}
+    hours = {k: np.array(m)[mine] * rng.gamma(2.0, 0.5, len(mine)) for k, m in mean_hours.items()}
+    residual = pd.Series([0.0, hotspot, 0.0, 0.0], index=names)
+    activity = residual.to_numpy()[mine] + sum(betas[k] * h for k, h in hours.items())
+    looks = _look(rng, passes, activity, hours["ais_hours"])
+    looks["fishing_hours"] = hours["fishing_hours"]
+    regions = pd.Series(names[block], index=cells["cell_id"], name="region_id")
+    return World(cells, looks, {"residual": residual, "regions": regions})
+
+
 def recurring_burst(
     seed: int, *, n_regions: int, n_days: int, extra: float, period_days: float | None
 ) -> World:
@@ -187,3 +207,39 @@ def orbit(seed: int, *, n_days: int, shift_day: int) -> tuple[pd.DataFrame, pd.D
     return pd.concat(dets, ignore_index=True), pd.DataFrame(
         rows, columns=["date", "hour", "footprint"]
     )
+
+
+def lane_and_anchorage(
+    seed: int, *, n_days: int, shift_cells: int
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """AIS presence (reference/presence_2km rows) for a diagonal lane under way and an anchorage of stopped ships, over
+    a thin scatter of both. The anchorage moves shift_cells east halfway through the days.
+    truth: {"lane": cell_ids, "anchorage": (cell_ids first half, cell_ids second half)}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(30, 20)
+    x, y = cells["x_m"].to_numpy() // CELL_M, cells["y_m"].to_numpy() // CELL_M
+    ids = cells["cell_id"].to_numpy()
+    off = np.abs(x - y)
+    lane = np.select([off == 0, off == 1], [2.0, 1.0], 0.0)  # busiest along the middle
+    early, late = ((x >= a) & (x < a + 4) & (y >= 3) & (y < 6) for a in (16, 16 + shift_cells))
+    rows = []
+    for day in range(n_days):
+        for speed_bin, hours in (
+            ("10-15", lane),
+            ("<2", 10.0 * (late if day >= n_days / 2 else early)),
+        ):
+            seen = hours * rng.gamma(2.0, 0.5, len(cells)) + 0.5 * (rng.random(len(cells)) < 0.01)
+            rows.append(
+                pd.DataFrame(
+                    {
+                        "cell_id": ids,
+                        "date": START + pd.Timedelta(days=day),
+                        "vessel_type": "cargo",
+                        "speed_bin": speed_bin,
+                        "hours": seen,
+                    }
+                )
+            )
+    presence = pd.concat(rows, ignore_index=True)
+    truth = {"lane": set(ids[lane > 0]), "anchorage": (set(ids[early]), set(ids[late]))}
+    return presence[presence["hours"] > 0].reset_index(drop=True), truth

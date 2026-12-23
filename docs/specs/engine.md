@@ -16,26 +16,30 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 
 | Stage | Function | Reads | Writes | Test |
 | --- | --- | --- | --- | --- |
-| Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst`, `small_hotspot` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
+| Planted worlds | `sim/worlds.py`: `constant_rate`, `planted_regions`, `known_plus_residual`, `recurring_burst`, `small_hotspot`, `two_known_layers` | – | `World(cells, looks, truth)` | `sim/tests/test_worlds.py` |
 | Looks | `engine/looks.py: build(split)`, `with_detections(split)`, `engine/gfw.py: passes` | `reference/presence_2km` and either (`s1`) `coverage/exposure`, `detect/detections`, `reports/detect_prob.json` or (`gfw`) `raw/gfw_sar.parquet`, `reference/cells` | `engine/looks` | `engine/tests/test_looks.py` |
 | Observation (layer 2) | `engine/observation.py: fit_rate` (`expected`, `loglik` are done) | – | – | `engine/tests/test_observation.py` |
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
-| Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual)` | `engine/tests/test_layers.py` |
+| Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual, tied)` | `engine/tests/test_layers.py`, `test_several_layers.py` |
 | Sightings (#604) | `engine/sightings.py: build`, `engine/sky.py` | detections and looks, regions, fit, `reference/cells` | `engine/sightings` | `engine/tests/test_sightings.py`, `test_sky.py` |
 | Maps | `engine/maps.py: build` | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
 | Evidence (layer 5) | `engine/evidence.py: residual_llr`, `fold`, `null_threshold` | looks, fit | `engine/evidence` | `engine/tests/test_evidence.py` |
+| Behaviour maps (#603) | `engine/behaviours.py: run(split)`; `python -m engine.behaviours`, not part of `make engine` | `reference/presence_2km` | `engine/behaviours`, `engine/shapes` | `engine/tests/test_behaviours.py` |
 | Wiring | `engine/__init__.py: run(split)`; `make engine` runs it up to the snapshot date | all of the above | all engine stage files | `engine/tests/test_run.py` |
 
-Schemas for `engine/looks`, `engine/regions`, `engine/sightings`, `engine/maps` and `engine/evidence` are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
+Schemas for every engine stage file are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
 
 ## The model
 
 ```
-E[y_look] = (beta · ais_hours + r[region]) · exposure · p_detect      beta >= 0, r >= 0
+E[y_look] = (Σ beta[k] · known[k] + r[region]) · exposure · p_detect      every beta >= 0, r >= 0
 r ~ exponential prior with mean engine.residual_prior_rate, identical in every region
 ```
 
-- **Joint fit.** Fit `beta` and every `r` together as a non-negative Poisson model (EM or projected Newton; your choice, tested by `test_layers.py`). Don't remove the known layer first and then fit the residual: the result would depend on the order.
+- **Joint fit.** All betas and every `r` are fitted together as a non-negative Poisson model. Layers are never removed one after another: the result would depend on the order. Each region's residual is integrated out exactly; the betas are averaged over their posterior by importance sampling around its single peak, with the same points every run (`test_layers.py`, `test_several_layers.py`).
+- **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS vessel types it adds up. The layer becomes one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer that doesn't come from AIS types (fixed objects, #581) needs its own source in `looks.build`, but the fit takes any non-negative column. A layer with no data raises, and looks outside any layer's own dates are dropped and logged. Regions are still drawn from `ais_hours` only (#595).
+- **Layers too alike to separate are reported.** `Fit.tied` lists the smallest groups where any one layer can go without a noticeable loss but not all together, noticeable meaning past the `interval` point of a likelihood ratio. The run logs a warning; only the group's sum means anything, not each beta.
+- **Betas run a little low** (about 6% in the two-layer test worlds, 11% with one layer), because the residual's prior is never exactly 0 and takes a share of what a layer explains.
 - **Not absorbed.** A residual hotspot next to a busy AIS ground must stay in the residual. This is the key test.
 - **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual.
 - **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same prior everywhere. The fit stays per region.
@@ -93,6 +97,16 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
   The code keeps its budget on Poisson noise. Real traffic is clumpier, and *burst* then fires about three times too often: most of those flags are single busy days in large regions. Until #559 is fixed, read a one-day burst flag with care. The `days` scramble says nothing about excess or cluster, because each cell keeps its total. Sentinel-1's tracks moved in late June 2026, so days are only swapped within either side of that date and a change between the two can remain.
 - **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
 - **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
+
+## Behaviour maps
+
+What boats do and where, from AIS alone (#603). A map, and an input for regions (#595); nothing here enters the fit.
+
+- **A behaviour** is a vessel type and an activity: `stopped`, `slow` or `under_way`, cut at `engine.behaviours.speed_cuts_kn`. A cut-off that falls inside one of GFW's speed bins raises. Any vessel type in the presence data gets its own behaviours.
+- **A shape** is a connected piece (edges or corners touch) of the smallest set of cells holding `shape_share` of a behaviour's hours in a period of `period_days`. Periods count from the first day of data, so later data never renames earlier shapes; the last one is usually short, and `days` says so.
+- **Following a shape.** It keeps the id of the shape it shares most cells with one period earlier; `cells` and `moved_m` then show it grow and move. `before` and `after` are `same` only when each overlaps nothing else, and `ambiguous` for a split or a merge. A move clear of the old cells reads as `vanished` and `appeared`. So does a place that skips a period: it returns under a new id.
+- **Sparse behaviours need longer periods.** On West Cork cargo, 30 days is enough for stopped ships (about 4 shapes). Ships under way break into about 130 pieces, 60% of them one cell; over a year the main lane is one shape with three quarters of the hours.
+- **The three config values are `null`** until Liam decides them, and only this stage raises.
 
 ## Held-out scoreboard (#567)
 

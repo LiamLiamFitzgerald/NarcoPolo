@@ -33,7 +33,11 @@ def run(split: Split) -> None:
     lk, dets = looks.with_detections(split)
     io.write_stage("engine/looks", lk, provenance)
     region, model, found = judge(lk, split, cfg)
-    log.info("known layer: %s detections per unit", model.beta)
+    log.info("known layers: %s detections per unit", model.beta)
+    for group in model.tied:
+        log.warning(
+            "known layers %s cannot be told apart: only their sum means anything", " + ".join(group)
+        )
     mu = layers.expected(model, lk, region)
     seen = sightings.build(dets, lk, region, mu)
     io.write_stage("engine/sightings", seen, provenance)
@@ -53,7 +57,9 @@ def judge(
     (validate/noise.py) runs the same chain as the engine."""
     e = cfg["engine"]
     region = _regions(lk, e["n_regions"], cfg["seed"])
-    model = layers.fit(lk, region, split, cfg["interval"], e["residual_prior_rate"])
+    model = layers.fit(
+        lk, region, split, cfg["interval"], e["residual_prior_rate"], list(e["known_layers"])
+    )
     found = evidence.table(
         lk,
         region,
