@@ -38,7 +38,7 @@ test:
 	uv run ruff format --check .
 	uv run basedpyright
 	uv run tach check
-	uv run pytest -q --tb=short
+	uv run pytest -q --tb=short -n auto --dist worksteal
 
-test-slow:  ## the slow tests (whole simulated seasons, ~5 min); CI runs them after merges
-	uv run pytest -q --tb=short -m slow
+test-slow:  ## the slow tests (whole simulated seasons); CI runs them after merges
+	uv run pytest -q --tb=short -n auto --dist worksteal -m slow

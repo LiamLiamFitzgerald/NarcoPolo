@@ -16,7 +16,7 @@ from core.config import load
 from core.grid import FINE, origin
 from core.schemas import check_raster
 from reference import masks as rm
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 def _read_chip(path: Path) -> tuple[np.ndarray, float, float]:
