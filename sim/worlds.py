@@ -109,6 +109,26 @@ def known_plus_residual(seed: int, *, n_days: int, beta: float, hotspot_rate: fl
     return World(cells, looks, {"beta": beta, "residual": residual, "regions": regions})
 
 
+def two_known_layers(seed: int, *, n_days: int, betas: dict[str, float], hotspot: float) -> World:
+    """A cargo ground and a fishing ground with a residual hotspot between them, and a quiet region. Both layers'
+    hours spill into the hotspot and into each other's ground. betas: detections per ais_hours and per fishing_hours.
+    truth: {"residual": pd.Series rate per region_id, "regions": pd.Series region_id per cell_id}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(12, 4)  # four 3 x 4 blocks, left to right
+    names = np.array(["cargo", "hotspot", "fishing", "quiet"])
+    block = cells["x_m"].to_numpy() // CELL_M // 3
+    passes = _passes(rng, cells, n_days)
+    mine = block[passes["cell"]]
+    mean_hours = {"ais_hours": [20.0, 4.0, 2.0, 0.5], "fishing_hours": [2.0, 4.0, 10.0, 0.5]}
+    hours = {k: np.array(m)[mine] * rng.gamma(2.0, 0.5, len(mine)) for k, m in mean_hours.items()}
+    residual = pd.Series([0.0, hotspot, 0.0, 0.0], index=names)
+    activity = residual.to_numpy()[mine] + sum(betas[k] * h for k, h in hours.items())
+    looks = _look(rng, passes, activity, hours["ais_hours"])
+    looks["fishing_hours"] = hours["fishing_hours"]
+    regions = pd.Series(names[block], index=cells["cell_id"], name="region_id")
+    return World(cells, looks, {"residual": residual, "regions": regions})
+
+
 def recurring_burst(
     seed: int, *, n_regions: int, n_days: int, extra: float, period_days: float | None
 ) -> World:

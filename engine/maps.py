@@ -10,7 +10,7 @@ a region of a hundred (#488). Every cell starts from the same prior, wherever it
 import numpy as np
 import pandas as pd
 
-from engine.layers import Fit, residual_rates
+from engine.layers import Fit, known_rate, residual_rates
 
 _MONTHS = {
     "all": range(1, 13),
@@ -38,7 +38,7 @@ def build(
     if not looks["cell_id"].isin(regions.index).all():
         raise ValueError("looks contain cells that have no region")
     looks = looks.assign(
-        known=model.beta["ais_hours"] * looks["ais_hours"],
+        known=known_rate(model, looks),
         seen=looks["exposure"] * looks["p_detect"],
         month=pd.to_datetime(looks["date"]).dt.month,
     )
