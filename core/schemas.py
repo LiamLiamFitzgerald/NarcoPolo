@@ -411,15 +411,17 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
     "engine/evidence": _schema(  # one row per region and kind of evidence
         {
             "region_id": pa.Column(str, nullable=False),
-            "kind": _in("excess", "cluster", "recurrence"),
+            "kind": _in("excess", "cluster", "burst", "recurrence"),
             "llr": _num(ge=0),
             "threshold": _num(
                 ge=0
             ),  # from the region's own null at engine.false_alarms_per_region_year
             "flag": _flag(),  # llr > threshold: worth checking
+            "start_date": _date(nullable=True),  # burst only: its first day
             "period_days": _num(nullable=True, ge=0),  # recurrence only
             "phase_days": _num(nullable=True, ge=0),
-            "window_days": _num(nullable=True, ge=0),
+            "window_days": _num(nullable=True, ge=0),  # recurrence and burst: how long it lasts
+            "cycles": _num(nullable=True, ge=0),  # recurrence only: cycles with a detection
             "cells": pa.Column(str, nullable=True),  # cluster only: its cell_ids, space-separated
         },
         _unique("region_id", "kind"),

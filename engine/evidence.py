@@ -42,17 +42,41 @@ class Fold:
     period_days: float
     phase_days: float
     window_days: float
+    cycles: int  # how many separate cycles have a detection inside the window
 
 
-def fold(days, y, mu, periods, windows) -> Fold:
+def fold(days, y, mu, periods, windows, drop_best: bool = False) -> Fold:
     """Best phase-folded excess: for each period, phase (1-day steps) and window, the residual_llr of the looks
-    that fall inside the window. days: day number of each look; mu: expected detections without the burst."""
+    that fall inside the window. days: day number of each look; mu: expected detections without the burst.
+
+    drop_best: score each trial without its busiest cycle, so one busy day cannot pass as a rhythm (#601)."""
     d, seen, want = _daily(days, y, mu)
     grid, inside = _windows(d, periods, windows)
-    llr = _excess(inside @ seen, inside @ want)
+    llr = _fold_llr(d, grid, inside, seen[:, None], want, drop_best)[:, 0]
     best = int(llr.argmax())
     period, phase, window = grid[best]
-    return Fold(float(llr[best]), float(period), float(phase), float(window))
+    hit = (inside[best] > 0) & (seen > 0)
+    cycles = len(np.unique((d[hit] - phase) // period))
+    return Fold(float(llr[best]), float(period), float(phase), float(window), cycles)
+
+
+def _fold_llr(d, grid, inside, seen, want, drop_best: bool) -> np.ndarray:
+    """Excess of each trial (rows) for each column of seen (look days x worlds)."""
+    if not drop_best:
+        return _excess(inside @ seen, (inside @ want)[:, None])
+    out = np.zeros((len(grid), seen.shape[1]))
+    for i, (period, phase, _) in enumerate(grid):
+        at = np.flatnonzero(inside[i])
+        if not len(at):
+            continue
+        # look days are in order, so each cycle is one run of rows
+        first = np.flatnonzero(np.diff((d[at] - phase) // period, prepend=-np.inf))
+        got = np.add.reduceat(seen[at], first, axis=0)
+        mu = np.add.reduceat(want[at], first)
+        # leave each cycle out in turn and keep the weakest: no single cycle can carry a rhythm
+        rest = _excess(got.sum(axis=0) - got, (mu.sum() - mu)[:, None])
+        out[i] = rest.min(axis=0)
+    return out
 
 
 def _daily(days, y, mu) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -74,7 +98,15 @@ def _windows(d: np.ndarray, periods, windows) -> tuple[np.ndarray, np.ndarray]:
 
 
 def null_threshold(
-    days, y, mu, periods, windows, rate: float, n_shuffles: int, rng: np.random.Generator
+    days,
+    y,
+    mu,
+    periods,
+    windows,
+    rate: float,
+    n_shuffles: int,
+    rng: np.random.Generator,
+    drop_best: bool = False,
 ) -> float:
     """The fold llr this region exceeds by chance at `rate`: the (1 - rate) quantile of fold().llr over
     n_shuffles redraws of its detections from Poisson(mu), on its own look days.
@@ -84,10 +116,53 @@ def null_threshold(
     traffic clumpier than Poisson, raises false alarms.
     """
     d, _, want = _daily(days, y, mu)
-    _, inside = _windows(d, periods, windows)
+    grid, inside = _windows(d, periods, windows)
     drawn = rng.poisson(want[:, None], (len(d), n_shuffles))
-    best = _excess(inside @ drawn, (inside @ want)[:, None]).max(axis=0)
+    best = _fold_llr(d, grid, inside, drawn, want, drop_best).max(axis=0)
     return float(np.quantile(best, 1 - rate))
+
+
+@dataclass(frozen=True)
+class Burst:
+    llr: float
+    start_day: float
+    length_days: float
+
+
+def burst(days, y, mu) -> Burst:
+    """The one-off stretch of days with the strongest excess (Kulldorff's scan, over time). Windows start on a look
+    day and last 1, 2, 4, ... days, up to half the time watched, so a busy day and a busy season are both found."""
+    d, seen, want = _daily(days, y, mu)
+    spans = _spans(d)
+    llr = np.array([_excess(_within(seen, e), _within(want, e)) for _, e in spans])
+    k, i = np.unravel_index(llr.argmax(), llr.shape)
+    return Burst(float(llr[k, i]), float(d[i]), float(spans[k][0]))
+
+
+def burst_threshold(days, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator) -> float:
+    """The burst llr this region exceeds by chance at `rate`, from redraws as in null_threshold."""
+    d, _, want = _daily(days, y, mu)
+    drawn = rng.poisson(want[:, None], (len(d), n_shuffles))
+    best = np.zeros(n_shuffles)
+    for _, end in _spans(d):
+        got = _excess(_within(drawn, end), _within(want, end)[:, None])
+        best = np.maximum(best, got.max(axis=0))
+    return float(np.quantile(best, 1 - rate))
+
+
+def _spans(d: np.ndarray) -> list[tuple[int, np.ndarray]]:
+    """(length, end) per window length: a window starting on look day i covers look days i to end[i] - 1."""
+    out, length = [], 1
+    while length == 1 or length <= (d[-1] - d[0] + 1) / 2:
+        out.append((length, np.searchsorted(d, d + length)))
+        length *= 2
+    return out
+
+
+def _within(values: np.ndarray, end: np.ndarray) -> np.ndarray:
+    """Sum of values from each look day to its window's end."""
+    total = np.concatenate([np.zeros((1, *values.shape[1:])), values.cumsum(axis=0)])
+    return total[end] - total[:-1]
 
 
 @dataclass(frozen=True)
@@ -142,7 +217,19 @@ def excess_threshold(
     return float(np.quantile(_excess(drawn, np.full(n_shuffles, mu_total)), 1 - rate))
 
 
-KINDS = ("excess", "cluster", "recurrence")
+KINDS = ("excess", "cluster", "burst", "recurrence")
+_COLUMNS = [
+    "region_id",
+    "kind",
+    "llr",
+    "threshold",
+    "start_date",
+    "period_days",
+    "phase_days",
+    "window_days",
+    "cycles",
+    "cells",
+]
 
 
 def table(
@@ -155,14 +242,15 @@ def table(
     n_shuffles: int,
     rng: np.random.Generator,
 ) -> pd.DataFrame:
-    """engine/evidence rows: three questions per region, each against its own redrawn null.
+    """engine/evidence rows: four questions per region, each against its own redrawn null.
 
     excess: does the whole region hold more than the known layer plus the sea's average residual (one rate, the same
         everywhere)?
     cluster: does a group of its cells hold more than the region's own average?
-    recurrence: does its activity come back at a regular phase, beyond its own average?
+    burst: did it hold more than its own average for one stretch of days?
+    recurrence: does its activity come back at a regular phase, beyond its own average, even without its best cycle?
 
-    per_region_year false alarms are shared equally by the three over the years the looks span.
+    per_region_year false alarms are shared equally by the four over the years the looks span.
     """
     days = pd.to_datetime(looks["date"])
     years = ((days.max() - days.min()).days + 1) / 365.25
@@ -183,30 +271,23 @@ def table(
         cell = g.groupby("cell_id")[["y", "own"]].sum()
         x, y_m = np.array([centroid(str(c)) for c in cell.index]).T
         best = scan(x, y_m, cell["y"], cell["own"])
-        turn = fold(g["day"], g["y"], g["own"], periods, windows)
+        own = (g["day"], g["y"], g["own"])
+        once = burst(*own)
+        turn = fold(*own, periods, windows, drop_best=True)
         total = float((g["known"] + g["sea"]).sum())
         rows += [
-            (name, "excess", residual_llr(g["y"], g["known"], g["sea"]),
-             excess_threshold(total, rate, n_shuffles, rng), None, None, None, None),
-            (name, "cluster", best.llr, scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng),
-             None, None, None, " ".join(cell.index[best.cells])),
-            (name, "recurrence", turn.llr,
-             null_threshold(g["day"], g["y"], g["own"], periods, windows, rate, n_shuffles, rng),
-             turn.period_days, turn.phase_days, turn.window_days, None),
+            {"kind": "excess", "llr": residual_llr(g["y"], g["known"], g["sea"]),
+             "threshold": excess_threshold(total, rate, n_shuffles, rng)},
+            {"kind": "cluster", "llr": best.llr, "cells": " ".join(cell.index[best.cells]),
+             "threshold": scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng)},
+            {"kind": "burst", "llr": once.llr, "window_days": once.length_days,
+             "start_date": (days.min() + pd.Timedelta(days=once.start_day)).date(),
+             "threshold": burst_threshold(*own, rate, n_shuffles, rng)},
+            {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days,
+             "phase_days": turn.phase_days, "window_days": turn.window_days, "cycles": turn.cycles,
+             "threshold": null_threshold(*own, periods, windows, rate, n_shuffles, rng, drop_best=True)},
         ]  # fmt: skip
-    out = pd.DataFrame(
-        rows,
-        columns=[
-            "region_id",
-            "kind",
-            "llr",
-            "threshold",
-            "period_days",
-            "phase_days",
-            "window_days",
-            "cells",
-        ],
-    )
-    for c in ("period_days", "phase_days", "window_days"):
-        out[c] = out[c].astype(float)
+        for row in rows[-len(KINDS) :]:
+            row["region_id"] = name
+    out = pd.DataFrame(rows).reindex(columns=_COLUMNS)
     return out.assign(flag=out["llr"] > out["threshold"])
