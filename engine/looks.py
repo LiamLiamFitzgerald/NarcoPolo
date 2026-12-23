@@ -7,8 +7,9 @@ Two radar sources (config engine.radar_source), never mixed because they see dif
 
 Columns: cell_id, date, exposure (covered sea share of usable passes, summed over the day), p_detect (s1: the fitted
 curve in reports/detect_prob.json averaged over the length mix; gfw: 1, by the unit above), y (radar detections that
-day, every size, matched to AIS or not), ais_hours (AIS vessel-hours in the cell that day, the known layer's label). Cell-days with no usable pass have
-no row (Design principle 4).
+day, every size, matched to AIS or not), then one column per known layer, named as in config engine.known_layers: the
+AIS vessel-hours of its vessel types in the cell that day. Cell-days with no usable pass have no row (Design
+principle 4).
 """
 
 import json
@@ -51,7 +52,15 @@ def build(split: Split) -> pd.DataFrame:
 
     presence = io.read_stage("reference/presence_2km")
     presence = presence.assign(date=pd.to_datetime(presence["date"]).dt.date)
-    lo, hi = presence["date"].min(), presence["date"].max()
+    layers = {
+        name: presence[presence["vessel_type"].isin(types)]
+        for name, types in cfg["engine"]["known_layers"].items()
+    }
+    if empty := [name for name, rows in layers.items() if rows.empty]:
+        raise ValueError(f"reference/presence_2km has no rows for known layers: {', '.join(empty)}")
+    # days every layer has data for: outside a layer's own dates its hours are unknown, not 0
+    lo = max(rows["date"].min() for rows in layers.values())
+    hi = min(rows["date"].max() for rows in layers.values())
     known = passes["date"].between(lo, hi)
     if not known.all():
         log.warning(
@@ -62,12 +71,11 @@ def build(split: Split) -> pd.DataFrame:
         raise ValueError(f"no usable radar pass before {split.cutoff} with AIS data ({lo} to {hi})")
 
     looks = passes.groupby(_DAY, as_index=False)[["exposure", "seen"]].sum()
-    ships = presence[presence["vessel_type"].isin(cfg["p4"]["presence_vessel_types"])]
-    hours = ships.groupby(_DAY)["hours"].sum()
-    for name, daily in {"y": y, "ais_hours": hours}.items():
+    hours = {name: rows.groupby(_DAY)["hours"].sum() for name, rows in layers.items()}
+    for name, daily in {"y": y, **hours}.items():
         looks = looks.join(daily.rename(name), on=_DAY).fillna({name: 0.0})  # looked, none seen
     looks["p_detect"] = looks["seen"] / looks["exposure"]
-    return looks[[*_DAY, "exposure", "p_detect", "y", "ais_hours"]]
+    return looks[[*_DAY, "exposure", "p_detect", "y", *layers]]
 
 
 def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:

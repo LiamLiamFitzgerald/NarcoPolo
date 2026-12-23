@@ -312,7 +312,8 @@ engine:                       # engine v2, minimum version (docs/specs/engine.md
   gfw_swath_max_m: 280000     # Sentinel-1's swath is 250 km (ESA); recovered ones measure 248-252 km, shifted tracks together 340-410 km (#562)
   gfw_grid_deg: 0.01          # step of the grid GFW rounds radar positions to, read off the data-ireland-eu release (#562)
   gfw_margin_m: 400000        # #562: detections this far around the region show each pass along most of its track
-  known_layers: [cargo_carrier]   # AIS-labelled known behaviours; add fishing once #476's download exists
+  known_layers:                # looks column (must end in _hours): AIS vessel types it adds up. Fitted together (#584)
+    ais_hours: [cargo, carrier]   # as p4.presence_vessel_types (#239). Add fishing_hours: [fishing] once #583's download exists
   residual_prior_rate: 0.5    # boats per cell and looked day, the same everywhere. #492 (Liam, 22 Dec): a starting value; far lower ones shrink real hotspots
   n_regions: 40               # #492 (Liam, 22 Dec): a starting value
   min_looks_trusted: 60       # TODO(P1): looked days before a cell's residual is shown (design v2, "Maps to look at")
