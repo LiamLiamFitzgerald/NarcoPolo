@@ -426,6 +426,40 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
         },
         _unique("region_id", "kind"),
     ),
+    "engine/behaviours": _schema(  # #603: AIS hours per cell, period and behaviour; no row where none were seen
+        {
+            "period_start": _date(),
+            "vessel_type": pa.Column(str, nullable=False),  # as in reference/presence_2km
+            "activity": _in("stopped", "slow", "under_way"),
+            "cell_id": pa.Column(str, nullable=False),
+            "hours": _num(ge=0),
+            "shape_id": pa.Column(nullable=True),  # in engine/shapes; none outside every shape
+        },
+        _unique("period_start", "vessel_type", "activity", "cell_id"),
+    ),
+    "engine/shapes": _schema(  # #603: connected cells holding most of a behaviour's hours in a period
+        {
+            "period_start": _date(),
+            "days": _num(int, ge=1),  # days with AIS data; the last period is usually shorter
+            "vessel_type": pa.Column(str, nullable=False),
+            "activity": _in("stopped", "slow", "under_way"),
+            "shape_id": pa.Column(str, nullable=False),  # kept while it overlaps itself
+            "cells": _num(int, ge=1),
+            "hours": _num(ge=0),
+            "share": _prob(),  # of the behaviour's hours that period
+            "x_m": _num(),  # centre, weighted by hours
+            "y_m": _num(),
+            "moved_m": _num(nullable=True, ge=0),  # centre since the period before
+            # against the period before / after; none in the first / last one
+            "before": pa.Column(
+                checks=pa.Check.isin(["appeared", "same", "ambiguous"]), nullable=True
+            ),
+            "after": pa.Column(
+                checks=pa.Check.isin(["vanished", "same", "ambiguous"]), nullable=True
+            ),
+        },
+        _unique("period_start", "shape_id"),
+    ),
 }
 
 

@@ -87,6 +87,29 @@ VALID = {
         cycles=6.0,
         cells=None,
     ),
+    "engine/behaviours": row(
+        period_start=pd.Timestamp("2026-11-01").date(),
+        vessel_type="cargo",
+        activity="stopped",
+        cell_id="2000_0_0",
+        hours=12.0,
+        shape_id=None,
+    ),
+    "engine/shapes": row(
+        period_start=pd.Timestamp("2026-11-01").date(),
+        days=26,
+        vessel_type="cargo",
+        activity="stopped",
+        shape_id="cargo-stopped-1",
+        cells=3,
+        hours=40.0,
+        share=0.7,
+        x_m=1000.0,
+        y_m=1000.0,
+        moved_m=np.nan,
+        before="appeared",
+        after=None,
+    ),
     "coverage/exposure": row(
         cell_id="2000_0_0",
         pass_id="s1",
@@ -249,6 +272,8 @@ def test_every_schema_has_a_valid_example():
         ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
         ("engine/maps", {"season": "winter"}),
         ("engine/evidence", {"kind": "smuggling"}),
+        ("engine/behaviours", {"activity": "loitering"}),
+        ("engine/shapes", {"before": "vanished"}),
     ],
 )
 def test_broken_rule_is_rejected(name, bad):
@@ -287,6 +312,8 @@ def test_learning_columns_are_optional_but_checked():
         "engine/looks",
         "engine/maps",
         "engine/evidence",
+        "engine/behaviours",
+        "engine/shapes",
     ],
 )
 def test_one_row_per_key(name):  # #208
