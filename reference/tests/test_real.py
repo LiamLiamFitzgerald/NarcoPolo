@@ -16,7 +16,7 @@ from core import io
 from core.config import load
 from core.grid import FINE
 from reference import _real
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 pytestmark = pytest.mark.slow  # shared setup >= 12 s (28 Nov); run with `pytest -m slow`
 

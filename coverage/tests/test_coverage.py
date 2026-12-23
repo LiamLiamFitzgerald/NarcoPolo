@@ -11,7 +11,7 @@ from core import io
 from core.config import load
 from core.grid import FINE, origin
 from core.schemas import check
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 @pytest.fixture(scope="module")

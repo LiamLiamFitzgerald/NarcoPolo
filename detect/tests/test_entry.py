@@ -6,7 +6,7 @@ import pandas as pd
 
 from core import io
 from core.config import load
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 def _sim(tmp_path, monkeypatch):

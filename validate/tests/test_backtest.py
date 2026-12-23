@@ -5,7 +5,7 @@ import pytest
 
 from core import io
 from core.config import load
-from sim.simulate import simulate
+from sim.tests.season import simulate
 from validate.backtest import COLUMNS, backtest
 
 

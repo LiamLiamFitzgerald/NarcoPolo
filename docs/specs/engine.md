@@ -80,6 +80,29 @@ What boats do and where, from AIS alone (#603). A map, and an input for regions 
 - **Sparse behaviours need longer periods.** On West Cork cargo, 30 days is enough for stopped ships (about 4 shapes). Ships under way break into about 130 pieces, 60% of them one cell; over a year the main lane is one shape with three quarters of the hours.
 - **The three config values are `null`** until Liam decides them, and only this stage raises.
 
+## Held-out scoreboard (#567)
+
+`make score` (`validate/score.py`) fits every model in `MODELS` on the first half of `engine/looks` and scores the second by Poisson log-likelihood. `uv run python -m validate.score 2025-08-28 2026-02-26` tries other cutoffs. **A change to the model must beat the `engine` row**; add the new model as one entry.
+
+- **A model never gets the test detections.** It does get that day's AIS hours, so the score judges what the model makes of the ships, not a forecast of them.
+- **Two intervals.** `gain_lo`/`gain_hi` redraw whole weeks, `cells_lo`/`cells_hi` redraw cells. A gain should be above 0 in both: the second is wide when a few cells make all of it.
+- **`where_gain`** sets every model's total to the actual one in each week, so more satellites or a busier year can't produce it. Scores are also shown before and after the tracks moved (30 June 2026).
+
+West Cork, fitted before 27 Nov 2025, 1700 boats in 459,550 later looks:
+
+| Model | Expected boats | Gain over the engine | by weeks (90%) | by cells (90%) |
+| --- | --- | --- | --- | --- |
+| one rate everywhere | 1496 | -556 | -674 to -449 | -968 to -243 |
+| rate per region | 1498 | -218 | -309 to -139 | -430 to -38 |
+| **rate per cell, shrunk to its region** | 1512 | **+269** | 148 to 388 | 66 to 551 |
+| EWMA, frozen at the cutoff (made for a week ahead) | 1325 | -1916 | -2283 to -1595 | -2237 to -1565 |
+| engine | 1549 | 0 | | |
+| engine, residual per cell as on the map | 5965 | -1960 | -2192 to -1730 | -2187 to -1662 |
+
+- **The engine loses to each cell's own average**, at three cutoffs and on both sets of tracks. The gain is concentrated: one cell gives 122 of the 269 and the ten best cells more than all of it.
+- **The map's cell residuals add up to 3.5 times too many boats.** A prior mean of 0.5 boats per look is over 100 times the real average (0.003), and each quiet cell keeps a little of it. They do know where boats are (`where_gain` +169), so it is the level that is wrong.
+- **Splitting cargo hours into stopped, slow and under way does not help**: gain -0.1 (-3.1 to 3.0).
+
 ## Toy evidence (scratch simulation, 8 Dec)
 
 The toy had 190 busy regions and a look every 6–12 days. The old-style rank scoring never found a planted recurring burst. A blind phase-folding search with a null-calibrated threshold (1% false alarms, confirmed at 0.9%) found 40% of bursts at 5× normal and 87% at 10× normal. `test_evidence.py` encodes a looser version of the second result.

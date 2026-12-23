@@ -14,7 +14,7 @@ from core.config import load
 from core.crs import to_wgs84
 from core.grid import FINE, origin
 from reference import cells as rc
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 @pytest.fixture(scope="module")
