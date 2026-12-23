@@ -59,20 +59,39 @@ Liam's design v2 (8 Dec) already held most of this. The minimum version cut it d
 
 ### Where each idea stands
 
-| Idea | From | Built today | Work |
-| --- | --- | --- | --- |
-| Behaviours are the known layers: cargo, fishing, ferries, leisure, fixed objects, each with its own season | 8 Dec | One layer: total cargo hours, the same all year | #583, #584, #581, #591 |
-| Behaviours have shapes that change over time | 8 Dec | No. A first look at cargo stopped, slow and under way exists outside the repo | no issue yet |
-| Regions grouped by which behaviours happen there | 8 Dec | Grouped by average cargo hours and position only | #595 |
-| Patterns last different lengths, so bursts of any length are searched | 8 Dec | No. The scan covers space only, and the rhythm test tries fixed windows | #592, #601 |
-| A yearly repeat is a weak test with two years of data, and is reported as such | 8 Dec | No. Both rhythm flags in the first real run were yearly, and wrong | #601 |
-| Sighting record: what was seen, plus its context (depth, shore, tide, moon, wind) | 8 Dec | No. Sightings become counts | #589 covers tide and moon; the rest has no issue |
-| Behaviour cards: how well each sighting fits each behaviour | 8 Dec | No | no issue yet |
-| An innocent leftover becomes a new known layer | 8 Dec | No | #581 for fixed objects |
-| Forecast, patrol decision and outcomes fed back | 8 Dec | Only in the old pipeline | no issue yet |
-| Quiet places are watched for longer until there is enough to say something | 23 Dec | No | no issue yet |
-| Similar quiet places share evidence | 23 Dec | No | no issue yet |
-| Every place and period lands in one of five categories | 23 Dec | Only "too few looks" is separate | no issue yet |
+Checked line by line against both design docs on 23 Dec. Ideas are from 8 Dec unless marked.
+
+| Idea | Built | Work |
+| --- | --- | --- |
+| Every look counts, empty ones included; ignorance kept apart from quiet | done |  |
+| One flat prior for the leftover, fitted together with the known layers | done |  |
+| Real satellite footprints instead of a stand-in | done | #573 checks them |
+| Thresholds from each region's own null, never by hand | done | #566, #559 |
+| A rhythm needs more than one busy day; a yearly one is weak evidence with two years | in review | #601 |
+| Bursts of any length | in review for whole regions | #592 for small places |
+| Candidate periods averaged, so 15 and 30 days don't split the evidence; satellite rhythm as a control | no | #575 |
+| Several known layers: cargo, fishing, ferries, leisure, fixed objects | no, cargo only | #583, #584, #581 |
+| A layer for ordinary small boats without AIS, and maps of the share without AIS | no | #606 |
+| Known layers have seasons, and weights for depth, shore, port, weather, weekday | no | #591, #607 |
+| Behaviour shapes that change over time; regions grouped by behaviour | no | #603, #595 |
+| Sighting record with its context | no | #604, #589 |
+| Behaviour cards, stand-out score per sighting, card drift | no | #605 |
+| Calibrated probability, corrected for many tests | no | #610 |
+| An innocent leftover becomes a known layer; outcomes fed back | no | #614 |
+| Hotspots followed over time: how long, how often, what sets them off | no | #577, #617 |
+| Movement learned from AIS tracks | no | #618, later |
+| Forecast one to seven days ahead | old pipeline only | #612 |
+| Patrols to unexplained places, image requests to unseen ones | old pipeline only | #613 |
+| Simulated ordinary traffic matched to real maps, then power per behaviour | no | #616, #574, #576 |
+| Alarms per region checked against real history | no | #567, #615 |
+| Our own radar scenes, with detection rates by size and wind | no | #619, #365, #585, #588 |
+| Night lights, optical, and images on request | no | #586, #587, #620 |
+| Which data a paid product may use | no | #621 |
+| Retire U, L, S and the global thresholds | no | #622 |
+| Faster tests and one shared simulated season | in review | #596 |
+| *23 Dec:* quiet places are watched for longer | no | #608 |
+| *23 Dec:* similar quiet places share evidence | no | #609 |
+| *23 Dec:* every place and period in one of five categories, with a watch list | no | #611 |
 
 ### Three jobs for a factor
 
@@ -111,10 +130,10 @@ A regular smuggler can't become "normal": repeating only makes a pattern *named*
 
 1. Trust: noise test (#566), held-out test (#567), rhythm fault (#601).
 2. Behaviours: fishing data (#583), several layers at once (#584), fixed objects (#581), seasons (#591).
-3. Time: bursts of any length (#592), longer windows for quiet places.
-4. Sighting records and behaviour cards.
-5. Shared evidence between similar places.
-6. The five categories, then forecast and patrol decision.
+3. Time: bursts of any length (#592), longer windows for quiet places (#608).
+4. Sighting records (#604) and behaviour cards (#605).
+5. Shared evidence between similar places (#609).
+6. The five categories (#611), then forecast (#612) and patrol decision (#613).
 
 **Known-answer checks on real data:** the dates behind the rhythm flags match the Fastnet Race (29 July 2025), the Round Ireland Race (21 June 2026) and the Baltimore Regatta weekend (31 July 2026). A good version keeps finding all three as odd days. They are checks only, never tuning data.
 
