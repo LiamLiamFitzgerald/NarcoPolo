@@ -426,6 +426,32 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
         },
         _unique("region_id", "kind"),
     ),
+    "engine/sightings": _schema(  # #604: one row per detection counted in engine/looks; empty = no source for it
+        {
+            "cell_id": pa.Column(str, nullable=False),
+            "region_id": pa.Column(str, nullable=False),
+            "date": _date(),
+            "time_utc": _utc(),  # gfw: the start of the hour it was seen in
+            "x_m": _num(),  # gfw: the middle of its 0.01 degree grid cell
+            "y_m": _num(),
+            "weight": _prob(),  # what it adds to y in engine/looks: 1 for gfw, p_boat for s1
+            "length_m": _num(nullable=True, ge=0),
+            "matched": _flag_or_na(),  # to an AIS ship
+            "scene": pa.Column(str, nullable=True),  # the radar image, never a boat
+            "dist_coast_m": _num(ge=0),  # down to exclusion: its cell's, from reference/cells
+            "sea_frac": _prob(),
+            "inshore_frac": _prob(nullable=True),
+            "static_frac": _prob(nullable=True),
+            "lane": _flag_or_na(),
+            "anchorage": _flag_or_na(),
+            "port_zone": _flag_or_na(),
+            "exclusion": _flag_or_na(),
+            "sun_up": _flag_or_na(),  # NA: the sun rose or set within the hour it was seen in
+            "moon_phase": _prob(),  # 0 new, 0.25 first quarter, 0.5 full
+            "mu_known": _num(ge=0),  # expected detections in its whole look, not per detection
+            "mu_residual": _num(ge=0),
+        }
+    ),
 }
 
 

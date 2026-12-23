@@ -87,6 +87,9 @@ def test_a_simulated_season_runs_end_to_end(roots):
     assert len(grid) == 5 * looks["cell_id"].nunique()
     assert len(found) == len(evidence.KINDS) * cfg["engine"]["n_regions"]
     assert pd.to_datetime(looks["date"]).max() < pd.Timestamp(cutoff)
+    seen = io.read_stage("engine/sightings").groupby(["cell_id", "date"])["weight"].sum()
+    y = looks.set_index(["cell_id", "date"])["y"]
+    assert np.allclose(seen.reindex(y.index, fill_value=0.0), y) and seen.sum() > 0
     known = grid[(grid["season"] == "all") & (grid["known_rate"] > 0)]
     assert len(
         known
