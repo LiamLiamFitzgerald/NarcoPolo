@@ -3,7 +3,17 @@
 import numpy as np
 import pytest
 
-from engine.evidence import fold, null_threshold, residual_llr, scan, scan_threshold
+from engine.evidence import (
+    _count_excess,
+    _excess,
+    burst,
+    burst_threshold,
+    fold,
+    null_threshold,
+    residual_llr,
+    scan,
+    scan_threshold,
+)
 from sim.worlds import recurring_burst, small_hotspot
 
 PERIODS = np.arange(5.0, 60.01, 1.0)  # a blind search: the planted period is not on the list
@@ -23,6 +33,15 @@ def test_llr_known_values_and_refuses_an_impossible_expectation():
     assert residual_llr([21], [20.0], [0.0]) < 0.05
     with pytest.raises(ValueError, match="expected none"):
         residual_llr([1], [0.0], [0.0])
+
+
+def test_the_fast_excess_for_whole_counts_equals_the_exact_one():
+    """#570: the redraws use a lookup table; it must give the same scores, zeros and impossible rows included."""
+    rng = np.random.default_rng(0)
+    want = np.r_[0.0, rng.gamma(0.5, 4.0, 200)][:, None]
+    seen = rng.poisson(1.5 * want, (201, 300))
+    np.testing.assert_allclose(_count_excess(seen, want), _excess(seen, want), atol=1e-9)
+    assert not _count_excess(np.zeros((3, 2), int), np.ones((3, 1))).any()
 
 
 def test_llr_grows_with_a_planted_burst_and_stays_small_without_one():
@@ -82,6 +101,93 @@ def test_fold_finds_the_planted_window_and_uses_the_looks_not_the_days():
     assert f.llr == pytest.approx(150 * np.log(150 / 15) - 135)
     with pytest.raises(ValueError, match="no looks"):
         fold([], [], [], [7.0], WINDOWS)
+
+
+def _one_burst(seed, length, extra=20.0):
+    """A quiet year with one stretch of `length` days of extra activity: days, y, mu, its first day."""
+    w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
+    rng = np.random.default_rng(seed)
+    d, y, mu = _region(w, w.truth["regions"].iloc[0])
+    first = float(rng.choice(d[d < 300]))
+    on = (d >= first) & (d < first + length)
+    return d, y + rng.poisson(extra * on), mu, first
+
+
+def test_one_busy_day_is_a_burst_and_not_a_rhythm():
+    """#601: the Fastnet and Round Ireland races were flagged as yearly rhythms. 30 worlds, both tests at 5%."""
+    rng = np.random.default_rng(2)
+    rhythm, old, found = 0, 0, 0
+    for seed in range(30):
+        d, y, mu, first = _one_burst(seed, 1)
+        a = (PERIODS, WINDOWS, 0.05, 199, rng)
+        rhythm += fold(d, y, mu, PERIODS, WINDOWS, drop_best=True).llr > null_threshold(
+            d, y, mu, *a, drop_best=True
+        )
+        old += fold(d, y, mu, PERIODS, WINDOWS).llr > null_threshold(d, y, mu, *a)
+        b = burst(d, y, mu)
+        hit = b.start_day <= first < b.start_day + b.length_days
+        found += hit and b.length_days <= 8 and b.llr > burst_threshold(d, y, mu, 0.05, 199, rng)
+    assert old >= 24 and rhythm <= 5 and found >= 24
+
+
+def test_a_real_rhythm_survives_without_its_best_cycle():
+    rng = np.random.default_rng(3)
+    found = 0
+    for seed in range(20):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=20.0, period_days=29.53)
+        d, y, mu = _region(w, w.truth["region"])
+        f = fold(d, y, mu, PERIODS, WINDOWS, drop_best=True)
+        thr = null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng, drop_best=True)
+        found += f.llr > thr and f.cycles >= 3
+    assert found >= 14
+
+
+def test_dropping_the_best_cycle_has_a_known_answer():
+    """5 extra boats on days 3-5 of every 10, ten cycles: nine are left. One cycle alone scores nothing."""
+    days = np.arange(100.0)
+    y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
+    f = fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True)
+    assert f.llr == pytest.approx(135 * np.log(10) - 121.5) and f.cycles == 10
+    y = np.where(days == 50, 9.0, 0.0)
+    assert fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True).llr == 0
+
+
+def test_bursts_of_any_length_are_found_and_dated():
+    """A long, weak stretch and a short, strong one, 20 worlds each at 5%."""
+    rng = np.random.default_rng(4)
+    for length, extra in ((2, 20.0), (40, 4.0)):
+        found = 0
+        for seed in range(20):
+            d, y, mu, first = _one_burst(seed, length, extra)
+            b = burst(d, y, mu)
+            overlap = min(b.start_day + b.length_days, first + length) - max(b.start_day, first)
+            found += overlap > 0 and b.llr > burst_threshold(d, y, mu, 0.05, 199, rng)
+        assert found >= 14, (length, found)
+
+
+def test_burst_threshold_holds_its_false_alarm_rate():
+    """On null worlds, regions above their own 5% threshold: 2-9% (200 regions)."""
+    rng = np.random.default_rng(5)
+    over = []
+    for seed in range(10):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
+        for r in w.truth["regions"].unique():
+            d, y, mu = _region(w, r)
+            over.append(burst(d, y, mu).llr > burst_threshold(d, y, mu, 0.05, 199, rng))
+    assert 0.02 <= np.mean(over) <= 0.09
+
+
+def test_the_rhythm_threshold_without_the_best_cycle_holds_its_false_alarm_rate():
+    rng = np.random.default_rng(6)
+    over = []
+    for seed in range(5):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
+        for r in w.truth["regions"].unique():
+            d, y, mu = _region(w, r)
+            a = (PERIODS[::3], WINDOWS, 0.05, 199, rng)
+            thr = null_threshold(d, y, mu, *a, drop_best=True)
+            over.append(fold(d, y, mu, PERIODS[::3], WINDOWS, drop_best=True).llr > thr)
+    assert np.mean(over) <= 0.11  # 100 regions: 5% expected, 11% is the top of its 99% range
 
 
 def _cells(seed, extra):

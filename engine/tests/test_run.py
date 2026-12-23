@@ -26,7 +26,7 @@ def _table(w, expected, per_region_year, seed=0):
 
 
 def test_false_alarms_stay_within_the_yearly_budget():
-    """Null worlds of one year with a budget of 0.15 per region: each of the 3 tests flags about 5% of 200."""
+    """Null worlds of one year with a budget of 0.15 per region: each of the 4 tests flags about 4% of 200."""
     flags = []
     for seed in range(10):
         w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
@@ -75,7 +75,7 @@ def test_a_simulated_season_runs_end_to_end(roots):
     text = (
         io.CONFIG_PATH.read_text()
     )  # one short season: a yearly budget this small needs more redraws
-    io.CONFIG_PATH.write_text(text.replace("null_shuffles: 999", "null_shuffles: 1999"))
+    io.CONFIG_PATH.write_text(text.replace("null_shuffles: 999", "null_shuffles: 2999"))
     cfg = load(io.CONFIG_PATH)[0]
     simulate(cfg, cfg["seed"])
     cutoff = date.fromisoformat(json.loads(_report().read_text())["cutoff"])
@@ -85,7 +85,7 @@ def test_a_simulated_season_runs_end_to_end(roots):
     assert io.read_provenance("engine/maps") == "simulated"
     assert region["region_id"].nunique() == cfg["engine"]["n_regions"]
     assert len(grid) == 5 * looks["cell_id"].nunique()
-    assert len(found) == 3 * cfg["engine"]["n_regions"]
+    assert len(found) == len(evidence.KINDS) * cfg["engine"]["n_regions"]
     assert pd.to_datetime(looks["date"]).max() < pd.Timestamp(cutoff)
     known = grid[(grid["season"] == "all") & (grid["known_rate"] > 0)]
     assert len(
