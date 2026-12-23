@@ -89,7 +89,7 @@ def fit(
     return Fit({"ais_hours": float(weight @ betas)}, residual)
 
 
-def _rates(detections: float, weight: float) -> np.ndarray:
+def _rates(detections, weight) -> np.ndarray:
     """Grid midpoints covering every residual rate these detections allow, whatever the known layer explains."""
     upper = gamma.ppf(1 - 1e-9, 1 + detections, scale=1 / weight)
     return (np.arange(_GRID) + 0.5) * upper / _GRID
@@ -102,17 +102,21 @@ def _summary(density: np.ndarray, r: np.ndarray, interval: float) -> tuple[float
     return float(density @ r), float(lo), float(hi)
 
 
-def residual_rate(
-    y, known_rate, seen, interval: float, prior_rate: float
-) -> tuple[float, float, float]:
-    """(rate, lo, hi) of the residual behind some looks once the known layer is fitted: known_rate is its activity
-    in each look, seen is exposure x p_detect. Same prior as fit; no looks gives the prior back."""
-    y, known_rate = np.asarray(y, float), np.asarray(known_rate, float)
+def residual_rates(
+    place, y, known_rate, seen, n_places: int, interval: float, prior_rate: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(rate, lo, hi) of the residual at each place once the known layer is fitted. One entry per look: place is
+    0 .. n_places - 1, known_rate the known layer's activity, seen is exposure x p_detect. Same prior as fit; a place
+    with no looks gets the prior back."""
+    place, y, known_rate = np.asarray(place), np.asarray(y, float), np.asarray(known_rate, float)
+    weight = np.bincount(place, seen, n_places) + 1 / prior_rate
+    r = _rates(np.bincount(place, y, n_places)[:, None], weight[:, None])
+    log_density = -weight[:, None] * r
     hit = y > 0
-    weight = float(np.sum(seen)) + 1 / prior_rate
-    r = _rates(y.sum(), weight)
-    log_density = np.log(known_rate[hit, None] + r).T @ y[hit] - weight * r
-    return _summary(np.exp(log_density - logsumexp(log_density)), r, interval)
+    np.add.at(log_density, place[hit], np.log(known_rate[hit, None] + r[place[hit]]) * y[hit, None])
+    density = np.exp(log_density - logsumexp(log_density, axis=1, keepdims=True))
+    rate, lo, hi = np.array([_summary(d, x, interval) for d, x in zip(density, r, strict=True)]).T
+    return rate, lo, hi
 
 
 def _region_of(looks: pd.DataFrame, regions: pd.Series) -> np.ndarray:
