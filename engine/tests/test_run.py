@@ -75,7 +75,7 @@ def test_a_simulated_season_runs_end_to_end(roots):
     text = (
         io.CONFIG_PATH.read_text()
     )  # one short season: a yearly budget this small needs more redraws
-    io.CONFIG_PATH.write_text(text.replace("null_shuffles: 999", "null_shuffles: 1999"))
+    io.CONFIG_PATH.write_text(text.replace("null_shuffles: 999", "null_shuffles: 2999"))
     cfg = load(io.CONFIG_PATH)[0]
     simulate(cfg, cfg["seed"])
     cutoff = date.fromisoformat(json.loads(_report().read_text())["cutoff"])
