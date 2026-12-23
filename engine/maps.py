@@ -28,12 +28,13 @@ def build(
     min_looks: int,
     interval: float,
     prior_rate: float,
+    prior_shape: float = 1.0,
 ) -> pd.DataFrame:
     """engine/maps rows: cell_id, season, known_rate, residual_rate, residual_lo, residual_hi, looks, trusted.
 
     Every cell in regions gets a row per season, looked at or not. Rates are activity per looked day (before
     exposure x p_detect). A cell never looked at that season has an unknown (NaN) known_rate and the prior as its
-    residual. looks must be the ones the model was fitted on, or earlier. Known-answer test: test_maps.py.
+    residual (prior_rate and prior_shape: layers.learn_prior). looks must be the ones the model was fitted on, or earlier. Known-answer test: test_maps.py.
     """
     if not looks["cell_id"].isin(regions.index).all():
         raise ValueError("looks contain cells that have no region")
@@ -49,7 +50,14 @@ def build(
         lk = looks[looks["month"].isin(months)]
         n = np.bincount(lk["place"], minlength=len(order))
         rate, lo, hi = residual_rates(
-            lk["place"], lk["y"], lk["known"], lk["seen"], len(order), interval, prior_rate
+            lk["place"],
+            lk["y"],
+            lk["known"],
+            lk["seen"],
+            len(order),
+            interval,
+            prior_rate,
+            prior_shape,
         )
         parts.append(
             pd.DataFrame(
