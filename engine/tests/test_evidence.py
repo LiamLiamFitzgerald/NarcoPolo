@@ -8,6 +8,7 @@ from engine.evidence import (
     _excess,
     burst,
     burst_threshold,
+    clumpiness,
     fold,
     null_threshold,
     residual_llr,
@@ -175,6 +176,31 @@ def test_burst_threshold_holds_its_false_alarm_rate():
             d, y, mu = _region(w, r)
             over.append(burst(d, y, mu).llr > burst_threshold(d, y, mu, 0.05, 199, rng))
     assert 0.02 <= np.mean(over) <= 0.09
+
+
+def test_planted_clumpiness_comes_back():
+    """Counts that scatter (1 + c) times as much as Poisson, 5,000 days with 0.05 to 2 boats expected."""
+    rng = np.random.default_rng(8)
+    mu = rng.uniform(0.05, 2, 5000)
+    assert clumpiness(rng.poisson(mu), mu) < 0.05
+    for c in (0.15, 1.0):
+        assert clumpiness(rng.poisson(rng.gamma(mu / c, c)), mu) == pytest.approx(c, rel=0.25)
+
+
+def test_clumpy_traffic_does_not_raise_false_bursts():
+    """#559: normal traffic with clumpiness 1, 200 null regions at 5%. A Poisson threshold flags far too many."""
+    rng = np.random.default_rng(9)
+    plain, clumpy = [], []
+    for seed in range(10):
+        w = recurring_burst(seed, n_regions=20, n_days=365, extra=0.0, period_days=None)
+        regions = [_region(w, r) for r in w.truth["regions"].unique()]
+        regions = [(d, rng.poisson(rng.gamma(mu, 1.0)), mu) for d, _, mu in regions]
+        c = clumpiness(*(np.concatenate(z) for z in list(zip(*regions, strict=True))[1:]))
+        for d, y, mu in regions:
+            llr = burst(d, y, mu).llr
+            plain.append(llr > burst_threshold(d, y, mu, 0.05, 199, rng))
+            clumpy.append(llr > burst_threshold(d, y, mu, 0.05, 199, rng, c))
+    assert np.mean(plain) > 0.2 and 0.02 <= np.mean(clumpy) <= 0.09
 
 
 def test_the_rhythm_threshold_without_the_best_cycle_holds_its_false_alarm_rate():
