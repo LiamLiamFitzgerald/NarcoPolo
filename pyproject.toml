@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pandas-stubs", "types-pyyaml", "pytest", "ruff", "basedpyright", "tach"]
+dev = ["pandas-stubs", "types-pyyaml", "pytest", "pytest-xdist", "ruff", "basedpyright", "tach"]
 
 [tool.uv]
 # gfw-api-python-client 1.4 pins pandas~=2.3; we run it on pandas 3 instead (#213).

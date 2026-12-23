@@ -17,7 +17,7 @@ from core.grid import centroid
 from core.schemas import check
 from core.split import Split
 from core.tests.test_schemas import frame
-from engine.looks import build
+from engine.looks import build, with_detections
 from engine.tests.conftest import CURVE
 from sim.worlds import START, orbit
 
@@ -131,6 +131,15 @@ def test_a_known_layer_without_any_data_fails_loudly(stages):
         build(SPLIT)
 
 
+def test_the_detections_behind_y_come_back_one_by_one(stages):
+    """Our own scenes give no length and no AIS match, so those stay empty (#604)."""
+    looks, dets = with_detections(SPLIT)
+    assert looks.equals(build(SPLIT))
+    assert sorted(dets["weight"]) == [0.7, 1.0]  # not the ghost, the rough pass or the late one
+    assert set(dets["scene"]) == {"s1", "s2"} and set(dets["cell_id"]) == {A}
+    assert dets[["length_m", "matched"]].isna().all(axis=None)
+
+
 def test_looks_without_ais_data_are_dropped_not_zeroed(stages, caplog):
     presence = io.read_stage("reference/presence_2km")
     later = presence[pd.to_datetime(presence["date"]) > pd.Timestamp(DAY)]
@@ -160,7 +169,7 @@ def test_null_length_mix_and_a_curve_from_the_future_fail_loudly(stages):
 def test_simulated_season_gives_valid_looks_without_unlooked_days(roots):
     """A whole simulated season: only looked cell-days have a row, and every detection is counted.
     Detections per unit of exposure x p_detect are higher where AIS traffic is (#558)."""
-    from sim.simulate import simulate
+    from sim.tests.season import simulate
     from validate.detect_prob import _report
 
     cfg = load(io.CONFIG_PATH)[0]

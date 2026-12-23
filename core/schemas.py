@@ -409,6 +409,32 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             lambda df: df["residual_lo"] <= df["residual_hi"], error="residual_lo > residual_hi"
         ),
     ),
+    "engine/sightings": _schema(  # #604: one row per detection counted in engine/looks; empty = no source for it
+        {
+            "cell_id": pa.Column(str, nullable=False),
+            "region_id": pa.Column(str, nullable=False),
+            "date": _date(),
+            "time_utc": _utc(),  # gfw: the start of the hour it was seen in
+            "x_m": _num(),  # gfw: the middle of its 0.01 degree grid cell
+            "y_m": _num(),
+            "weight": _prob(),  # what it adds to y in engine/looks: 1 for gfw, p_boat for s1
+            "length_m": _num(nullable=True, ge=0),
+            "matched": _flag_or_na(),  # to an AIS ship
+            "scene": pa.Column(str, nullable=True),  # the radar image, never a boat
+            "dist_coast_m": _num(ge=0),  # down to exclusion: its cell's, from reference/cells
+            "sea_frac": _prob(),
+            "inshore_frac": _prob(nullable=True),
+            "static_frac": _prob(nullable=True),
+            "lane": _flag_or_na(),
+            "anchorage": _flag_or_na(),
+            "port_zone": _flag_or_na(),
+            "exclusion": _flag_or_na(),
+            "sun_up": _flag_or_na(),  # NA: the sun rose or set within the hour it was seen in
+            "moon_phase": _prob(),  # 0 new, 0.25 first quarter, 0.5 full
+            "mu_known": _num(ge=0),  # expected detections in its whole look, not per detection
+            "mu_residual": _num(ge=0),
+        }
+    ),
     "engine/evidence": _schema(  # one row per region and kind of evidence
         {
             "region_id": pa.Column(str, nullable=False),
@@ -426,6 +452,40 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "cells": pa.Column(str, nullable=True),  # cluster only: its cell_ids, space-separated
         },
         _unique("region_id", "kind"),
+    ),
+    "engine/behaviours": _schema(  # #603: AIS hours per cell, period and behaviour; no row where none were seen
+        {
+            "period_start": _date(),
+            "vessel_type": pa.Column(str, nullable=False),  # as in reference/presence_2km
+            "activity": _in("stopped", "slow", "under_way"),
+            "cell_id": pa.Column(str, nullable=False),
+            "hours": _num(ge=0),
+            "shape_id": pa.Column(nullable=True),  # in engine/shapes; none outside every shape
+        },
+        _unique("period_start", "vessel_type", "activity", "cell_id"),
+    ),
+    "engine/shapes": _schema(  # #603: connected cells holding most of a behaviour's hours in a period
+        {
+            "period_start": _date(),
+            "days": _num(int, ge=1),  # days with AIS data; the last period is usually shorter
+            "vessel_type": pa.Column(str, nullable=False),
+            "activity": _in("stopped", "slow", "under_way"),
+            "shape_id": pa.Column(str, nullable=False),  # kept while it overlaps itself
+            "cells": _num(int, ge=1),
+            "hours": _num(ge=0),
+            "share": _prob(),  # of the behaviour's hours that period
+            "x_m": _num(),  # centre, weighted by hours
+            "y_m": _num(),
+            "moved_m": _num(nullable=True, ge=0),  # centre since the period before
+            # against the period before / after; none in the first / last one
+            "before": pa.Column(
+                checks=pa.Check.isin(["appeared", "same", "ambiguous"]), nullable=True
+            ),
+            "after": pa.Column(
+                checks=pa.Check.isin(["vanished", "same", "ambiguous"]), nullable=True
+            ),
+        },
+        _unique("period_start", "shape_id"),
     ),
 }
 

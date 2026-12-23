@@ -55,9 +55,8 @@ jobs:
       - name: Module boundaries
         run: uvx tach check
 
-  tests:
-    # Every PR and every push (#423). Slow tests are in their own job below.
-    name: Types and tests
+  types:
+    name: Types
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,12 +65,42 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: uv sync --frozen
-      - name: Types
-        run: uv run basedpyright
+      - run: uv run basedpyright
+
+  fast-tests:
+    # Every PR and every push (#423). Slow tests are in their own job below.
+    # Two halves on two machines. The second is "everything the first leaves out", so a new folder is always tested.
+    name: Fast tests (${{ matrix.half }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - half: engine, forecast, fuse
+            paths: engine forecast fuse
+          - half: the rest
+            paths: --ignore=engine --ignore=forecast --ignore=fuse
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv sync --frozen
       - name: Tests (simulator only, no network; slow tests excluded by pyproject addopts)
-        run: uv run pytest -q --tb=short
+        run: uv run pytest -q --tb=short -n auto --dist worksteal --durations=10 ${{ matrix.paths }}
         env:
           NARCO_NO_NETWORK: "1"
+
+  tests:
+    # The one check people rely on: green only when every job above it passed (a skipped or cancelled one fails it).
+    name: Types and tests
+    needs: [types, fast-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Types and every test job passed
+        run: test "${{ needs.types.result }} ${{ needs.fast-tests.result }}" = "success success"
 
   slow-tests:
     name: Slow tests
@@ -85,7 +114,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: uv sync --frozen
       - name: Slow tests
-        run: uv run pytest -q --tb=short -m slow
+        run: uv run pytest -q --tb=short -n auto --dist worksteal --durations=10 -m slow
         env:
           NARCO_NO_NETWORK: "1"
 

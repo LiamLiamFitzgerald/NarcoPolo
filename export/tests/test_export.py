@@ -36,7 +36,7 @@ from export import (
     heatmap_values,
     scan_identities,
 )
-from sim.simulate import simulate
+from sim.tests.season import scored
 
 WEEK = "2026-W48"  # Monday 2026-11-23 to Sunday 2026-11-29
 
@@ -178,12 +178,9 @@ def world(tmp_path_factory):
     root = tmp_path_factory.mktemp("w")
     mp.setenv("NARCO_DATA", str(root / "data"))
     mp.setenv("NARCO_REPORTS", str(root / "reports"))
-    simulate(load(io.CONFIG_PATH)[0], 20261127)
-    import detectors
-    import fuse
-
-    detectors.run_cells()  # real fuse output: the simulator writes no fuse/* (#428)
-    fuse.run()
+    scored(
+        load(io.CONFIG_PATH)[0], 20261127
+    )  # detectors and fuse too: the simulator writes no fuse/* (#428)
     sites = io.read_stage("fuse/sites")
     s = sites.iloc[0]
     stop = lambda i, t, x, y: {"id": i, "arrival_utc": t, "dwell_h": 1.0, "x_m": x, "y_m": y}
@@ -708,15 +705,11 @@ def test_simulator_drop_site_card_recovers_p6_checks_and_pier_hours(tmp_path, mo
     # carries all three checks; every card's pier minutes are reference/travel_hours x 60, in top_piers order
     if "check_rare_slowdown" not in SCHEMAS["fuse/sites"].columns:
         pytest.skip("fuse/sites #320 columns (#360) not merged yet")
-    import detectors
-    import fuse
     from patrol import aircraft_plan, ship_plan
 
     monkeypatch.setenv("NARCO_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("NARCO_REPORTS", str(tmp_path / "reports"))
-    simulate(load(io.CONFIG_PATH)[0], 1)
-    detectors.run_cells()
-    fuse.run()
+    scored(load(io.CONFIG_PATH)[0], 1)
     ship_plan()
     aircraft_plan()
     snap = build_snapshot()

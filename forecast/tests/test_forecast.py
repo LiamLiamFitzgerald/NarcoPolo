@@ -358,7 +358,7 @@ def test_p1_simulator_runs_through_both_p5_run_entry_points(tmp_path, monkeypatc
     import forecast
     from core.config import load
     from core.io import CONFIG_PATH, ROOT, read_stage
-    from sim.simulate import simulate
+    from sim.tests.season import simulate
 
     monkeypatch.setenv("NARCO_DATA", str(tmp_path))
     cfg, _ = load(CONFIG_PATH)

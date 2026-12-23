@@ -35,7 +35,7 @@ from patrol import (
     two_opt,
 )
 from sim import patrol_outcome
-from sim.simulate import simulate
+from sim.tests.season import scored
 
 RES = 250.0
 KN12_M_PER_H = 12 * KN_MS * 3600
@@ -220,12 +220,9 @@ def world(tmp_path_factory):
     root = tmp_path_factory.mktemp("w")
     mp.setenv("NARCO_DATA", str(root / "data"))
     mp.setenv("NARCO_REPORTS", str(root / "reports"))
-    simulate(load(io.CONFIG_PATH)[0], 20261127)
-    import detectors
-    import fuse
-
-    detectors.run_cells()  # patrol plans on the real fuse/sites: the simulator writes none (#428)
-    fuse.run()
+    scored(
+        load(io.CONFIG_PATH)[0], 20261127
+    )  # detectors and fuse too: the simulator writes no fuse/* (#428)
     ship_plan()
     aircraft_plan()
     yield root, json.loads((root / "data" / "patrol" / "plan.json").read_text())

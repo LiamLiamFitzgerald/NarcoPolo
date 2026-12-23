@@ -124,6 +124,8 @@ validate:
   # #427 pass rules (reports/validation.json `checks`)
   recovery_max_rank: 1       # docs/specs/P1.md Validation table: the planted drop site ranks 1st
   recovery_rate_tol: 0.2     # docs/specs/P1.md Validation table: planted rates recovered within 20%
+  score_block_days: 7        # #567: the scoreboard redraws whole weeks, so days that share weather and traffic stay together
+  score_tracks_moved: "2026-06-30"  # #567: Sentinel-1's tracks moved and looks per month doubled; scores are also shown before and after
   interval_coverage_tol: null  # TODO(P1) #427: the spec says "about 0.9" (A14) with no tolerance; null = reported, no pass/fail
   quick:                     # #343: `make validate-quick`; the report says mode "quick" so it is never shown as the full result
     null_runs: 20            # TODO(P1): demo-speed value, not a calibrated choice (full: the spec's 200)
@@ -273,6 +275,9 @@ reads:
   engine/regions: [x0, y0, region_bbox, seed, engine]
   engine/maps: [x0, y0, region_bbox, split, interval, engine]
   engine/evidence: [x0, y0, region_bbox, split, seed, interval, engine]
+  engine/behaviours: [x0, y0, region_bbox, engine]   # #603
+  engine/shapes: [x0, y0, region_bbox, engine]
+  engine/sightings: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #604
 
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:
@@ -321,3 +326,7 @@ engine:                       # engine v2, minimum version (docs/specs/engine.md
   fold_windows_days: [3, 5]   # #492 (Liam, 22 Dec): burst lengths tried when phase-folding; a starting value, as in the toys
   false_alarms_per_region_year: 0.01  # #492 (Liam, 22 Dec): a starting value until a patrol service names its budget; sets every threshold
   null_shuffles: 999          # redraws per region for each null threshold, as p6's permutation test
+  behaviours:                 # #603: what boats do and where (python -m engine.behaviours); null until Liam decides, and only that stage raises
+    speed_cuts_kn: null       # TODO(P1): [stopped below, under way from], in knots, slow in between; each must be an edge of GFW's speed bins
+    period_days: null         # TODO(P1): length of the periods the shapes are drawn for
+    shape_share: null         # TODO(P1): share of a behaviour's hours its shapes hold, between 0 and 1

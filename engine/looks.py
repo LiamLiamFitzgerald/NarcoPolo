@@ -32,6 +32,8 @@ from engine import gfw
 
 log = logging.getLogger(__name__)
 _DAY = ["cell_id", "date"]
+# one row per detection; weight is what it adds to y. A column its source does not have is empty.
+_DET = [*_DAY, "time_utc", "x_m", "y_m", "weight", "length_m", "matched", "scene"]
 
 
 def build(split: Split) -> pd.DataFrame:
@@ -40,15 +42,21 @@ def build(split: Split) -> pd.DataFrame:
     Raises if an input is missing or nothing usable is left; never returns an empty frame that looks real.
     Known-answer tests: test_looks.py.
     """
+    return with_detections(split)[0]
+
+
+def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(build's looks, the detections counted in their y): `weight` summed per cell and day is y (#604)."""
     cfg, _ = load(io.CONFIG_PATH)
     source = cfg["engine"]["radar_source"]
     if source not in _SOURCES:
         raise ValueError(
             f"config engine.radar_source must be one of {sorted(_SOURCES)}, got {source!r}"
         )
-    passes, y = _SOURCES[source](
+    passes, dets = _SOURCES[source](
         cfg, split
-    )  # cell_id, date, exposure, seen per cell and pass; y per cell-day
+    )  # cell_id, date, exposure, seen per cell and pass; _DET per detection inside one
+    y = dets.groupby(_DAY)["weight"].sum()
 
     presence = io.read_stage("reference/presence_2km")
     presence = presence.assign(date=pd.to_datetime(presence["date"]).dt.date)
@@ -75,10 +83,10 @@ def build(split: Split) -> pd.DataFrame:
     for name, daily in {"y": y, **hours}.items():
         looks = looks.join(daily.rename(name), on=_DAY).fillna({name: 0.0})  # looked, none seen
     looks["p_detect"] = looks["seen"] / looks["exposure"]
-    return looks[[*_DAY, "exposure", "p_detect", "y", *layers]]
+    return looks[[*_DAY, "exposure", "p_detect", "y", *layers]], dets.merge(looks[_DAY])
 
 
-def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
+def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Our own passes. Raises while the length mix is null (#365), or if the curve was fitted past the cutoff."""
     passes = io.read_stage("coverage/exposure")
     dets = io.read_stage("detect/detections")
@@ -105,16 +113,20 @@ def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
     dets = dets.assign(cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE))
     inside = dets.merge(passes[["cell_id", "pass_id", "date"]], on=["cell_id", "pass_id"])
     _log_lost(len(inside), len(dets))
-    return passes, inside.groupby(_DAY)["p_boat"].sum()
+    inside = inside.rename(columns={"p_boat": "weight", "pass_id": "scene"})
+    return passes, inside.reindex(columns=_DET)  # no length, and no AIS match before match/
 
 
-def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
+def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     """GFW's detections, with the passes they imply. Footprints are recovered from training days only."""
-    sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet", columns=["timestamp", "lon", "lat"])
+    sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet")
     half = cfg["engine"]["gfw_grid_deg"] / 2  # rows give their grid cell's south-west corner
     x, y = to_utm(sar["lon"].to_numpy() + half, sar["lat"].to_numpy() + half)
     when = pd.to_datetime(sar["timestamp"], utc=True)
-    dets = split.train(pd.DataFrame({"x_m": x, "y_m": y, "time_utc": when, "date": when.dt.date}))
+    dets = sar.rename(columns={"scene_id": "scene"}).reindex(
+        columns=["length_m", "matched", "scene"]
+    )
+    dets = split.train(dets.assign(x_m=x, y_m=y, time_utc=when, date=when.dt.date, weight=1.0))
 
     cells = io.read_stage("reference/cells")
     cells = cells[(cells["level"] == FINE) & (cells["sea_frac"] > 0)]
@@ -138,7 +150,7 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.Series]:
     near = dets[dets["cell_id"].isin(set(cells["cell_id"]))]
     inside = near.merge(passes[[*_DAY, "hour"]], on=[*_DAY, "hour"])
     _log_lost(len(inside), len(near))
-    return passes, inside.groupby(_DAY).size().astype(float)
+    return passes, inside[_DET]
 
 
 _SOURCES = {"s1": _from_s1, "gfw": _from_gfw}

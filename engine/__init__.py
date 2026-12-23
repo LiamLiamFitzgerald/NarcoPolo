@@ -4,7 +4,7 @@ Expected detections in a look = (known layers + residual) x exposure x p_detect.
 AIS-labelled boats; the residual starts from one prior that is the same everywhere. Every stage passes on a
 likelihood or a probability, never a rank.
 
-Stages: looks -> regions -> layers (joint fit) -> maps + evidence. `python -m engine` runs them on everything up to the
+Stages: looks -> regions -> layers (joint fit) -> sightings + maps + evidence. `python -m engine` runs them on everything up to the
 snapshot date.
 """
 
@@ -17,20 +17,20 @@ from core import io
 from core.config import load
 from core.grid import centroid
 from core.split import Split
-from engine import evidence, layers, looks, maps, regions
+from engine import evidence, layers, looks, maps, regions, sightings
 
 log = logging.getLogger(__name__)
 
 
 def run(split: Split) -> None:
-    """Build engine/looks, engine/regions, engine/maps and engine/evidence from the days before split.cutoff."""
+    """Build every engine/ stage file from the days before split.cutoff."""
     cfg, _ = load(io.CONFIG_PATH)
     e = cfg["engine"]
     if unset := sorted(k for k, v in e.items() if v is None):
         raise ValueError(f"config engine keys not decided yet: {', '.join(unset)}")
     provenance = io.read_provenance("reference/presence_2km")
 
-    lk = looks.build(split)
+    lk, dets = looks.with_detections(split)
     io.write_stage("engine/looks", lk, provenance)
     region = _regions(lk, e["n_regions"], cfg["seed"])
     io.write_stage("engine/regions", region.reset_index(), provenance)
@@ -42,6 +42,9 @@ def run(split: Split) -> None:
         log.warning(
             "known layers %s cannot be told apart: only their sum means anything", " + ".join(group)
         )
+    mu = layers.expected(model, lk, region)
+    seen = sightings.build(dets, lk, region, mu)
+    io.write_stage("engine/sightings", seen, provenance)
     grid = maps.build(
         model, lk, region, e["min_looks_trusted"], cfg["interval"], e["residual_prior_rate"]
     )
@@ -49,7 +52,7 @@ def run(split: Split) -> None:
     found = evidence.table(
         lk,
         region,
-        layers.expected(model, lk, region),
+        mu,
         e["periods_days"],
         e["fold_windows_days"],
         e["false_alarms_per_region_year"],

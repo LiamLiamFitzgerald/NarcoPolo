@@ -11,7 +11,7 @@ from core.config import load
 from detectors import context_slowdown, context_small, fuse
 from detectors._common import PARAMS
 from detectors.scores import _ranks
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 NAN = np.nan
 
