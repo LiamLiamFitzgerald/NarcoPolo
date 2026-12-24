@@ -16,7 +16,7 @@ import json
 import logging
 import os
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import date, timedelta
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -163,7 +163,7 @@ def pass_times(lk: pd.DataFrame, split: Split, cfg: Config) -> pd.DataFrame:
     at = np.array([centroid(c) for c in cells])
     (x0, y0), (x1, y1) = at.min(axis=0) - e["gfw_margin_m"], at.max(axis=0) + e["gfw_margin_m"]
     dets = dets[dets["x_m"].between(x0, x1) & dets["y_m"].between(y0, y1)]
-    found = gfw.passes(dets, e["gfw_swath_max_m"])
+    found = gfw.passes(dets, e["gfw_swath_max_m"], date.fromisoformat(e["gfw_tracks_moved"]))
     rows = [
         pd.DataFrame({"cell_id": cells[contains_xy(area, at)], "date": day, "hour": hour})
         for day, hour, area in zip(found["date"], found["hour"], found["footprint"], strict=True)

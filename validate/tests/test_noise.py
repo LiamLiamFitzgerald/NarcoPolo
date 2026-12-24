@@ -10,9 +10,10 @@ from core import io
 from core.config import load
 from core.split import Split
 from sim.worlds import known_plus_residual, small_hotspot
-from validate.noise import flat_expectation, noise_test, rates, scramble, target_rate
+from validate.noise import flat_expectation, noise_test, rates, rise, scramble, target_rate
 
 SPLIT = Split(cutoff=date(2027, 1, 1))
+MOVED = date(2026, 7, 1)
 
 
 @pytest.fixture
@@ -41,7 +42,7 @@ def test_poisson_and_clumps_flatten_the_sea_and_clumps_keep_the_groups(cfg):
     rng = np.random.default_rng(0)
     spread = {}
     for null in ("poisson", "clumps"):
-        y = np.array([scramble(null, lk, mu, rng)["y"] for _ in range(300)])
+        y = np.array([scramble(null, lk, mu, rng, MOVED)["y"] for _ in range(300)])
         assert y.sum(axis=1).mean() == pytest.approx(
             lk["y"].sum(), rel=0.25
         )  # groups lose boats at the edge
@@ -55,7 +56,7 @@ def test_swapped_days_stay_whole_and_only_go_where_the_same_cells_were_looked_at
     lk = _whole_days()
     late = lk["date"] >= date(2025, 3, 1)
     lk = lk[~late | (lk.groupby("date").cumcount() < 24)]  # later days miss a third of the cells
-    out = scramble("days", lk, np.empty(0), np.random.default_rng(0))
+    out = scramble("days", lk, np.empty(0), np.random.default_rng(0), MOVED)
 
     def days(f):
         return f.pivot(index="date", columns="cell_id", values="y")
@@ -65,6 +66,29 @@ def test_swapped_days_stay_whole_and_only_go_where_the_same_cells_were_looked_at
     assert not new.equals(old)
     assert sorted(new.sum(axis=1)) == sorted(old.sum(axis=1))  # busy days stay whole
     assert new.sum().equals(old.sum())  # each cell keeps its total
+
+
+def test_the_step_is_measured_against_last_year_and_put_in_each_view(cfg):
+    """#648: three times as many boats every summer, and from July 2026 a planted 1.5 times more with AIS and 2 times
+    without. Only the planted rises come back, and the scramble holds them in an otherwise flat sea."""
+    lk = pd.concat([_whole_days()] * 6, ignore_index=True)
+    days = pd.date_range("2025-01-01", periods=720)
+    lk["date"] = np.repeat(days.date, 36)
+    day = pd.to_datetime(lk["date"])
+    after, summer = (day >= pd.Timestamp(MOVED)).to_numpy(), day.dt.month.between(7, 12).to_numpy()
+    season = np.where(summer, 3.0, 1.0)
+    dark, ais = season * np.where(after, 2.0, 1.0), season * np.where(after, 1.5, 1.0)
+    lk = lk.assign(y=dark + ais, y_no_ais=dark)
+    mu = flat_expectation(lk, SPLIT, cfg)
+    assert rise(lk["y_no_ais"], mu, day, MOVED) == pytest.approx(2)
+    assert rise(lk["y"] - lk["y_no_ais"], mu, day, MOVED) == pytest.approx(1.5)
+    out = scramble("step", lk, mu, np.random.default_rng(0), MOVED)
+    for y, planted, total in ((out["y_no_ais"], 2, dark), (out["y"] - out["y_no_ais"], 1.5, ais)):
+        assert y[after].mean() / y[~after].mean() == pytest.approx(planted, rel=0.05)
+        assert y.sum() == pytest.approx(total.sum(), rel=0.02)
+        assert y[~after & summer].mean() == pytest.approx(y[~after & ~summer].mean(), rel=0.05)
+    with pytest.raises(ValueError, match="no step"):
+        rise(lk["y"], mu, day, date(2028, 1, 1))
 
 
 @pytest.mark.slow

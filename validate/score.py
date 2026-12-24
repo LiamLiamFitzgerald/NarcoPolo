@@ -236,7 +236,7 @@ def main(cutoffs: list[date]) -> None:
     looks = io.read_stage("engine/looks")
     days = pd.to_datetime(looks["date"])
     first, last = days.min(), days.max()
-    moved = pd.Timestamp(cfg["validate"]["score_tracks_moved"])
+    moved = pd.Timestamp(cfg["engine"]["gfw_tracks_moved"])
     halfway = (first + (last - first) / 2).date()
     for cutoff, (view, seen) in product(cutoffs or [halfway], views(looks).items()):
         split = Split(cutoff, test_days=(last.date() - cutoff).days + 1)

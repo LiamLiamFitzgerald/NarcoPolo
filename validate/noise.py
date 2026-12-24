@@ -1,15 +1,18 @@
 """Noise test for engine v2 (docs/specs/engine.md, #566): how many places it flags when there is nothing to find.
 
-Real looks, scrambled detections, then every step of the engine after the looks (engine.judge). Three scrambles:
+Real looks, scrambled detections, then every step of the engine after the looks (engine.judge). Four scrambles:
 - poisson: detections redrawn from the known layer plus one flat rate. Tests the code; must stay within the budget.
 - clumps: the same expectation, but boats arrive in the groups the real ones come in (touching cells, same day).
 - days: whole days swapped among days that looked at the same cells. Busy days stay busy, their dates mean nothing.
-The last two test whether Poisson thresholds are good enough for real traffic (#559).
+- step: poisson, but every place sees more boats per look from the day the satellites' tracks moved, by as much as West
+  Cork did against the same months a year before. Tests whether that change alone raises flags (#648).
+Clumps and days test whether Poisson thresholds are good enough for real traffic (#559).
 
 `uv run python -m validate.noise --runs 4 --seed 0` reads the stage engine/looks; a looser --per-region-year needs fewer runs.
 """
 
 import argparse
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -30,6 +33,7 @@ NULLS = {
     "clumps": ("excess", "cluster", "burst", "recurrence"),
     # swapping days leaves every cell its real total, so excess and cluster would only repeat the real answer
     "days": ("burst", "recurrence"),
+    "step": ("excess", "cluster", "burst", "recurrence"),
 }
 
 
@@ -44,8 +48,11 @@ def flat_expectation(lk: pd.DataFrame, split: Split, cfg: Config) -> np.ndarray:
     return layers.expected(model, lk, everywhere).sum(axis=1).to_numpy()
 
 
-def scramble(null: str, lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
-    """The same looks with nothing to find in them, for every view. mu: flat_expectation of lk.
+def scramble(
+    null: str, lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator, moved: date
+) -> pd.DataFrame:
+    """The same looks with nothing to find in them, for every view. mu: flat_expectation of lk. moved: the day the
+    satellites' tracks moved (config engine.gfw_tracks_moved).
 
     poisson leaves boats without an AIS match at random, as often as real ones; clumps and days move real boats, which
     keep their match."""
@@ -53,6 +60,8 @@ def scramble(null: str, lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generat
         return _swap_days(lk, rng)
     if null == "clumps":
         return lk.assign(**_clumps(lk, mu, rng))
+    if null == "step":
+        return lk.assign(**_step(lk, mu, rng, moved))
     y = rng.poisson(mu)
     out = lk.assign(y=y.astype(float))
     if "y_no_ais" in lk:
@@ -60,6 +69,34 @@ def scramble(null: str, lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generat
         share = lk["y_no_ais"].sum() / lk.loc[known, "y"].sum()
         out["y_no_ais"] = rng.binomial(y, share).astype(float)
     return out
+
+
+def rise(y: pd.Series, mu: np.ndarray, day: pd.Series, moved: date) -> float:
+    """How many times more boats per expected boat were seen from `moved` on than on the same days a year before, so
+    that summer against winter does not count."""
+    after = day >= pd.Timestamp(moved)
+    year = pd.DateOffset(years=1)
+    before = (day >= pd.Timestamp(moved) - year) & (day <= day.max() - year)
+    if not (y[after].sum() and y[before].sum()):
+        raise ValueError(f"no boats on both sides of {moved} in the same months: no step to copy")
+    return float(y[after].sum() / mu[after].sum() / (y[before].sum() / mu[before].sum()))
+
+
+def _step(
+    lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator, moved: date
+) -> dict[str, np.ndarray]:
+    """Detections per look, redrawn from mu with the real rise after `moved` in it; the total stays as expected. Boats
+    with and without an AIS match rose differently, so each has its own."""
+    day = pd.to_datetime(lk["date"])
+
+    def draw(y: pd.Series) -> np.ndarray:
+        level = mu * np.where(day >= pd.Timestamp(moved), rise(y, mu, day, moved), 1.0)
+        return rng.poisson(level * y.sum() / level.sum()).astype(float)
+
+    if "y_no_ais" not in lk:
+        return {"y": draw(lk["y"])}
+    dark = draw(lk["y_no_ais"].fillna(0.0))
+    return {"y": dark + draw(lk["y"] - lk["y_no_ais"].fillna(0.0)), "y_no_ais": dark}
 
 
 def _swap_days(lk: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
@@ -106,10 +143,11 @@ def noise_test(
         gone = {c: lk[c] - lk["y_fixed"] for c in ("y", "y_no_ais") if c in lk}
         lk = lk.assign(**gone, y_fixed=0.0)
     mu = flat_expectation(lk, split, cfg)
+    moved = date.fromisoformat(cfg["engine"]["gfw_tracks_moved"])
     out = []
     for run in range(runs):
         rng = np.random.default_rng([seed, run])
-        world = scramble(null, lk, mu, rng)
+        world = scramble(null, lk, mu, rng, moved)
         found = judge(world, split, {**cfg, "seed": int(rng.integers(2**31))})[2]
         out.append(found[found["kind"].isin(NULLS[null])].assign(null=null, run=run))
     return pd.concat(out, ignore_index=True)
