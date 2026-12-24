@@ -54,6 +54,29 @@ def test_the_hotspot_region_is_flagged_and_the_busy_ground_is_not():
     assert excess["hotspot"] and not excess.drop("hotspot").any()
 
 
+def test_a_planted_burst_gets_its_own_dates():
+    w = recurring_burst(0, n_regions=2, n_days=100, extra=0.0, period_days=None)
+    mu = pd.DataFrame({"mu_known": w.truth["mu"], "mu_residual": 0.0})
+    first = sorted(w.looks["date"].unique())[20]
+    region = w.looks["cell_id"].map(w.truth["regions"])
+    hit = (region == region.iloc[0]) & (w.looks["date"] == first)
+    w.looks.loc[hit, "y"] += 50
+    out = _table(w, mu, 0.5).set_index(["region_id", "kind"]).loc[(region.iloc[0], "burst")]
+    assert pd.Timestamp(out["start_date"]) == pd.Timestamp(first) and out["window_days"] == 1
+
+
+def test_clumpy_traffic_raises_its_own_thresholds():
+    """#559 inside the table: boats in groups, the same expectation, so the bars must go up."""
+    w = recurring_burst(0, n_regions=10, n_days=365, extra=0.0, period_days=None)
+    mu = pd.DataFrame({"mu_known": w.truth["mu"], "mu_residual": 0.0})
+    plain = _table(w, mu, 0.15).set_index("kind")["threshold"]
+    drawn = np.random.default_rng(1).gamma(w.truth["mu"] / 3, 3)
+    w.looks["y"] = np.random.default_rng(2).poisson(drawn).astype(float)
+    clumpy = _table(w, mu, 0.15).set_index("kind")["threshold"]
+    for kind in ("excess", "burst", "recurrence"):
+        assert clumpy[kind].mean() > 1.5 * plain[kind].mean(), kind
+
+
 def test_too_few_redraws_for_the_budget_fail_loudly():
     w = recurring_burst(0, n_regions=2, n_days=365, extra=0.0, period_days=None)
     mu = pd.DataFrame({"mu_known": w.truth["mu"], "mu_residual": 0.0})
