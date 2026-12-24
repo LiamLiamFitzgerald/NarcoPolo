@@ -9,7 +9,6 @@ from shapely import contains_xy
 from shapely.geometry import box
 
 from core import io
-from core.config import load
 from core.crs import to_wgs84
 from core.grid import centroid
 from core.schemas import check
@@ -45,9 +44,8 @@ def planted(roots):
     )  # fmt: skip
     dets = pd.concat([dets, boats], ignore_index=True)
     lon, lat = to_wgs84(dets["x_m"].to_numpy(), dets["y_m"].to_numpy())
-    half = load(io.CONFIG_PATH)[0]["engine"]["gfw_grid_deg"] / 2  # GFW gives the south-west corner
     raw = dets[["matched", "length_m"]].assign(
-        scene_id=None, timestamp=dets["time_utc"], lon=lon - half, lat=lat - half
+        scene_id=None, timestamp=dets["time_utc"], lon=lon, lat=lat
     )
     (roots / "raw").mkdir()
     raw.to_parquet(roots / "raw" / "gfw_sar.parquet")

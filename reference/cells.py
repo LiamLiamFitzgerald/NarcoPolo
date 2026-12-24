@@ -72,7 +72,7 @@ def inshore_frac(
 
 
 def _res_deg(values: pd.Series) -> float:
-    """GFW's grid step in degrees, read off the data: the smallest gap between distinct corner coordinates."""
+    """GFW's grid step in degrees, read off the data: the smallest gap between distinct coordinates."""
     gaps = np.diff(np.unique(np.round(values.to_numpy(float), 6)))
     if not len(gaps):
         raise ValueError("cannot read GFW's grid step from a single presence cell")
@@ -80,19 +80,21 @@ def _res_deg(values: pd.Series) -> float:
 
 
 def regrid_presence(presence: pd.DataFrame) -> pd.DataFrame:
-    """GFW presence (lon, lat of each grid cell's south-west corner) regridded to 2 km cells, area-weighted (issue 4).
+    """GFW presence (lon, lat rounded to GFW's grid, so the middle of each grid cell: #636) regridded to 2 km cells,
+    area-weighted (issue 4).
     Each presence cell's hours are split over the 2 km cells it overlaps by overlap area, so no hour is lost."""
     if presence.empty:
         return pd.DataFrame(
             {c: pd.Series(dtype=float if c == "hours" else object) for c in _PRESENCE_COLS}
         )
     step = min(_res_deg(presence["lon"]), _res_deg(presence["lat"]))
-    corners = presence[["lon", "lat"]].drop_duplicates().reset_index(drop=True)
+    spots = presence[["lon", "lat"]].drop_duplicates().reset_index(drop=True)
+    h = step / 2
     polys = []
-    for lon, lat in corners.itertuples(index=False):
-        xs, ys = to_utm([lon, lon + step, lon + step, lon], [lat, lat, lat + step, lat + step])
+    for lon, lat in spots.itertuples(index=False):
+        xs, ys = to_utm([lon - h, lon + h, lon + h, lon - h], [lat - h, lat - h, lat + h, lat + h])
         polys.append(Polygon(zip(xs, ys, strict=True)))  # a degree cell is a quadrilateral in UTM
-    src = gpd.GeoDataFrame(corners, geometry=polys, crs=32629)
+    src = gpd.GeoDataFrame(spots, geometry=polys, crs=32629)
     src["area"] = src.area
     xmin, ymin, xmax, ymax = (float(v) for v in src.total_bounds)
     grid = _grid((xmin, ymin, xmax, ymax))

@@ -57,7 +57,7 @@ A buoy looks unusual forever (#581). But a boat without AIS that visits one spot
 - **Suspects stay unexplained.** `python -m engine.fixed` lists spots seen on `engine.fixed.suspect_min_days` separate days, never with AIS and not listed, for a person to check on a chart. The value is `null` until Liam decides, and only that command raises.
 - **`engine/sightings`** names the listed object a sighting sits at (`object`), with or without AIS.
 - **On West Cork** 27 of 2805 detections sit at 7 of the 15 objects. M3 is no longer flagged, and the engine's held-out log-likelihood is 13 higher (-10,634 to -10,621, fitted before 27 Nov 2025).
-- **GFW rounds positions to the nearest 0.01 degree, it seems.** At the 15 listed objects' published places, the nearest spot holds 27 detections without AIS and the spot by the south-west corner rule 4. Objects are matched by the nearest spot. `looks._from_gfw` still adds half a step to every position, which would put boats about 650 m too far north-east; that is not changed here.
+- **GFW rounds positions to the nearest 0.01 degree** (#636). At the 15 listed objects' published places, the nearest spot holds 27 detections without AIS and the spot by a south-west corner rule 4. Radar and AIS positions of anchored ships follow the same rule. Until #636 both were read as corners, so everything sat about 650 m too far north-east.
 
 ## Two views: every boat, and boats without AIS
 

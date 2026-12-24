@@ -75,8 +75,7 @@ def sea(roots):
     )
     text = io.CONFIG_PATH.read_text().replace("radar_source: s1", "radar_source: gfw")
     io.CONFIG_PATH.write_text(text.replace("reference/fixed_objects.csv", str(listed)))
-    half = load(io.CONFIG_PATH)[0]["engine"]["gfw_grid_deg"] / 2
-    x, y = (v.tolist() for v in to_utm(*(np.array([OBJECT, VISITOR]).T + half)))
+    x, y = (v.tolist() for v in to_utm(*(np.array([OBJECT, VISITOR]).T)))
     dets, truth = orbit(1, n_days=720, shift_day=9999)
     lon, lat = to_wgs84(dets["x_m"].to_numpy() + x[0], dets["y_m"].to_numpy() + y[0])
     over = truth[
@@ -93,7 +92,7 @@ def sea(roots):
     raw = pd.concat([around, planted], ignore_index=True).assign(length_m=np.nan, scene_id=None)
     (roots / "raw").mkdir()
     raw.to_parquet(roots / "raw" / "gfw_sar.parquet")
-    x_all, y_all = to_utm(planted["lon"].to_numpy() + half, planted["lat"].to_numpy() + half)
+    x_all, y_all = to_utm(planted["lon"].to_numpy(), planted["lat"].to_numpy())
     ids = sorted(set(cell_ids(x_all, y_all, FINE)))
     cells = [frame("reference/cells", cell_id=c, geometry=box(0, 0, 1, 1)) for c in ids]
     io.write_stage("reference/cells", pd.concat(cells), "simulated")

@@ -154,8 +154,7 @@ def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
 def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     """GFW's detections, with the passes they imply. Footprints are recovered from training days only."""
     sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet")
-    half = cfg["engine"]["gfw_grid_deg"] / 2  # rows give their grid cell's south-west corner
-    x, y = to_utm(sar["lon"].to_numpy() + half, sar["lat"].to_numpy() + half)
+    x, y = to_utm(sar["lon"].to_numpy(), sar["lat"].to_numpy())  # rounded to 0.01 degree (#636)
     when = pd.to_datetime(sar["timestamp"], utc=True)
     sar = sar.assign(object=fixed.names_at(sar["lon"], sar["lat"], cfg))
     dets = sar.rename(columns={"scene_id": "scene"}).reindex(
