@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import engine
 from core import io
 from core.config import load
 from core.schemas import check
@@ -65,6 +66,31 @@ def test_an_undecided_config_value_fails_before_any_work(roots):
     io.CONFIG_PATH.write_text(text.replace("  n_regions: 40 ", "  n_regions: null "))
     with pytest.raises(ValueError, match="n_regions"):
         run(Split(cutoff=date(2026, 11, 1)))
+
+
+def test_the_map_uses_the_prior_learned_from_all_cells(roots, monkeypatch):
+    """The maps `run` writes hold about as many boats as radar saw. With a set prior of 0.5 boats a look they hold several
+    times as many on real data (#629), because most cells are nearly empty."""
+    w = known_plus_residual(0, n_days=60, beta=0.05, hotspot_rate=0.01)
+    lk = w.looks.assign(y=0.0)
+    lk.loc[lk.index[::100], "y"] = 1.0
+    kept = {}
+    monkeypatch.setattr(engine.looks, "with_detections", lambda split: (lk, None))
+    monkeypatch.setattr(engine.sightings, "build", lambda *a: None)
+    monkeypatch.setattr(io, "read_provenance", lambda name: "simulated")
+    monkeypatch.setattr(io, "write_stage", lambda name, frame, source: kept.update({name: frame}))
+    monkeypatch.setattr(engine, "judge", _judge_without_evidence)
+    run(Split(cutoff=date(2027, 1, 1)))
+    grid = kept["engine/maps"].query("season == 'all'").set_index("cell_id")
+    seen = (lk["exposure"] * lk["p_detect"]).groupby(lk["cell_id"]).sum()
+    boats = ((grid["known_rate"] + grid["residual_rate"]) * seen).sum()
+    assert boats == pytest.approx(lk["y"].sum(), rel=0.3)
+
+
+def _judge_without_evidence(lk, split, cfg):
+    region = _regions(lk, 4, cfg["seed"])
+    model = layers.fit(lk, region, split, cfg["interval"], 0.5)
+    return region, {"all": model}, pd.DataFrame({"view": ["all"], "flag": [False]})
 
 
 @pytest.mark.slow
