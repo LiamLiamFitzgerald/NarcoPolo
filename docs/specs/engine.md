@@ -99,6 +99,8 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 - **`s1`**: our own Sentinel-1 processing. Activity is in boats. Needs downloaded scenes and the length mix.
 - **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look. **GFW reports nothing within 1 km of shore** ([its data caveats](https://globalfishingwatch.org/our-apis/documentation/docs/v3/general-api-doc/data-caveats)), yet `exposure` still counts that strip as looked at (#646): the 165 cells with at least three quarters of their sea in it hold 10 detections, where the open sea's rate gives 82.
 - **A look counts what GFW can report, not the cell's sea** (#649). GFW rounds positions to a 0.01 degree grid, so a 2 km cell sees boats only through the 2 to 6 grid spots it happens to hold. `reference/gfw_spots` lists every sea spot, its cell, its area and its distance to land; exposure is the visible area over a full cell, 0.19 to 1.17 on West Cork. Counting sea instead made cells with more spots look busy.
+- **What it changed on West Cork:** on the unseen second year, the simplest model that knows each cell's own count led the engine by 144 log-likelihood points before and leads by 52 now (90%: -44 to 143): much of what it "knew" was the grid. False flags on scrambled seas stay on budget: 240 tests per kind, 2.5% allowed, highest 4.2% (2.3 to 7.5). The real run raises 15 flags.
+- **Spreading AIS hours does not help.** AIS gives one position per ship per hour, so a passing ship skips cells. Averaging the hours over the cells within 1, 2 or 4 lowers the held-out score by 70 to 157 points for all boats, at both cutoffs. Adding a cell's usual cargo hours to the day's gains 56 and 33 for all boats, but not when cells are redrawn, and nothing without AIS. Rule set beforehand: better on both or no change. Not added.
 - **Nothing within 1 km of shore is a look** (#646). GFW [reports no radar boat there](https://globalfishingwatch.org/our-apis/documentation/docs/v3/general-api-doc/data-caveats) (`engine.gfw_blind_m`). 777 of 16,164 spots go, and 150 of 3,260 cells have none left. So **this source can say nothing about coves, piers and beaches**; only our own scenes (`s1`) could.
 - **Boats on land or in that strip are left out**, with a warning: 29 on West Cork, 8 without AIS. The coastline is about 1 km off, so some are real.
 - **Boats beyond the region's edge count nowhere** (#643). A cell the edge cuts has only the sea share of its inner part, but used to count the boats of the whole cell: 32 boats in 158 cells. One such cell, 51.95N 10.41W, was flagged as a cluster in both views on 5 boats, 4 of them outside. Without them West Cork has 15 flags instead of 18: those two, and a burst in r33 that sat on its bar (13.1 against 13.0) and went when the thresholds were redrawn.
@@ -290,17 +292,24 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 
 `uv run python -m validate.power --seed 574` plants boats in the real looks, in every view, and counts how often `engine.judge` flags the spot when it did not before. Each plant has a place, arrival times and a length of stay; it becomes a detection only if a recovered pass (06:30 or 18:30 UTC, the middle of GFW's hour) falls inside the stay. The questions are in config `validate.plants`. It keeps every finished scenario, so stop and restart it freely, or split it with `--part 1/4`; results land in `reports/power/<stamp>/power.csv`, a new stamp per engine, config and looks.
 
-**These are upper bounds, and the cove columns are not about coves.** Every boat present during a pass counts as detected; in reality small boats are often missed, and nobody has measured here how often. The last row shows what missing half does. Within 1 km of shore GFW reports nothing at all (#646): 74% of the 294 quiet-cove cells have their centre in that strip, and 71% of their sea lies in it, so real visits there would not be found at any length of stay. Read "quiet cove" as "quiet cell near land, if radar could see it"; `radar_blind` in the table gives the share of such plants.
+**These are upper bounds, and none of it is about coves.** GFW reports nothing within 1 km of shore (#646), so plants stand only where it can report a boat: "near shore" is 1 to about 2 km out. Every boat present during a pass counts as detected; in reality small boats are often missed, and nobody has measured here how often. The last row shows what missing half does.
 
-One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 95% interval:
+One boat, West Cork, 727 days, both views, on the engine with #646, #649 and #651 (`--seed 5`), 100 plants each. First the share that raises a new flag on its region (95% interval), then the share flagged **at the spot** itself:
 
-| Stay | Weekly, quiet cove | Weekly, quiet open sea | Every 29.53 days, quiet cove | Every 29.53 days, quiet open sea |
+| Stay | Weekly, quiet near shore | Weekly, quiet open sea | Every 29.53 days, quiet near shore | Every 29.53 days, quiet open sea |
 | --- | --- | --- | --- | --- |
-| 2 h | 22% (15-31) | 12% (7-20) | 2% (1-7) | 1% (0-5) |
-| 6 h | 89% (81-94) | 79% (70-86) | 12% (7-20) | 5% (2-11) |
-| 12 h | 98% (93-99) | 97% (92-99) | 40% (31-50) | 24% (17-33) |
-| 24 h | 100% (96-100) | 100% (96-100) | 90% (83-94) | 78% (69-85) |
-| 12 h, radar misses half | 88% (80-93) | 78% (69-85) | 8% (4-15) | 5% (2-11) |
+| 2 h | 45% (36-55); **25%** | 12% (7-20); **9%** | 19% (13-28); **1%** | 2% (1-7); **0%** |
+| 6 h | 96% (90-98); **80%** | 85% (77-91); **81%** | 35% (26-45); **11%** | 10% (6-17); **2%** |
+| 12 h | 100% (96-100); **93%** | 100% (96-100); **99%** | 67% (57-75); **40%** | 40% (31-50); **32%** |
+| 24 h | 100% (96-100); **95%** | 100% (96-100); **99%** | 95% (89-98); **83%** | 87% (79-92); **82%** |
+| 12 h, radar misses half | 94% (88-97); **81%** | 86% (78-91); **83%** | 29% (21-39); **12%** | 9% (5-16); **5%** |
+
+- **Use the second number.** A flag on a whole region only says "somewhere in this region".
+- **Near shore only looks easier than open sea:** radar sees part of those cells, and the plant always stands in that part.
+- **Earlier tables were wrong about coves.** They showed 98% for weekly 12 h visits "in a quiet cove"; 74% of those cells had their centre where GFW reports nothing.
+- **Nothing planted, nothing found**: 0 of 100 near shore and in open sea. Before the exact *excess* bar (#651) 5 of 100 near shore were "found", by the redraw alone.
+
+The rest was measured before #646, #649 and #651, with "cove" meaning any quiet cell within 2 km of land:
 
 - **Quiet** means radar saw no boat there in two years; a cove is quiet and within 2 km of land.
 - **Every 14 days** in a quiet cove: 3%, 43%, 86% and 99% for 2, 6, 12 and 24 hours.
@@ -310,7 +319,6 @@ One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 
 - **A busy stretch** (one 12 h visit a day) in a quiet cove is found 11% of the time after 2 weeks, 53% after 4 and 68% after 6.
 - **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds the period for a third of 24 h visits and hardly any shorter ones. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
 - **Places that already have boats are harder**, measured only on the engine with one view: weekly 12 h visits were found 87% of the time in ordinary places (1 or 2 boats seen in two years) and 71% in busy ones (3 or more), against 89% in quiet coves. Re-run `--part 3/4` and `--part 4/4` for today's figures.
-- **Chance.** With nothing planted, none of 200 plants in quiet places counted as found.
 - **The fast path** re-tests only the planted region. On the simulator it must agree with a full run in at least 80% of 12 middling plants (`test_power.py`); on real looks it did for 30 of 30 weekly plants in quiet coves, planted by separate code (#644). It refuses to run if it no longer repeats judge's scores.
 
 **Rerun on the engine of 24 Dec** (two views, listed objects, positions corrected by #636), 68 scenarios of 100 plants, today's regions against plain blocks of nearby cells (#595):
