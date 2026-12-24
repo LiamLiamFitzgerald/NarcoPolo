@@ -178,7 +178,11 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     margin = cfg["engine"]["gfw_margin_m"]
     (x0, y0), (x1, y1) = centre.min(axis=0) - margin, centre.max(axis=0) + margin
     dets = dets[dets["x_m"].between(x0, x1) & dets["y_m"].between(y0, y1)]
-    found = gfw.passes(dets, cfg["engine"]["gfw_swath_max_m"])
+    found = gfw.passes(
+        dets,
+        cfg["engine"]["gfw_swath_max_m"],
+        date.fromisoformat(cfg["engine"]["gfw_tracks_moved"]),
+    )
     # shortcut: a cell is in a pass or not, by its centre; use area shares if 2 km edges ever matter
     rows = [
         cells[contains_xy(area, centre)].assign(date=day, hour=hour)

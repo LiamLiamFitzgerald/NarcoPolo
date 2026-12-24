@@ -98,6 +98,9 @@ ingest:
 
 # #212 (Liam, 28 Nov): a human fills every value from the GFW 4Wings docs; the real-data run waits for it
 gfw:                         # #212: values from GFW's own API (GET /v3/datasets/<id> filter enums) and real 4Wings queries over region_bbox, 28 Nov
+  datasets:                  # #647: fixed versions, never :latest, which moved from v4 to v5 on 21 Oct 2026 (GFW release notes). Changing one refetches everything
+    sar: "public-global-sar-presence:v5.0"
+    presence: "public-global-presence:v5.0"
   chunk_days: 30             # TODO(P2): 30 days works on real queries; the API's maximum is not documented
   filter_join: " AND "       # joins a vessel_type and a speed_range condition in one 4Wings filter string (checked: cargo AND each bin sums to the cargo total)
   sar_matched:               # label -> 4Wings filter for public-global-sar-presence:latest (enum true, false; 29 + 15 = 44 of 44 on 1-7 Nov)
@@ -134,7 +137,6 @@ validate:
   recovery_max_rank: 1       # docs/specs/P1.md Validation table: the planted drop site ranks 1st
   recovery_rate_tol: 0.2     # docs/specs/P1.md Validation table: planted rates recovered within 20%
   score_block_days: 7        # #567: the scoreboard redraws whole weeks, so days that share weather and traffic stay together
-  score_tracks_moved: "2026-06-30"  # #567: Sentinel-1's tracks moved and looks per month doubled; scores are also shown before and after
   plants:                    # #574: fake visits planted in the real looks (python -m validate.power). What is asked, not settings of the engine
     reps: 100                # plants per scenario and kind of place: 95% interval at most 10 points either side
     periods_days: [7, 14, 29.53]
@@ -338,6 +340,7 @@ learn:
 
 engine:                       # engine v2, minimum version (docs/specs/engine.md, #481). null = not decided yet: code must raise, never default
   radar_source: gfw           # #562 (Liam, 22 Dec): gfw = raw/gfw_sar.parquet, the only real radar we have; s1 = our own scenes (coverage/ and detect/)
+  gfw_tracks_moved: "2026-06-30"  # #567, #650: Sentinel-1's tracks moved and looks per month doubled; passes before and after never share a footprint, scores are also shown apart
   gfw_swath_max_m: 280000     # Sentinel-1's swath is 250 km (ESA); recovered ones measure 248-252 km, shifted tracks together 340-410 km (#562)
   gfw_grid_deg: 0.01          # step of the grid GFW rounds radar positions to, read off the data-ireland-eu release (#562)
   gfw_blind_m: 1000           # #646: GFW reports no radar detection within 1 km of shore: https://globalfishingwatch.org/our-apis/documentation/docs/v3/general-api-doc/data-caveats

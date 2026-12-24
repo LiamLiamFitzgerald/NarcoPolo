@@ -12,7 +12,7 @@ import pytest
 from core import io
 from core.config import load
 from ingest import gfw
-from ingest.tests.conftest import IDENTITY
+from ingest.tests.conftest import IDENTITY, SETTINGS
 from sim.tests.season import simulate
 
 CFG = load(io.CONFIG_PATH)[0]
@@ -115,6 +115,30 @@ def test_second_call_downloads_nothing(raw, fake_gfw, fetch):
     assert len(fake_gfw) == n and _manifest(raw) == files
     path.unlink()  # the combined file is gone, the per-request files are not
     assert fetch(BBOX, START, END) == path and len(fake_gfw) == n
+
+
+@pytest.mark.parametrize("fetch, kind", [(gfw.fetch_sar, "sar"), (gfw.fetch_presence, "presence")])
+def test_a_new_version_reuses_nothing_cached_under_the_old_one(
+    raw, fake_gfw, monkeypatch, fetch, kind
+):
+    """#647: :latest moved to v5 while old pieces came from the cache, which would mix two versions in one table."""
+    fetch(BBOX, START, END)
+    n, old = len(fake_gfw), {kw["datasets"][0] for _, kw in fake_gfw}
+    newer = {**SETTINGS, "datasets": {**SETTINGS["datasets"], kind: "fake:v2"}}
+    monkeypatch.setattr(gfw, "_settings", lambda: newer)
+    path = fetch(BBOX, START, END)
+    assert old == {f"fake-{kind}:v1"} and len(fake_gfw) == 2 * n
+    assert {kw["datasets"][0] for _, kw in fake_gfw[n:]} == {"fake:v2"}
+    assert _manifest(raw)[path.name]["request"]["dataset"] == "fake:v2"  # recorded with the file
+
+
+def test_a_version_that_can_move_is_refused(raw, fake_gfw, monkeypatch):
+    moving = {**SETTINGS, "datasets": {"sar": "fake-sar:latest", "presence": "fake-presence"}}
+    monkeypatch.setattr(gfw, "_settings", lambda: moving)
+    for fetch in (gfw.fetch_sar, gfw.fetch_presence):
+        with pytest.raises(ValueError, match="fixed version"):
+            fetch(BBOX, START, END)
+    assert all(":latest" not in v and ":" in v for v in CFG["gfw"]["datasets"].values())
 
 
 def test_chunks_follow_the_calendar():

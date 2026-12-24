@@ -5,6 +5,8 @@ repeat their ground tracks every 12 days: detections stacked by (day in the cycl
 and a pass took place on a day when that track has any detection at all, anywhere along it.
 """
 
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import shapely
@@ -12,12 +14,13 @@ import shapely
 CYCLE_DAYS = 12  # Sentinel-1's repeat cycle (ESA); every satellite of the constellation flies it
 
 
-def passes(dets: pd.DataFrame, swath_max_m: float) -> pd.DataFrame:
+def passes(dets: pd.DataFrame, swath_max_m: float, moved: date) -> pd.DataFrame:
     """One row per pass: date, hour, track, footprint (a polygon in EPSG:32629).
 
     dets: x_m, y_m, time_utc of every detection over an area much longer than a swath is wide. Passes with the same
-    cycle day and hour share a track unless together they are wider than swath_max_m: the constellation changed
-    satellites and shifted its tracks in June 2026. A footprint reaches only as far north and south as that pass
+    cycle day and hour share a track unless together they are wider than swath_max_m, or one is from before the day the
+    constellation changed satellites and shifted its tracks (moved) and the other is not: a shifted pass that saw boats
+    in one strip only fits inside the old swath, and would claim all of it (#650). A footprint reaches only as far north and south as that pass
     detected something, so a pass cut short never claims an empty look. Known-answer test: test_gfw.py.
     """
     t = dets["time_utc"]
@@ -32,7 +35,7 @@ def passes(dets: pd.DataFrame, swath_max_m: float) -> pd.DataFrame:
         )
     cycle = pd.Series([d.toordinal() % CYCLE_DAYS for d in dets["date"]], index=dets.index)
     rows = []
-    for (day, hour), group in dets.groupby([cycle, "hour"]):
+    for (day, hour, late), group in dets.groupby([cycle, "hour", dets["date"] >= moved]):
         seen = {
             (d, k): xy
             for d, g in group.groupby("date")
@@ -58,7 +61,14 @@ def passes(dets: pd.DataFrame, swath_max_m: float) -> pd.DataFrame:
             y = seen[d][:, 1]
             x0, _, x1, _ = tracks[i].bounds
             strip = shapely.box(x0, y.min(), x1, y.max())
-            rows.append((d[0], hour, f"{day}_{hour}_{i}", shapely.intersection(tracks[i], strip)))
+            rows.append(
+                (
+                    d[0],
+                    hour,
+                    f"{day}_{hour}_{'b' if late else ''}{i}",
+                    shapely.intersection(tracks[i], strip),
+                )
+            )
     return pd.DataFrame(rows, columns=["date", "hour", "track", "footprint"])
 
 
