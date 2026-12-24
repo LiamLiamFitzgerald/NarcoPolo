@@ -147,6 +147,7 @@ validate:
     stretch_weeks: [2, 4, 6]  # one visit a day for this long
     ordinary_max_boats: 2    # TODO(P1): places by boats radar really saw there in all looks: 0 quiet, up to this ordinary, more busy
     near_shore_m: 2000       # TODO(P1): a quiet cell this close to land is "quiet near shore"; one cell. Within engine.gfw_blind_m radar sees nothing
+  case_controls: 200         # TODO(P1) #642: comparable places each reported case is ranked against (validate.cases); set before any result, steps of half a point
   interval_coverage_tol: null  # TODO(P1) #427: the spec says "about 0.9" (A14) with no tolerance; null = reported, no pass/fail
   quick:                     # #343: `make validate-quick`; the report says mode "quick" so it is never shown as the full result
     null_runs: 20            # TODO(P1): demo-speed value, not a calibrated choice (full: the spec's 200)
@@ -294,9 +295,9 @@ reads:
   patrol/bandit_state: [x0, y0, region_bbox, seed, patrol, learn]
   export/snapshot: [x0, y0, region_bbox, patrol, p6, export]
   engine/looks: [x0, y0, region_bbox, split, coverage, p4, detect_prob, engine]        # #481
-  engine/regions: [x0, y0, region_bbox, seed, engine]
-  engine/maps: [x0, y0, region_bbox, split, interval, engine]
-  engine/evidence: [x0, y0, region_bbox, split, seed, interval, engine]
+  engine/regions: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, engine]
+  engine/maps: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]
+  engine/evidence: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]
   engine/behaviours: [x0, y0, region_bbox, engine]   # #603
   engine/shapes: [x0, y0, region_bbox, engine]
   engine/sightings: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #604
