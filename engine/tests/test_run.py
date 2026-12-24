@@ -9,10 +9,11 @@ import pytest
 
 from core import io
 from core.config import load
+from core.grid import FINE, centroid
 from core.schemas import check
 from core.split import Split
 from engine import _regions, evidence, layers, run
-from sim.worlds import known_plus_residual, recurring_burst
+from sim.worlds import known_plus_residual, planted_regions, recurring_burst
 
 PERIODS, WINDOWS = [7.0, 14.77, 29.53], [3, 5]
 
@@ -41,6 +42,19 @@ def test_regions_do_not_depend_on_the_detections_they_are_tested_on():
     w = known_plus_residual(0, n_days=365, beta=0.05, hotspot_rate=0.5)
     shuffled = w.looks.assign(y=w.looks["y"].sample(frac=1, random_state=1).to_numpy())
     assert _regions(w.looks, 4, 0).equals(_regions(shuffled, 4, 0))
+
+
+def test_regions_are_even_blocks_whatever_the_traffic():
+    """20 x 20 cells in 16 regions of 25 on average. One cell with a hundred times the AIS hours, as a port has, used to
+    bend the regions around it (#595)."""
+    lk = planted_regions(0, n_regions=6, side=20).looks
+    got = _regions(lk, 16, 0)
+    port = lk["ais_hours"].where(lk["cell_id"] != got.index[210], lk["ais_hours"] * 100)
+    assert got.equals(_regions(lk.assign(ais_hours=port), 16, 0))
+    assert got.nunique() == 16 and got.value_counts().between(10, 50).all()
+    xy = np.array([centroid(c) for c in got.index])
+    width = pd.DataFrame(xy, index=got.index).groupby(got).agg(np.ptp).max(axis=1)
+    assert (width <= 10 * FINE).all()  # no region reaches further than half the sea
 
 
 def test_the_hotspot_region_is_flagged_and_the_busy_ground_is_not():
