@@ -188,6 +188,16 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
         },
         _unique("cell_id", "date", "vessel_type", "speed_bin"),
     ),
+    "reference/gfw_spots": _schema(  # #649: the grid GFW rounds radar positions to; sea spots in the region
+        {
+            "lon": _num(),
+            "lat": _num(),
+            "cell_id": pa.Column(str, nullable=False),
+            "share": _num(ge=0),  # area rounded to the spot / a full cell's area
+            "dist_m": _num(ge=0),  # to the nearest land; GFW reports nothing close to shore (#646)
+        },
+        _unique("lon", "lat"),
+    ),
     "coverage/weather_daily": _schema(  # #208: max over the UTC day's hourly ERA5, coverage.weather_at point rules
         {
             "cell_id": pa.Column(str, nullable=False),

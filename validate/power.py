@@ -143,7 +143,7 @@ def _power_block() -> dict[str, Any]:
 
 # what Sea.test repeats; Sea checks it against judge
 KINDS = ("excess", "cluster", "burst", "recurrence")
-PLACES = ("quiet cove", "quiet open sea", "ordinary", "busy")
+PLACES = ("quiet near shore", "quiet open sea", "ordinary", "busy")
 
 
 def pass_times(lk: pd.DataFrame, split: Split, cfg: Config) -> pd.DataFrame:
@@ -323,12 +323,11 @@ class View:
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days},
         ]
 
-    def excess_threshold(self, r: str, n: float, rng: np.random.Generator) -> float:
-        """Region r's excess threshold after n more detections. Drawn anew for every plant: it is quick, and one draw
-        is off by up to a fifth, enough to flag or clear the largest region (a fifth of the sea) in every plant."""
-        at, shuffles = self.rows[r], self.cfg["engine"]["null_shuffles"]
+    def excess_threshold(self, r: str, n: float) -> float:
+        """Region r's excess threshold after n more detections."""
+        at = self.rows[r]
         total = float((self.known[at] - self.still[at]).sum() + self._sea_mean(r, n).sum())
-        return evidence.excess_threshold(total, self.rate, shuffles, rng, self.clump)
+        return evidence.excess_threshold(total, self.rate, self.clump)
 
     def slow_threshold(self, r: str, kind: str, n: float) -> float:
         """The cluster, burst or recurrence threshold of region r once a plant has added about n detections."""
@@ -408,8 +407,8 @@ class Sea:
             **{c: self.lk[c] + added for c in ("y", "y_no_ais") if c in self.lk.columns}
         )
 
-    def test(self, cell: str, added: np.ndarray, rng: np.random.Generator) -> list[dict[str, Any]]:
-        """evidence.table's rows for the region of `cell` with the plant in it. rng: for the excess redraws."""
+    def test(self, cell: str, added: np.ndarray) -> list[dict[str, Any]]:
+        """evidence.table's rows for the region of `cell` with the plant in it."""
         r, out = str(self.regions[cell]), []
         for name, v in self.views.items():
             if r not in v.rows:
@@ -423,7 +422,7 @@ class Sea:
                 # a redraw is slow: skip it where it cannot matter, under half the old threshold or over twice any region's
                 clear = q["llr"] < bar / 2 or q["llr"] > 2 * self.highest[name, kind]
                 if kind == "excess":
-                    bar = v.excess_threshold(r, n, rng)
+                    bar = v.excess_threshold(r, n)
                 elif n and not clear:
                     bar = v.slow_threshold(r, kind, n)
                 out.append({**q, "view": name, "threshold": bar, "flag": q["llr"] > bar})
@@ -554,8 +553,8 @@ def _main(a: argparse.Namespace) -> None:
         for rep in range(p["reps"]):
             rng, known = np.random.default_rng([a.seed, i, rep]), set(sea.store)
             cell, added, what = plant(sea, plan, groups[place], night, p["jitter_days"], rng)
-            said = sea.verdict(cell, sea.test(cell, added, rng), plan["every_days"])
-            rows.append({**plan, "place": place, "dist_coast_m": dist[cell], **what, **said})
+            said = sea.verdict(cell, sea.test(cell, added), plan["every_days"])
+            rows.append({**plan, "place": place, "dist_coast_m": dist[cell], **what, **said})  # fmt: skip
             with bars.open("a") as f:
                 f.writelines(json.dumps([*k, sea.store[k]]) + "\n" for k in sea.store if k not in known)  # fmt: skip
         pd.DataFrame(rows).to_parquet(file.with_suffix(".part"))
@@ -567,7 +566,8 @@ def _main(a: argparse.Namespace) -> None:
     table = summary(plants, ["place", *ASKED])
     table.to_csv(out / "power.csv", index=False)
     print(
-        "Upper bound: every boat present during a pass counts as detected, unless radar_sees < 1."
+        "Upper bound: every boat present during a pass counts as detected, unless radar_sees < 1. Plants stand only "
+        f"where GFW can report a boat, never within {cfg['engine']['gfw_blind_m']} m of shore."
     )
     print(table.round(2).to_string(index=False))
 
@@ -588,7 +588,7 @@ def _check(sea: Sea, out: Path, jobs, groups, night, jitter: float, a) -> None:
         full = _records(full[full["region_id"] == sea.regions[cell]])
         answers = {
             name: sea.verdict(cell, rows, plan["every_days"])
-            for name, rows in (("full", full), ("fast", sea.test(cell, added, rng)))
+            for name, rows in (("full", full), ("fast", sea.test(cell, added)))
         }
         done.append({"planted": True, "place": place, **plan, **what, **answers})
         with file.open("a") as f:

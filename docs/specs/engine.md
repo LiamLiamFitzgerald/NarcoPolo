@@ -97,8 +97,12 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 `engine.radar_source` picks one; they are never mixed, because they see different boats.
 
 - **`s1`**: our own Sentinel-1 processing. Activity is in boats. Needs downloaded scenes and the length mix.
-- **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look.
-- **Boats in cells that are nearly all land are left out.** `reference/cells` drops cells with less than `reference.min_sea_frac` sea, so a boat GFW places there is in no look. The run warns how many: 10 on West Cork, 3 without AIS, on the rough coastline (#643).
+- **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look. **GFW reports nothing within 1 km of shore** ([its data caveats](https://globalfishingwatch.org/our-apis/documentation/docs/v3/general-api-doc/data-caveats)), yet `exposure` still counts that strip as looked at (#646): the 165 cells with at least three quarters of their sea in it hold 10 detections, where the open sea's rate gives 82.
+- **A look counts what GFW can report, not the cell's sea** (#649). GFW rounds positions to a 0.01 degree grid, so a 2 km cell sees boats only through the 2 to 6 grid spots it happens to hold. `reference/gfw_spots` lists every sea spot, its cell, its area and its distance to land; exposure is the visible area over a full cell, 0.19 to 1.17 on West Cork. Counting sea instead made cells with more spots look busy.
+- **What it changed on West Cork:** on the unseen second year, the simplest model that knows each cell's own count led the engine by 144 log-likelihood points before and leads by 52 now (90%: -44 to 143): much of what it "knew" was the grid. False flags on scrambled seas stay on budget: 240 tests per kind, 2.5% allowed, highest 4.2% (2.3 to 7.5). The real run raises 15 flags.
+- **Spreading AIS hours does not help.** AIS gives one position per ship per hour, so a passing ship skips cells. Averaging the hours over the cells within 1, 2 or 4 lowers the held-out score by 70 to 157 points for all boats, at both cutoffs. Adding a cell's usual cargo hours to the day's gains 56 and 33 for all boats, but not when cells are redrawn, and nothing without AIS. Rule set beforehand: better on both or no change. Not added.
+- **Nothing within 1 km of shore is a look** (#646). GFW [reports no radar boat there](https://globalfishingwatch.org/our-apis/documentation/docs/v3/general-api-doc/data-caveats) (`engine.gfw_blind_m`). 777 of 16,164 spots go, and 150 of 3,260 cells have none left. So **this source can say nothing about coves, piers and beaches**; only our own scenes (`s1`) could.
+- **Boats on land or in that strip are left out**, with a warning: 29 on West Cork, 8 without AIS. The coastline is about 1 km off, so some are real.
 - **Boats beyond the region's edge count nowhere** (#643). A cell the edge cuts has only the sea share of its inner part, but used to count the boats of the whole cell: 32 boats in 158 cells. One such cell, 51.95N 10.41W, was flagged as a cluster in both views on 5 boats, 4 of them outside. Without them West Cork has 15 flags instead of 18: those two, and a burst in r33 that sat on its bar (13.1 against 13.0) and went when the thresholds were redrawn.
 - **Where GFW's satellite looked** is recovered, not given. Sentinel-1 repeats its ground track every 12 days, so detections stacked by (day in the cycle, hour) fill in each swath (`engine/gfw.py`). Passes that together are wider than one swath belong to different tracks. This needs detections from a much wider area than the region.
 - **Two passes in one hour** (#641): since July 2026 two satellites can pass in the same hour. Together they are 770 to 850 km wide over the Netherlands and up to 408 km around Gibraltar; near Ireland it never happens. The recovery used to claim the sea between them as looked at. It now cuts along the widest empty strip that leaves two swaths, and raises if there is none.
@@ -170,7 +174,7 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 
 - **Excess:** `residual_llr` is the profiled Poisson log-likelihood ratio of a region's looks for "residual above prior" against "prior residual". Ratios add over looks, and a clean look lowers them.
 - **Recurrence:** `fold` phase-folds the residual over `engine.periods_days` (or a blind grid in the tests) and over windows of `engine.fold_windows_days`, and returns the best window's LLR, period and phase.
-- **Thresholds come from each region's own null:** its detections redrawn from Poisson(mu) on its own look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand. A circular shift does not work here: it keeps the series' rhythm, and the fold searches every phase (#490).
+- **Thresholds come from each region's own null:** its detections redrawn from Poisson(mu) on its own look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand. *Excess* needs no redraws: its total is Poisson, or a negative binomial when traffic is clumpy, so its bar is exact (#651). Redrawn, it was the third largest of 999 and landed anywhere from 3.8 to 6.1 where the exact bar is 4.6. A circular shift does not work here: it keeps the series' rhythm, and the fold searches every phase (#490).
 - **Small hotspots:** `scan` looks inside each region for the group of neighbouring cells with the strongest excess (Kulldorff's circular scan), with its own redrawn threshold (`scan_threshold`). Judging a region only as a whole hides them: 3 hot cells in 100 were found 45% of the time that way and 94% with the scan, both at 5% false alarms (#488).
 - **Four questions per region and view** (`engine/evidence`, one row each): *excess*, does the region hold more than the known layer plus the sea's average residual, one rate everywhere? *cluster*, does a group of its cells hold more than the region's own average? *burst*, did it hold more than its own average for one stretch of days? *recurrence*, does its activity come back at a regular phase? They share `false_alarms_per_region_year` equally, over both views.
 - **A rhythm must survive without its best cycle** (#601). `fold(drop_best=True)` leaves each cycle out in turn and keeps the weakest score, and the null does the same. Without it, one busy day passed as a yearly rhythm: 21 June 2026, the Round Ireland Race. `cycles` says how many cycles had a detection. A yearly rhythm in two years of data has at most two, so it is weak evidence.
@@ -225,34 +229,34 @@ What boats do and where, from AIS alone (#603). Nothing here enters the fit or t
 - **Two intervals.** `gain_lo`/`gain_hi` redraw whole weeks, `cells_lo`/`cells_hi` redraw cells. A gain should be above 0 in both: the second is wide when a few cells make all of it.
 - **`where_gain`** sets every model's total to the actual one in each week, so more satellites or a busier year can't produce it. Scores are also shown before and after the tracks moved (30 June 2026).
 
-West Cork, fitted before 27 Nov 2025, 1700 boats in 459,550 later looks:
+West Cork, fitted before 27 Nov 2025, 1676 boats in 460,314 later looks, with positions corrected by #636 and boats beyond the region's edge left out (#643) (re-run in #644, which also got the *one rate* and *engine* rows from separate code, before #643):
 
 | Model | Expected boats | Gain over the engine | by weeks (90%) | by cells (90%) |
 | --- | --- | --- | --- | --- |
-| one rate everywhere | 1496 | -556 | -674 to -449 | -968 to -243 |
-| rate per region | 1498 | -218 | -309 to -139 | -430 to -38 |
-| **rate per cell, shrunk to its region** | 1512 | **+269** | 148 to 388 | 66 to 551 |
-| EWMA, frozen at the cutoff (made for a week ahead) | 1325 | -1916 | -2283 to -1595 | -2237 to -1565 |
-| engine | 1549 | 0 | | |
-| engine, cell map (#629) | 1537 | +202 | 129 to 279 | 41 to 433 |
-| **engine, cells from region (#629)** | 1565 | **+290** | 217 to 369 | 119 to 540 |
+| one rate everywhere | 1478 | -619 | -742 to -509 | -930 to -352 |
+| rate per region | 1477 | -220 | -308 to -142 | -357 to -90 |
+| rate per cell, shrunk to its region | 1488 | +144 | 30 to 255 | -20 to 333 |
+| EWMA, frozen at the cutoff (made for a week ahead) | 1297 | -2069 | -2467 to -1708 | -2385 to -1767 |
+| engine | 1529 | 0 | | |
+| engine, cell map (#629) | 1505 | +77 | 17 to 137 | -58 to 237 |
+| **engine, cells from region (#629)** | 1543 | **+205** | 146 to 272 | 66 to 379 |
 
-The boats without AIS alone (548 in the same looks, each model against the engine's own fit of that view):
+The boats without AIS alone (537 in the same looks, each model against the engine's own fit of that view):
 
 | Model | Expected boats | Gain over the engine | by weeks (90%) | by cells (90%) |
 | --- | --- | --- | --- | --- |
-| one rate everywhere | 429 | +12 | -8 to 32 | -14 to 37 |
-| rate per region | 428 | +11 | -4 to 25 | -10 to 31 |
-| rate per cell, shrunk to its region | 430 | +35 | 16 to 53 | 10 to 62 |
-| EWMA | 455 | -1353 | -1582 to -1118 | -1530 to -1185 |
-| engine | 485 | 0 | | |
-| **engine, cell map** | 431 | **+47** | 24 to 70 | 19 to 79 |
-| engine, cells from region | 477 | +22 | 12 to 32 | 10 to 36 |
+| one rate everywhere | 418 | -16 | -46 to 12 | -69 to 23 |
+| rate per region | 419 | -17 | -46 to 10 | -69 to 22 |
+| rate per cell, shrunk to its region | 420 | +5 | -21 to 29 | -35 to 40 |
+| EWMA | 430 | -1422 | -1680 to -1148 | -1613 to -1233 |
+| engine | 474 | 0 | | |
+| **engine, cell map** | 416 | **+27** | 8 to 45 | 7 to 45 |
+| engine, cells from region | 467 | +16 | 8 to 24 | 6 to 28 |
 
-- **Boats without AIS are spread far more evenly** (#582): one rate for the whole sea does as well as the engine's regions. The cell map predicts them best.
-- **One residual per region is too coarse to predict with**: the plain engine loses to each cell's own average. That gain is concentrated: one cell gives 122 of the 269.
+- **Boats without AIS are spread far more evenly** (#582): one rate for the whole sea does about as well as the engine's regions (every interval includes 0). The cell map predicts them best.
+- **One residual per region is too coarse to predict with**: the plain engine loses to each cell's own average, though since #636 that gain no longer holds when cells are redrawn. One cell gives 81 of the 144. Redrawing 10 km blocks instead of cells gives nearly the same intervals (48 to 408 for *cells from region*), so the last row's win is not neighbouring cells counted twice.
 - **Each cell gets its own residual, from one learned prior** (`layers.learn_prior`, #629): a gamma whose mean and shape come from all cells at once, the same everywhere, so no cell gets a normal to hide in. The map uses this. With the old set value of 0.5, over 100 times the real average, it predicted 5965 boats.
-- **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (290, 272 and 226 against 269, 244 and 212). Never use it for the map or the evidence: a busy region would explain its own hotspot.
+- **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (28 Aug 2025: 268 against 205; 27 Nov: 205 against 144; 26 Feb 2026: 210 against 177). The three tests share most of their days, so they are not three separate confirmations. Never use it for the map or the evidence: a busy region would explain its own hotspot.
 - **Splitting cargo hours into stopped, slow and under way does not help**: gain -0.1 (-3.1 to 3.0).
 
 ## Which regions? (#595)
@@ -315,17 +319,24 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 
 `uv run python -m validate.power --seed 574` plants boats in the real looks, in every view, and counts how often `engine.judge` flags the spot when it did not before. Each plant has a place, arrival times and a length of stay; it becomes a detection only if a recovered pass (06:30 or 18:30 UTC, the middle of GFW's hour) falls inside the stay. The questions are in config `validate.plants`. It keeps every finished scenario, so stop and restart it freely, or split it with `--part 1/4`; results land in `reports/power/<stamp>/power.csv`, a new stamp per engine, config and looks.
 
-**These are upper bounds.** Every boat present during a pass counts as detected; in reality small boats are often missed. Nobody has measured here how often, least of all close to the rocks, where most coves are. The last row shows what missing half does.
+**These are upper bounds, and none of it is about coves.** GFW reports nothing within 1 km of shore (#646), so plants stand only where it can report a boat: "near shore" is 1 to about 2 km out. Every boat present during a pass counts as detected; in reality small boats are often missed, and nobody has measured here how often. The last row shows what missing half does.
 
-One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 95% interval:
+One boat, West Cork, 727 days, both views, on the engine with #646, #649 and #651 (`--seed 5`), 100 plants each. First the share that raises a new flag on its region (95% interval), then the share flagged **at the spot** itself:
 
-| Stay | Weekly, quiet cove | Weekly, quiet open sea | Every 29.53 days, quiet cove | Every 29.53 days, quiet open sea |
+| Stay | Weekly, quiet near shore | Weekly, quiet open sea | Every 29.53 days, quiet near shore | Every 29.53 days, quiet open sea |
 | --- | --- | --- | --- | --- |
-| 2 h | 22% (15-31) | 12% (7-20) | 2% (1-7) | 1% (0-5) |
-| 6 h | 89% (81-94) | 79% (70-86) | 12% (7-20) | 5% (2-11) |
-| 12 h | 98% (93-99) | 97% (92-99) | 40% (31-50) | 24% (17-33) |
-| 24 h | 100% (96-100) | 100% (96-100) | 90% (83-94) | 78% (69-85) |
-| 12 h, radar misses half | 88% (80-93) | 78% (69-85) | 8% (4-15) | 5% (2-11) |
+| 2 h | 45% (36-55); **25%** | 12% (7-20); **9%** | 19% (13-28); **1%** | 2% (1-7); **0%** |
+| 6 h | 96% (90-98); **80%** | 85% (77-91); **81%** | 35% (26-45); **11%** | 10% (6-17); **2%** |
+| 12 h | 100% (96-100); **93%** | 100% (96-100); **99%** | 67% (57-75); **40%** | 40% (31-50); **32%** |
+| 24 h | 100% (96-100); **95%** | 100% (96-100); **99%** | 95% (89-98); **83%** | 87% (79-92); **82%** |
+| 12 h, radar misses half | 94% (88-97); **81%** | 86% (78-91); **83%** | 29% (21-39); **12%** | 9% (5-16); **5%** |
+
+- **Use the second number.** A flag on a whole region only says "somewhere in this region".
+- **Near shore only looks easier than open sea:** radar sees part of those cells, and the plant always stands in that part.
+- **Earlier tables were wrong about coves.** They showed 98% for weekly 12 h visits "in a quiet cove"; 74% of those cells had their centre where GFW reports nothing.
+- **Nothing planted, nothing found**: 0 of 100 near shore and in open sea. Before the exact *excess* bar (#651) 5 of 100 near shore were "found", by the redraw alone.
+
+The rest was measured before #646, #649 and #651, with "cove" meaning any quiet cell within 2 km of land:
 
 - **Quiet** means radar saw no boat there in two years; a cove is quiet and within 2 km of land.
 - **Every 14 days** in a quiet cove: 3%, 43%, 86% and 99% for 2, 6, 12 and 24 hours.
@@ -335,8 +346,7 @@ One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 
 - **A busy stretch** (one 12 h visit a day) in a quiet cove is found 11% of the time after 2 weeks, 53% after 4 and 68% after 6.
 - **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds the period for a third of 24 h visits and hardly any shorter ones. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
 - **Places that already have boats are harder**, measured only on the engine with one view: weekly 12 h visits were found 87% of the time in ordinary places (1 or 2 boats seen in two years) and 71% in busy ones (3 or more), against 89% in quiet coves. Re-run `--part 3/4` and `--part 4/4` for today's figures.
-- **Chance.** With nothing planted, none of 200 plants in quiet places counted as found.
-- **The fast path** re-tests only the planted region. On the simulator it must agree with a full run in at least 80% of 12 middling plants (`test_power.py`); how often it agrees on real looks was never written down here. It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
+- **The fast path** re-tests only the planted region. On the simulator it must agree with a full run in at least 80% of 12 middling plants (`test_power.py`); on real looks it did for 30 of 30 weekly plants in quiet coves, planted by separate code (#644). It refuses to run if it no longer repeats judge's scores.
 
 **Rerun on the engine of 24 Dec** (two views, listed objects, positions corrected by #636), 68 scenarios of 100 plants, today's regions against plain blocks of nearby cells (#595):
 
@@ -349,6 +359,42 @@ One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 
 - **Boats without AIS on their own do the work:** 98% of finds are in the `no_ais` view, 62% in `all`.
 - **Blocks find 8.3 points more** (90% interval 7.6 to 9.0) over all plants, most in busy places (+16).
 - **Part of that is a looser bar:** see "Which regions?" for the fresh runs, the size of the gain at equal false alarms and the switch to blocks. With nothing planted, 0.5% of plants count as found with the old regions and 1.3% with blocks (0.8% and 0% of 120 on the new seed).
+
+## Reported cases (#642)
+
+Do the places where police reported a case rank higher on the engine's map than comparable places? `python -m validate.cases` scores one area; with the areas' `case_scores.csv` files as arguments it pools them. **The rule below was written before any score was computed.**
+
+- **The list** is `validate/reported_cases.csv`: 13 drug cases and 1 of illegal fishing gear, 28 Nov 2024 to 26 Nov 2026, from public sources, police and government first. Each row holds the place as reported, how its position was derived, an uncertainty radius and the link. Positions come from open or official sources (Spain's and Portugal's survey and hydrographic institutes, Wikipedia, OpenStreetMap through townlands.ie), named in `position_from`. Where none gives the named place, the nearest one that has a position is used and the radius is 3 km plus the distance between them. No vessel, person or nationality.
+- **Left out:** 11 events whose report names no usable place ("in the Strait", "off Huelva") and 10 outside the dates. One of the 11 is the boat stopped 12 km off Cork on 1 July 2025: no direction was given, and it belongs to the Broad Strand case anyway. No Irish fishing detention of these two years turned up.
+- **Is the place unusual?** The score of a place is the mean over its disc of the map's residual rate, view `no_ais`, all seasons, trusted cells only. It is ranked among the 200 discs of the same radius most alike in distance to coast and number of looks (`validate.case_controls`). 50 is chance.
+- **Was the day unusual there?** Boats without AIS per look in the reported days and the day before, against every other stretch as long at the same place. If radar did not look, there is no answer.
+- **One test over all cases.** Cases whose discs touch count as one place, their percentiles averaged. The mean over places is compared with uniform draws, one-sided. Drugs and fishing apart.
+- **The simplest rivals:** boats without AIS per look, and closeness to the coast. Closeness means nothing among places matched on it, so all three scores are also ranked among every place in the area (`_any`).
+- **How many cases are needed:** about 12 separate places if reported places really average the 70th percentile, about 50 if they average the 60th (one-sided 5%, found 80% of the time). The list has 8 separate drug places in all of Europe, and only 4 lie in areas the engine has been set up for.
+- **Bias, whatever comes out.** Cases are reported where police already look, near ports and named beaches. A high score can mean "busy", not "smuggling route"; a low one says little, because radar misses most small boats and night landings fall between passes.
+
+**Result (24 Dec): too few cases to conclude anything, the engine does no better than counting boats, and a score can hang on 2 km.** West Cork, Rías Baixas and the Strait of Gibraltar, the last two on #641's runs, all made before #643 left out boats just outside the box. Percentile among 200 comparable places. *Moved*: the lowest and highest engine score when the position moves by 0.01 degree (about 1 km) in any direction. *First list*: the engine's score with the positions used before they were replaced by openly licensed ones, same rule.
+
+| Case | Engine | Moved | First list | Boats per look | Closeness to coast | Day |
+| --- | --- | --- | --- | --- | --- | --- |
+| Broad Strand, West Cork | 19 | 18-20 | 24 | 9 | 96 | not looked |
+| Vilanova de Arousa | 96 | 85-98 | 81 | 96 | 48 | 24 (0 boats) |
+| A Pobra do Caramiñal | 95 | 87-95 | 94 | 94 | 81 | not looked |
+| Strait: ten miles off Tarifa | 43 | 41-50 | 41 | 40 | 97 | 99 (5 boats) |
+| Strait: Torrelapeña to Bolonia | 1 | 1-3 | 1 | 2 | 94 | 50 (0 boats) |
+| Strait: off Punta Camarinal | 1 | 1-16 | 1 | 2 | 60 | 50 (0 boats) |
+| Strait: one mile off Tarifa | 45 | 13-56 | 24 | 43 | 51 | 47 (0 boats) |
+| Bay of Cádiz approach | 93 | 88-96 | 96 | 93 | 89 | no date |
+| **Separate places, mean** | **57** (4 places, p 0.31) | | 62 (5 places, p 0.18) | **54** (p 0.38) | **81** (p 0.014) | 43 (2 places, p 0.64) |
+
+- **Fragile where the disc is small.** Vilanova's new position is about 2 km north of the first. With the first radius of 3 km its score falls from 81 to 1.5; with the honest 6 km it is 96. One mile off Tarifa ranges from 13 to 56 within 1 km. A single case with a radius of a few km says nothing by itself.
+- **Fewer separate places than before (4, was 5):** the wider discs of Vilanova and A Pobra now touch.
+- **The one Irish case ranks below average** (19), and radar did not look there on those days.
+- **The engine's map and a plain count agree within 11 points everywhere.** Against every place in the area they average 54 and 46, and closeness to the coast 86 (p 0.005). That says only that reports name beaches and headlands.
+- **Matching on distance to coast is not perfect:** reported places are among the closest of all, so their 200 matches lie a little further out.
+- **The high Arousa scores may be fixed things.** Of the 128 detections without AIS around Vilanova, 71% sit at spots seen on 5 or more days; in the whole area it is 15%. Mussel rafts and moorings are a guess: none are in `reference/fixed_objects.csv`. The same goes for the fishing case (99.5, one case, a 15 km disc over most of the ría).
+- **The one busy day** (6 and 7 February 2025, Tarifa) is one of two places with an answer, in a 20 km disc, and proves nothing.
+- **Not scored:** Muxía (two cases), Faro, Vale do Lobo and Watchet lie outside the areas set up so far. With them there would be 8 places, still short of 12.
 
 ## Toy evidence (scratch simulation, 8 Dec)
 

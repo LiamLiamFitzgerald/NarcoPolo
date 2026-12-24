@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize_scalar
 from scipy.special import gammaln, xlogy
+from scipy.stats import nbinom, poisson
 
 from core.grid import centroid
 
@@ -48,12 +49,15 @@ def _count_excess(seen: np.ndarray, want: np.ndarray) -> np.ndarray:
     return out
 
 
+# Boats are whole, so a score often equals its threshold, but the two are added up in a different order: the last digit is
+# lifted so that rounding never turns a tie into a flag (#595).
+_TIE = 1 + 1e-9
+
+
 def passed_by_chance(drawn: np.ndarray, rate: float) -> np.ndarray:
     """The score that chance alone passes at `rate`, from redraws along the last axis. The k-th largest of n redraws is
-    passed k / (n + 1) of the time ("weibull"); numpy's default lets 0.35% through at 0.25% and 999 redraws (#582).
-    Boats are whole, so a score often equals its threshold, but the two are added up in a different order: the last
-    digit is lifted so that rounding never turns a tie into a flag (#595)."""
-    return np.quantile(drawn, 1 - rate, axis=-1, method="weibull") * (1 + 1e-9)
+    passed k / (n + 1) of the time ("weibull"); numpy's default lets 0.35% through at 0.25% and 999 redraws (#582)."""
+    return np.quantile(drawn, 1 - rate, axis=-1, method="weibull") * _TIE
 
 
 def clumpiness(y, mu) -> float:
@@ -258,12 +262,14 @@ def _per_cell(y, mu) -> tuple[np.ndarray, np.ndarray]:
     return y, mu
 
 
-def excess_threshold(
-    mu_total: float, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
-) -> float:
-    """The residual_llr a region exceeds by chance at `rate`, from redraws of its total from Poisson(mu_total)."""
-    drawn = _redraw(mu_total, clump, n_shuffles, rng)
-    return float(passed_by_chance(_count_excess(drawn, np.array(mu_total)), rate))
+def excess_threshold(mu_total: float, rate: float, clump: float = 0.0) -> float:
+    """The residual_llr a region exceeds by chance at most at `rate`. Exact (#651): its total is Poisson(mu_total), or
+    as clumpy as _redraw makes it. The third largest of 999 redraws moved the bar by a fifth from run to run."""
+    if clump > 0 and mu_total > 0:
+        most = nbinom.isf(rate, mu_total / clump, 1 / (1 + clump))
+    else:
+        most = poisson.isf(rate, mu_total)
+    return float(_excess(np.array(most), np.array(mu_total))) * _TIE
 
 
 KINDS = ("excess", "cluster", "burst", "recurrence")
@@ -338,7 +344,7 @@ def table(
         total = float(known + g["sea"].sum())
         rows += [
             {"kind": "excess", "llr": residual_llr(g["y"].sum() - still, known, g["sea"]),
-             "threshold": excess_threshold(total, rate, n_shuffles, rng, clump)},
+             "threshold": excess_threshold(total, rate, clump)},
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(cell.index[best.cells]),
              "threshold": scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng)},
             {"kind": "burst", "llr": once.llr, "window_days": once.length_days,

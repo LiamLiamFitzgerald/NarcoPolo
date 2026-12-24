@@ -60,6 +60,19 @@ def test_both_views_together_keep_to_one_budget(cfg):
     assert target_rate(lk, cfg) == pytest.approx(0.05, abs=0.001)
 
 
+def test_each_view_gets_half_of_the_budget(cfg, monkeypatch):
+    """Quick guard for the slow budget test above: what the views may spend adds up to the config's budget."""
+    given, table = [], evidence.table
+
+    def spy(*args):
+        given.append(args[5])
+        return table(*args)
+
+    monkeypatch.setattr(evidence, "table", spy)
+    judge(_world(0, 0.0).looks, SPLIT, cfg)
+    assert given == pytest.approx([0.1, 0.1])
+
+
 def test_without_a_match_flag_the_full_view_has_the_whole_budget(cfg):
     lk = _world(0, 0.0).looks.drop(columns="y_no_ais")
     _, models, out = judge(lk, SPLIT, cfg)
