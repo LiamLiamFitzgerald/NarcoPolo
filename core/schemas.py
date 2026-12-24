@@ -384,6 +384,8 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "y": _num(
                 ge=0
             ),  # sum of p_boat over every non-ghost detection, any size, matched to AIS or not
+            # the part of y at a listed fixed object, without an AIS match (#581); engine.looks always writes it
+            "y_fixed": pa.Column(float, pa.Check.ge(0), coerce=True, required=False),
             # the part of y without an AIS match (#582). Empty: a boat in this look has no known answer. No column:
             # the radar source never says
             "y_no_ais": pa.Column(
@@ -431,6 +433,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "length_m": _num(nullable=True, ge=0),
             "matched": _flag_or_na(),  # to an AIS ship
             "scene": pa.Column(str, nullable=True),  # the radar image, never a boat
+            "object": pa.Column(str, nullable=True),  # listed fixed object at its grid spot (#581)
             "dist_coast_m": _num(ge=0),  # down to exclusion: its cell's, from reference/cells
             "sea_frac": _prob(),
             "inshore_frac": _prob(nullable=True),
@@ -444,6 +447,19 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "mu_known": _num(ge=0),  # expected detections, with and without AIS, in its whole look
             "mu_residual": _num(ge=0),
         }
+    ),
+    "engine/suspects": _schema(  # #581: spots that look fixed but nobody has listed, to check on a chart
+        {
+            "lon": _num(),  # the 0.01 degree spot GFW reports
+            "lat": _num(),
+            "cell_id": pa.Column(str, nullable=False),
+            "days": _num(int, ge=1),  # separate days with a detection, none of them on AIS
+            "first_date": _date(),
+            "last_date": _date(),
+            "dist_coast_m": _num(ge=0),  # its cell's
+            "looked_days": _num(int, ge=1),
+        },
+        _unique("lon", "lat"),
     ),
     "engine/evidence": _schema(  # one row per view, region and kind of evidence
         {

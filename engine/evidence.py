@@ -299,6 +299,10 @@ def table(
     burst: did it hold more than its own average for one stretch of days?
     recurrence: does its activity come back at a regular phase, beyond its own average, even without its best cycle?
 
+    Detections at listed fixed objects (y_fixed, #581) stay out of excess and cluster. Each object's rate is fitted to
+    its own count, so over all looks it has no excess, and leaving it in would only drown boats beside it. Burst and
+    recurrence keep them: a busy week at a buoy still counts. looks must be the ones the model was fitted on.
+
     per_region_year false alarms are shared equally by the four over the years the looks span.
     """
     days = pd.to_datetime(looks["date"])
@@ -313,21 +317,25 @@ def table(
         day=(days - days.min()).dt.days,
         known=expected["mu_known"],
         sea=everywhere * seen,
+        still=looks.get("y_fixed", 0.0),
         own=expected["mu_known"] + expected["mu_residual"],
     )
     daily = lk.groupby(["region", "day"])[["y", "own"]].sum()
     clump = clumpiness(daily["y"], daily["own"])
     rows = []
     for name, g in lk.groupby("region"):
-        cell = g.groupby("cell_id")[["y", "own"]].sum()
+        cell = g.groupby("cell_id")[["y", "own", "still"]].sum()
+        cell = cell[["y", "own"]].sub(cell["still"], axis=0)
         x, y_m = np.array([centroid(str(c)) for c in cell.index]).T
         best = scan(x, y_m, cell["y"], cell["own"])
         own = (g["day"], g["y"], g["own"])
         once = burst(*own)
         turn = fold(*own, periods, windows, drop_best=True)
-        total = float((g["known"] + g["sea"]).sum())
+        still = g["still"].sum()
+        known = g["known"].sum() - still
+        total = float(known + g["sea"].sum())
         rows += [
-            {"kind": "excess", "llr": residual_llr(g["y"], g["known"], g["sea"]),
+            {"kind": "excess", "llr": residual_llr(g["y"].sum() - still, known, g["sea"]),
              "threshold": excess_threshold(total, rate, n_shuffles, rng, clump)},
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(cell.index[best.cells]),
              "threshold": scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng)},

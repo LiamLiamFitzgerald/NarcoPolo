@@ -8,7 +8,7 @@ layers from soaking up unexplained activity next to it.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import combinations
 
 import numpy as np
@@ -32,6 +32,8 @@ class Fit:
     )  # region_id, rate, lo, hi, looks: residual activity per region with its interval
     # groups of layers the data cannot tell apart: only their summed contribution means anything, not each beta
     tied: tuple[tuple[str, ...], ...] = ()
+    # detections per unit of exposure x p_detect at the listed fixed objects of each cell that has any (#581)
+    fixed: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))
 
 
 def fit(
@@ -59,8 +61,16 @@ def fit(
     if missing := [k for k in known if k not in looks]:
         raise ValueError(f"looks have no column for known layers: {', '.join(missing)}")
     region = pd.Categorical(_region_of(looks, regions), categories=pd.unique(regions))
-    y = looks["y"].to_numpy(float)
     seen = (looks["exposure"] * looks["p_detect"]).to_numpy(float)
+    y, fixed = looks["y"].to_numpy(float), pd.Series(dtype=float)
+    if "y_fixed" in looks:
+        # An object's grid spot and the rest of its cell are separate counts, so the joint fit splits in two: the spot
+        # gives each object its own rate, the rest gives the betas and residuals. The object cannot take up boats
+        # elsewhere in its cell. shortcut: the residual's share of that one spot is ignored
+        y = y - looks["y_fixed"].to_numpy(float)
+        sums = pd.DataFrame({"y": looks["y_fixed"], "seen": seen}).groupby(looks["cell_id"]).sum()
+        sums = sums[sums["y"] > 0]
+        fixed = sums["y"] / sums["seen"]
     x = looks[known].to_numpy(float)
     total = seen @ x
     if (total == 0).any():
@@ -89,7 +99,7 @@ def fit(
         rows.append((name, *_summary(density, r, interval), int((region.codes == i).sum())))
     residual = pd.DataFrame(rows, columns=["region_id", "rate", "lo", "hi", "looks"])
     beta = dict(zip(known, (w @ points * unit).tolist(), strict=True))
-    return Fit(beta, residual, _tied(model, top, known, interval))
+    return Fit(beta, residual, _tied(model, top, known, interval), fixed)
 
 
 class _Marginal:
@@ -179,8 +189,9 @@ def _tied(
 
 
 def known_rate(model: Fit, looks: pd.DataFrame) -> pd.Series:
-    """Per look: activity from all known layers together, before exposure x p_detect."""
-    return looks[list(model.beta)] @ pd.Series(model.beta)
+    """Per look: activity from all known layers and listed objects together, before exposure x p_detect."""
+    objects = looks["cell_id"].map(model.fixed).fillna(0.0)  # no listed object seen in this cell
+    return looks[list(model.beta)] @ pd.Series(model.beta) + objects
 
 
 def _rates(detections, weight) -> np.ndarray:

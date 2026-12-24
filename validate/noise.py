@@ -100,6 +100,11 @@ def noise_test(
     lk: pd.DataFrame, split: Split, cfg: Config, null: str, runs: int, seed: int
 ) -> pd.DataFrame:
     """engine/evidence rows of `runs` scrambled seas, with the scramble's name and the run's number."""
+    if (
+        "y_fixed" in lk
+    ):  # scramble boats, not buoys: take listed objects out of the sea first (#581)
+        gone = {c: lk[c] - lk["y_fixed"] for c in ("y", "y_no_ais") if c in lk}
+        lk = lk.assign(**gone, y_fixed=0.0)
     mu = flat_expectation(lk, split, cfg)
     out = []
     for run in range(runs):
