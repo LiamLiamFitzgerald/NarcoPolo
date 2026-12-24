@@ -13,7 +13,7 @@ from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 
 from core.config import load
-from core.crs import to_utm
+from core.crs import EPSG, to_utm
 from core.grid import COARSE, FINE, cell_id, origin, parent
 
 _PRESENCE_COLS = ["cell_id", "date", "vessel_type", "speed_bin", "hours"]
@@ -38,7 +38,7 @@ def _grid(bounds: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
         box(x0 + i * FINE, y0 + j * FINE, x0 + (i + 1) * FINE, y0 + (j + 1) * FINE)
         for i, j in zip(ii, jj, strict=True)
     ]
-    return gpd.GeoDataFrame({"cell_id": ids}, geometry=geom, crs=32629, index=pd.Index(ids))
+    return gpd.GeoDataFrame({"cell_id": ids}, geometry=geom, crs=EPSG, index=pd.Index(ids))
 
 
 def build_cells(
@@ -94,7 +94,7 @@ def regrid_presence(presence: pd.DataFrame) -> pd.DataFrame:
     for lon, lat in spots.itertuples(index=False):
         xs, ys = to_utm([lon - h, lon + h, lon + h, lon - h], [lat - h, lat - h, lat + h, lat + h])
         polys.append(Polygon(zip(xs, ys, strict=True)))  # a degree cell is a quadrilateral in UTM
-    src = gpd.GeoDataFrame(spots, geometry=polys, crs=32629)
+    src = gpd.GeoDataFrame(spots, geometry=polys, crs=EPSG)
     src["area"] = src.area
     xmin, ymin, xmax, ymax = (float(v) for v in src.total_bounds)
     grid = _grid((xmin, ymin, xmax, ymax))
@@ -219,4 +219,4 @@ def to_coarse(cells2km: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
         box(x0 + i * COARSE, y0 + j * COARSE, x0 + (i + 1) * COARSE, y0 + (j + 1) * COARSE)
         for i, j in ij
     ]
-    return gpd.GeoDataFrame(out.assign(level=COARSE), geometry=geom, crs=32629)
+    return gpd.GeoDataFrame(out.assign(level=COARSE), geometry=geom, crs=EPSG)

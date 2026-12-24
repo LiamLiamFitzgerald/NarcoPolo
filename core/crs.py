@@ -1,12 +1,16 @@
-"""One coordinate system for the whole project: EPSG:32629 (UTM 29N), metres."""
+"""One coordinate system for a whole run: config `epsg`, metres. UTM 29N for West Cork (#641: other areas)."""
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from pyproj import Transformer
 
+from core.config import PATH, load
+
+EPSG: int = load(PATH)[0]["epsg"]
+
 # always_xy=True is mandatory: without it pyproj may swap lat and lon and every distance is wrong.
-_TO_UTM = Transformer.from_crs(4326, 32629, always_xy=True)
-_TO_WGS84 = Transformer.from_crs(32629, 4326, always_xy=True)
+_TO_UTM = Transformer.from_crs(4326, EPSG, always_xy=True)
+_TO_WGS84 = Transformer.from_crs(EPSG, 4326, always_xy=True)
 
 
 def to_utm(lon: ArrayLike, lat: ArrayLike) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
