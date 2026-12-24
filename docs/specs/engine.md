@@ -225,7 +225,7 @@ The boats without AIS alone (548 in the same looks, each model against the engin
 - **At equal false alarms 2.8 points are left** (1.4 to 4.2). Both keep to the budget, but blocks use more of it: 124 flags against 79 on those scrambled seas. This raises blocks' bar by 12%, which makes them equal at the loose 5% budget. At the real budget about 5% should do, worth 4.9 points; that figure is an estimate. The gain falls to nothing at 20%.
 - **The gain is in busy places:** 57% to 71%, or 67% at equal false alarms. In quiet open sea nothing is left at equal false alarms (58% both).
 - **The held-out score is level:** log-likelihood 4 lower for all boats and 13 higher for boats without AIS, fitted before 27 Nov 2025.
-- **On West Cork itself** 21 of 320 tests are now flagged, 18 before. The new ones are mostly *excess* in the full view (7, was 2): even blocks follow busy stretches of coast that no known layer explains yet.
+- **On West Cork itself** 21 of 320 tests are now flagged, 18 before. The new ones are mostly *excess* in the full view (7, was 2), probably stretches of coast busy with boats that cargo hours do not explain.
 - **80 regions still look better than 40** (a proposal, `n_regions` is unchanged): on new places and new seas, full view, equal false alarms per sea, 300 places each, hotspots are found 83% against 71% of the time on real looks (+12 ± 4) and bursts 80% against 76% (+4 ± 3). With the engine's own thresholds the hotspot gain is gone (-1 ± 3) and the burst gain is 6 ± 3.
 
 The first comparison, on the engine before #636:
