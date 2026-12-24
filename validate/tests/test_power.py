@@ -1,11 +1,29 @@
+from datetime import date
+
 import numpy as np
+import pandas as pd
 import pytest
 from statsmodels.stats.multitest import multipletests
 
 from core import io
 from core.config import load
+from core.split import Split
+from engine import judge
 from sim.tests.season import simulate
-from validate.power import _power, _power_block, _power_table, _sf
+from sim.worlds import known_plus_residual
+from validate.power import (
+    Sea,
+    _power,
+    _power_block,
+    _power_table,
+    _records,
+    _sf,
+    arrivals,
+    boats_seen,
+    night_quarters,
+    plant,
+    scenarios,
+)
 
 
 def test_power_gain_p01_vs_p04():
@@ -80,3 +98,101 @@ def test_power_table_on_the_simulator(sim_world):
     assert block["n_observed_cells"] == int(t["mu_window"].notna().sum())
     assert len(block["scenarios"]) == len(load(io.CONFIG_PATH)[0]["sim"]["p_detect_scenarios"])
     assert all(0 <= s <= 1 for s in block["share_with_power_at_least_min"].values())
+
+
+# --- #574: planted boats ---
+
+VISIT = {"shape": "regular", "every_days": 7, "boats": 1, "stay_h": 24, "arrival": "any", "radar_sees": 1}  # fmt: skip
+ALWAYS = np.ones((364, 96), bool)
+
+
+@pytest.mark.parametrize(
+    ("change", "share"),
+    [
+        ({}, 1 / 2),  # a 24 h stay holds exactly one 06:30, and every second day has a pass
+        ({"stay_h": 6}, 1 / 2 * 6 / 24),
+        ({"stay_h": 6, "radar_sees": 0.5}, 1 / 2 * 6 / 24 * 1 / 2),
+        ({"stay_h": 6, "boats": 4}, 1 / 2 * 6 / 24 * 4),
+        ({"stay_h": 0, "boats": 4}, 0),
+    ],
+)
+def test_radar_sees_the_right_share_of_the_visits(change, share):
+    """52 weekly visits and a pass at 06:30 every second day: the boats radar counts are known exactly on average."""
+    plan, rng = {**VISIT, **change}, np.random.default_rng(0)
+    rows = np.arange(182)
+    boats = [
+        boats_seen(rows, 2 * rows + 6.5 / 24, arrivals(plan, ALWAYS, 1, rng), plan, rng)[0].sum()
+        for _ in range(400)
+    ]
+    assert np.mean(boats) == pytest.approx(52 * share, rel=0.08)
+
+
+def test_visits_come_on_time_and_night_arrivals_come_at_night():
+    rng = np.random.default_rng(0)
+    gaps = np.diff(arrivals(VISIT, ALWAYS, 1, rng))
+    assert np.mean(gaps) == pytest.approx(7, abs=0.1) and gaps.min() > 4 and gaps.max() < 10
+    week = arrivals({**VISIT, "shape": "stretch", "weeks": 2}, ALWAYS, 1, rng)
+    assert (np.diff(np.floor(week)) == 1).all() and len(week) == 14
+
+    night = night_quarters(pd.Timestamp("2025-01-01"), 364, 500e3, 5.7e6)  # 9 W, 51.4 N
+    assert (
+        night[355, 26] and night[355, 73]
+    )  # December: both passes, 06:30 and 18:15 UTC, are in the dark
+    assert not night[171, 26] and not night[171, 73]  # June: neither is
+    t = arrivals({**VISIT, "arrival": "night"}, night, 1, rng)
+    assert night[t.astype(int), (t % 1 * 96).astype(int)].all()
+
+
+@pytest.fixture(scope="module")
+def sea():
+    """known_plus_residual, one pass per look at 06:30, with a budget of 5% per kind."""
+    cfg = load(io.CONFIG_PATH)[0]
+    few = {"n_regions": 6, "false_alarms_per_region_year": 0.2, "null_shuffles": 199}
+    cfg = {**cfg, "engine": {**cfg["engine"], **few}}
+    lk = known_plus_residual(0, n_days=364, beta=0.05, hotspot_rate=0.5).looks
+    day = pd.to_datetime(lk["date"])
+    passes = pd.DataFrame({"row": np.arange(len(lk)), "time": (day - day.min()).dt.days + 6.5 / 24})
+    return Sea(lk, passes, Split(cutoff=date(2027, 1, 1)), cfg)
+
+
+def _found(sea, plan, n=30):
+    night, quiet = np.ones((sea.n_days, 96), bool), sorted(sea.passes)[-8:]
+    out = []
+    for i in range(n):
+        rng = np.random.default_rng(i)
+        cell, added, _ = plant(sea, plan, quiet, night, 1, rng)
+        out.append((cell, added, sea.verdict(cell, sea.test(cell, added), plan["every_days"])))
+    return out
+
+
+def test_a_huge_plant_is_found_and_nothing_is_never_found(sea):
+    assert np.mean([v["found"] for *_, v in _found(sea, {**VISIT, "boats": 20})]) > 0.9
+    assert not any(v["found"] for *_, v in _found(sea, {**VISIT, "boats": 0}))
+
+
+@pytest.mark.slow
+def test_the_fast_path_answers_as_the_whole_engine(sea):
+    """Middling plants, where the answer could go either way, against engine.judge on the same looks."""
+    same = []
+    for cell, added, fast in _found(sea, VISIT, 12):
+        full = judge(sea.lk.assign(y=sea.y + added), sea.split, sea.cfg)[2]
+        full = _records(full[full["region_id"] == sea.regions[cell]])
+        theirs = sea.verdict(cell, full, 7)
+        same.append(theirs["found"] == fast["found"])
+        assert fast["score_over_threshold"] == pytest.approx(
+            theirs["score_over_threshold"], rel=0.25
+        )
+    assert np.mean(same) >= 0.8
+
+
+def test_an_engine_that_changed_is_refused(sea, monkeypatch):
+    monkeypatch.setattr("validate.power.evidence.residual_llr", lambda *_: 1.0)
+    with pytest.raises(ValueError, match="no longer repeats engine.judge"):
+        sea._agrees_with_judge()
+
+
+def test_every_scenario_is_asked_once():
+    plans = [
+        tuple(sorted(p.items())) for p in scenarios(load(io.CONFIG_PATH)[0]["validate"]["plants"])
+    ]
+    assert len({str(p) for p in plans}) == len(plans)

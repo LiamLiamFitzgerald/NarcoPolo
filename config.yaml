@@ -126,6 +126,18 @@ validate:
   recovery_rate_tol: 0.2     # docs/specs/P1.md Validation table: planted rates recovered within 20%
   score_block_days: 7        # #567: the scoreboard redraws whole weeks, so days that share weather and traffic stay together
   score_tracks_moved: "2026-06-30"  # #567: Sentinel-1's tracks moved and looks per month doubled; scores are also shown before and after
+  plants:                    # #574: fake visits planted in the real looks (python -m validate.power). What is asked, not settings of the engine
+    reps: 100                # plants per scenario and kind of place: 95% interval at most 10 points either side
+    periods_days: [7, 14, 29.53]
+    jitter_days: 1           # TODO(P1): a regular visit comes up to this many days early or late
+    boats: [1, 2, 4]
+    stay_h: [2, 6, 12, 24]
+    stay_h_short_list: [6, 24]  # for the slices that also vary boats, radar misses, gatherings or busy stretches
+    radar_sees: [1, 0.5]     # share of the boats present in a look that radar detects; 1 is an upper bound
+    gathering_boats: [3, 6, 12]
+    stretch_weeks: [2, 4, 6]  # one visit a day for this long
+    ordinary_max_boats: 2    # TODO(P1): places by boats radar really saw there in all looks: 0 quiet, up to this ordinary, more busy
+    near_shore_m: 2000       # TODO(P1): a quiet cell this close to land is a "quiet cove"; one cell
   interval_coverage_tol: null  # TODO(P1) #427: the spec says "about 0.9" (A14) with no tolerance; null = reported, no pass/fail
   quick:                     # #343: `make validate-quick`; the report says mode "quick" so it is never shown as the full result
     null_runs: 20            # TODO(P1): demo-speed value, not a calibrated choice (full: the spec's 200)
