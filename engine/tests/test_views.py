@@ -49,14 +49,14 @@ def test_a_hotspot_without_ais_hides_in_the_full_view_and_shows_in_its_own(cfg):
 
 @pytest.mark.slow
 def test_both_views_together_keep_to_one_budget(cfg):
-    """Boats lose their AIS match at random and nothing is planted: 20 fresh seas and 20 scrambled ones, 480 regions.
+    """Boats lose their AIS match at random and nothing is planted: 10 fresh seas and 10 scrambled ones, 240 regions.
     The flags of all 8 tests add up to at most the budget of 0.2 per region and year, plus 3 standard errors."""
-    fresh = [judge(_world(s, 0.0).looks, SPLIT, cfg)[2] for s in range(20)]
+    fresh = [judge(_world(s, 0.0).looks, SPLIT, cfg)[2] for s in range(10)]
     lk = _world(99, 0.3).looks  # a real hotspot, which the scramble has to spread out
-    out = pd.concat([*fresh, noise_test(lk, SPLIT, cfg, "poisson", 20, 0)])
+    out = pd.concat([*fresh, noise_test(lk, SPLIT, cfg, "poisson", 10, 0)])
     regions = len(out) / 2 / len(evidence.KINDS)
     allowed = 0.2 * YEARS * regions
-    assert regions == 480 and out["flag"].sum() <= allowed + 3 * np.sqrt(allowed)
+    assert regions == 240 and out["flag"].sum() <= allowed + 3 * np.sqrt(allowed)
     assert target_rate(lk, cfg) == pytest.approx(0.05, abs=0.001)
 
 

@@ -8,8 +8,8 @@ Two radar sources (config engine.radar_source), never mixed because they see dif
 Columns: cell_id, date, exposure (covered sea share of usable passes, summed over the day), p_detect (s1: the fitted
 curve in reports/detect_prob.json averaged over the length mix; gfw: 1, by the unit above), y (radar detections that
 day, every size, matched to AIS or not), y_no_ais (those without an AIS match, #582: empty where a boat's match is
-unknown, no column where the source never says), then one column per known layer, named as in config engine.known_layers: the
-AIS vessel-hours of its vessel types in the cell that day. Cell-days with no usable pass have no row (Design
+unknown, no column where the source never says), then one column per known layer, named as in config
+engine.known_layers: the AIS vessel-hours of its vessel types in the cell that day. Cell-days with no usable pass have no row (Design
 principle 4).
 """
 

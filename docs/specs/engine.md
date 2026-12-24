@@ -22,7 +22,7 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
 | Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual, tied)` | `engine/tests/test_layers.py`, `test_several_layers.py` |
 | Sightings (#604) | `engine/sightings.py: build`, `engine/sky.py` | detections and looks, regions, fit, `reference/cells` | `engine/sightings` | `engine/tests/test_sightings.py`, `test_sky.py` |
-| Maps | `engine/maps.py: build` | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
+| Maps | `engine/maps.py: build`, once per view | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
 | Evidence (layer 5) | `engine/evidence.py: residual_llr`, `fold`, `null_threshold` | looks, fit | `engine/evidence` | `engine/tests/test_evidence.py` |
 | Behaviour maps (#603) | `engine/behaviours.py: run(split)`; `python -m engine.behaviours`, not part of `make engine` | `reference/presence_2km` | `engine/behaviours`, `engine/shapes` | `engine/tests/test_behaviours.py` |
 | Wiring | `engine/__init__.py: run(split)`; `make engine` runs it up to the snapshot date | all of the above | all engine stage files | `engine/tests/test_run.py` |
@@ -44,6 +44,32 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual.
 - **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same learned prior everywhere (#629). The fit stays per region.
 - **What counts is extra boats relative to √(expected).** One boat where 0.05 is expected is strong evidence; in a busy lane it is noise.
+
+## Two views: every boat, and boats without AIS
+
+Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to AIS, so a small group of boats without AIS drowns in identified traffic. The engine therefore judges the sea twice (#582), on the same regions:
+
+- **`all`**: every boat radar saw. Being on AIS does not make a boat innocent.
+- **`no_ais`**: only boats without an AIS match (`y_no_ais` in `engine/looks`; `looks.views` splits them).
+
+`engine/maps` and `engine/evidence` have a `view` column. Each view has its own fit, sea average, clumpiness, cell prior and nulls. `engine/sightings` has one row per boat and keeps the full view's expectation.
+
+- **One budget.** All tests of all views share `false_alarms_per_region_year`, so each gets half of what it had. The price: places just above the bar in the full view fall below it.
+- **`null_shuffles: 999` still resolves it**: 0.25% per test over two years. Thresholds are read as "the k-th largest of n redraws is passed k / (n + 1) of the time"; numpy's default quantile let 0.35% through at that rate.
+- **An unknown match is not "no AIS".** The full view counts the boat; its look is left out of `no_ais` and the run logs how many. GFW's West Cork data has none.
+- **`s1` has no match flag**, so it gets only the full view, with a warning, and that view keeps the whole budget.
+
+| West Cork tests flagged, of 160 per view | excess | cluster | burst | recurrence |
+| --- | --- | --- | --- | --- |
+| before, one view | 4 | 8 | 1 | 1 |
+| `all` | 3 | 7 | 0 | 1 |
+| `no_ais` | 3 | 4 | 0 | 0 |
+
+- **In both:** the mouth of Bantry Bay (cluster and excess), the M3 weather buoy (9 boats, all at one position: a fixed object, #581), 51.46N 9.23W (9 boats, none with AIS, on 9 days) and 51.19N 7.94W (20 boats, 17 without AIS).
+- **Only in `no_ais`:** two weak excesses, 51.62N 8.65W (5 boats, 4 without AIS) and around Cork Harbour's mouth, 51.82N 7.99W (40 boats, 19 without; it was flagged before the budget was shared).
+- **Only in `all`:** Cork Harbour approaches (221 boats, 5 without AIS), 51.13N 8.53W (30 boats, 14 without; just under the bar in `no_ais`, 9.9 against 11.3), 51.45N 9.90W and 51.85N 8.00W, and region r14's rhythm.
+- **Lost to the shared budget:** 51.46N 9.86W (cluster), the summer 2026 burst in r14, and the full view's excess at 51.82N 7.99W.
+- **What each view hides.** `all` hides a few boats without AIS among many with it. `no_ais` hides every boat that has AIS on, however oddly it behaves, and has a third of the data, so it misses weaker patterns. Its boats are not all dark: a missed match, a fixed object or a small boat that needs no AIS all count.
 
 ## What a look counts
 
@@ -77,7 +103,7 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Recurrence:** `fold` phase-folds the residual over `engine.periods_days` (or a blind grid in the tests) and over windows of `engine.fold_windows_days`, and returns the best window's LLR, period and phase.
 - **Thresholds come from each region's own null:** its detections redrawn from Poisson(mu) on its own look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand. A circular shift does not work here: it keeps the series' rhythm, and the fold searches every phase (#490).
 - **Small hotspots:** `scan` looks inside each region for the group of neighbouring cells with the strongest excess (Kulldorff's circular scan), with its own redrawn threshold (`scan_threshold`). Judging a region only as a whole hides them: 3 hot cells in 100 were found 45% of the time that way and 94% with the scan, both at 5% false alarms (#488).
-- **Four questions per region** (`engine/evidence`, one row each): *excess*, does the region hold more than the known layer plus the sea's average residual, one rate everywhere? *cluster*, does a group of its cells hold more than the region's own average? *burst*, did it hold more than its own average for one stretch of days? *recurrence*, does its activity come back at a regular phase? They share `false_alarms_per_region_year` equally.
+- **Four questions per region and view** (`engine/evidence`, one row each): *excess*, does the region hold more than the known layer plus the sea's average residual, one rate everywhere? *cluster*, does a group of its cells hold more than the region's own average? *burst*, did it hold more than its own average for one stretch of days? *recurrence*, does its activity come back at a regular phase? They share `false_alarms_per_region_year` equally, over both views.
 - **A rhythm must survive without its best cycle** (#601). `fold(drop_best=True)` leaves each cycle out in turn and keeps the weakest score, and the null does the same. Without it, one busy day passed as a yearly rhythm: 21 June 2026, the Round Ireland Race. `cycles` says how many cycles had a detection. A yearly rhythm in two years of data has at most two, so it is weak evidence.
 - **Bursts of any length** (`burst`, part of #592): windows start on a look day and last 1, 2, 4, ... days, up to half the time watched. It works on a whole region, so a burst in a few cells of a large region can still be missed. Against a flat yearly average, a busy summer is a burst until known layers have seasons (#591).
 - **Chance is as clumpy as real traffic** (`clumpiness`, #559). Boats come in groups, so counts scatter more than Poisson: variance (1 + c) x mu, with one c for the whole sea learned from every region's days (0.15 on West Cork). This form fitted better than variance growing with mu squared (log-likelihood -4229 against -4238; Poisson -4250). Excess, burst and recurrence use it; cluster still uses Poisson and stays within budget.
@@ -97,6 +123,18 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
   At the real budget (0.5% per kind, 160 regions per scramble) `poisson` raised no flags at all; *burst* raised 7 with `clumps` and 8 with `days`, where 0.8 were allowed.
 
   The code keeps its budget on Poisson noise. Real traffic is clumpier, and *burst* then fires about three times too often: most of those flags are single busy days in large regions. **Fixed in #559:** redraws now scatter as much as real traffic. Burst then flags 4.2% (1.8-9.4) with `clumps`, 5.8% (2.9-11.6) with `days` and 0.8% with `poisson`, 5% allowed (3 seas each). The `days` scramble says nothing about excess or cluster, because each cell keeps its total. Sentinel-1's tracks moved in late June 2026, so days are only swapped within either side of that date and a change between the two can remain.
+- **Both views on scrambled seas** (#582; `--runs 3 --seed 1 --per-region-year 0.1005 --shuffles 199`, 2.5% allowed per kind and view, 120 regions each):
+
+  | Scramble | view | excess | cluster | burst | recurrence |
+  | --- | --- | --- | --- | --- | --- |
+  | `poisson` | `all` | 2.5% | 0% | 1.7% | 0.8% |
+  | `poisson` | `no_ais` | 3.3% | 0% | 1.7% | 0% |
+  | `clumps` | `all` | 0.8% | 2.5% | 0.8% | 0% |
+  | `clumps` | `no_ais` | 1.7% | 0% | 0.8% | 0% |
+  | `days` | `all` | - | - | 1.7% | 0% |
+  | `days` | `no_ais` | - | - | 2.5% | 0% |
+
+  Together 12, 8 and 5 flags where 24, 24 and 12 were allowed. Three seas are few: each share is known to about 5 points.
 - **Satellite rhythm trap:** Sentinel-1 repeats every 6–12 days. Always fold the residual given the looks, never raw counts.
 - **Language:** a flag means "unusual: worth checking". Never "smuggling detected".
 
@@ -130,6 +168,19 @@ West Cork, fitted before 27 Nov 2025, 1700 boats in 459,550 later looks:
 | engine, cell map (#629) | 1537 | +202 | 129 to 279 | 41 to 433 |
 | **engine, cells from region (#629)** | 1565 | **+290** | 217 to 369 | 119 to 540 |
 
+The boats without AIS alone (548 in the same looks, each model against the engine's own fit of that view):
+
+| Model | Expected boats | Gain over the engine | by weeks (90%) | by cells (90%) |
+| --- | --- | --- | --- | --- |
+| one rate everywhere | 429 | +12 | -8 to 32 | -14 to 37 |
+| rate per region | 428 | +11 | -4 to 25 | -10 to 31 |
+| rate per cell, shrunk to its region | 430 | +35 | 16 to 53 | 10 to 62 |
+| EWMA | 455 | -1353 | -1582 to -1118 | -1530 to -1185 |
+| engine | 485 | 0 | | |
+| **engine, cell map** | 431 | **+47** | 24 to 70 | 19 to 79 |
+| engine, cells from region | 477 | +22 | 12 to 32 | 10 to 36 |
+
+- **Boats without AIS are spread far more evenly** (#582): one rate for the whole sea does as well as the engine's regions. The cell map predicts them best.
 - **One residual per region is too coarse to predict with**: the plain engine loses to each cell's own average. That gain is concentrated: one cell gives 122 of the 269.
 - **Each cell gets its own residual, from one learned prior** (`layers.learn_prior`, #629): a gamma whose mean and shape come from all cells at once, the same everywhere, so no cell gets a normal to hide in. The map uses this. With the old set value of 0.5, over 100 times the real average, it predicted 5965 boats.
 - **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (290, 272 and 226 against 269, 244 and 212). Never use it for the map or the evidence: a busy region would explain its own hotspot.

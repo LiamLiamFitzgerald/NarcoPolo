@@ -72,8 +72,8 @@ def _swap_days(lk: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
 
 
 def _clumps(lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> dict[str, np.ndarray]:
-    """Detections per look (y, and y_no_ais if there) when the real groups of boats, drawn with replacement, land at random in proportion to mu.
-    Boats of a group that land outside the day's looked cells go unseen."""
+    """Detections per look (y, and y_no_ais if there) when the real groups of boats, drawn with replacement, land at
+    random in proportion to mu. Boats of a group that land outside the day's looked cells go unseen."""
     names, code = np.unique(lk["cell_id"], return_inverse=True)
     cell = (np.array([centroid(c) for c in names]) // FINE).astype(int)[code]
     day = pd.to_datetime(lk["date"]).to_numpy().astype("datetime64[D]").astype(int)
