@@ -273,35 +273,37 @@ One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 
 
 Do the places where police reported a case rank higher on the engine's map than comparable places? `python -m validate.cases` scores one area; with the areas' `case_scores.csv` files as arguments it pools them. **The rule below was written before any score was computed.**
 
-- **The list** is `validate/reported_cases.csv`: 13 drug cases and 1 of illegal fishing gear, 28 Nov 2024 to 26 Nov 2026, from public sources, police and government first. Each row holds the place as reported, how its position was derived, an uncertainty radius and the link. No vessel, person or nationality.
+- **The list** is `validate/reported_cases.csv`: 13 drug cases and 1 of illegal fishing gear, 28 Nov 2024 to 26 Nov 2026, from public sources, police and government first. Each row holds the place as reported, how its position was derived, an uncertainty radius and the link. Positions come from open or official sources (Spain's and Portugal's survey and hydrographic institutes, Wikipedia, OpenStreetMap through townlands.ie), named in `position_from`. Where none gives the named place, the nearest one that has a position is used and the radius is 3 km plus the distance between them. No vessel, person or nationality.
 - **Left out:** 11 events whose report names no usable place ("in the Strait", "off Huelva") and 10 outside the dates. One of the 11 is the boat stopped 12 km off Cork on 1 July 2025: no direction was given, and it belongs to the Broad Strand case anyway. No Irish fishing detention of these two years turned up.
 - **Is the place unusual?** The score of a place is the mean over its disc of the map's residual rate, view `no_ais`, all seasons, trusted cells only. It is ranked among the 200 discs of the same radius most alike in distance to coast and number of looks (`validate.case_controls`). 50 is chance.
 - **Was the day unusual there?** Boats without AIS per look in the reported days and the day before, against every other stretch as long at the same place. If radar did not look, there is no answer.
 - **One test over all cases.** Cases whose discs touch count as one place, their percentiles averaged. The mean over places is compared with uniform draws, one-sided. Drugs and fishing apart.
 - **The simplest rivals:** boats without AIS per look, and closeness to the coast. Closeness means nothing among places matched on it, so all three scores are also ranked among every place in the area (`_any`).
-- **How many cases are needed:** about 12 separate places if reported places really average the 70th percentile, about 50 if they average the 60th (one-sided 5%, found 80% of the time). The list has 9 separate drug places in all of Europe, and only 5 lie in areas the engine has been set up for.
+- **How many cases are needed:** about 12 separate places if reported places really average the 70th percentile, about 50 if they average the 60th (one-sided 5%, found 80% of the time). The list has 8 separate drug places in all of Europe, and only 4 lie in areas the engine has been set up for.
 - **Bias, whatever comes out.** Cases are reported where police already look, near ports and named beaches. A high score can mean "busy", not "smuggling route"; a low one says little, because radar misses most small boats and night landings fall between passes.
 
-**Result (24 Dec): too few cases to conclude anything, and the engine does no better than counting boats.** West Cork, Rías Baixas and the Strait of Gibraltar, the last two on scratch runs of #641's areas. Percentile among 200 comparable places:
+**Result (24 Dec): too few cases to conclude anything, the engine does no better than counting boats, and a score can hang on 2 km.** West Cork, Rías Baixas and the Strait of Gibraltar, the last two on #641's runs. Percentile among 200 comparable places. *Moved*: the lowest and highest engine score when the position moves by 0.01 degree (about 1 km) in any direction. *First list*: the engine's score with the positions used before they were replaced by openly licensed ones, same rule.
 
-| Case | Engine | Boats per look | Closeness to coast | Day |
-| --- | --- | --- | --- | --- |
-| Broad Strand, West Cork | 24 | 13 | 94 | not looked |
-| Vilanova de Arousa | 81 | 81 | 81 | 46 (0 boats) |
-| A Pobra do Caramiñal | 94 | 94 | 68 | not looked |
-| Strait: ten miles off Tarifa | 41 | 37 | 91 | 99 (5 boats) |
-| Strait: Torrelapeña to Bolonia | 1 | 2 | 94 | 50 (0 boats) |
-| Strait: off Punta Camarinal | 1 | 4 | 49 | 50 (0 boats) |
-| Strait: one mile off Tarifa | 24 | 25 | 49 | 50 (0 boats) |
-| Bay of Cádiz approach | 96 | 96 | 90 | no date |
-| **5 separate places, mean** | **62** (p 0.18) | **60** (p 0.23) | **81** (p 0.007) | 54 (2 places, p 0.43) |
+| Case | Engine | Moved | First list | Boats per look | Closeness to coast | Day |
+| --- | --- | --- | --- | --- | --- | --- |
+| Broad Strand, West Cork | 19 | 18-20 | 24 | 9 | 96 | not looked |
+| Vilanova de Arousa | 96 | 85-98 | 81 | 96 | 48 | 24 (0 boats) |
+| A Pobra do Caramiñal | 95 | 87-95 | 94 | 94 | 81 | not looked |
+| Strait: ten miles off Tarifa | 43 | 41-50 | 41 | 40 | 97 | 99 (5 boats) |
+| Strait: Torrelapeña to Bolonia | 1 | 1-3 | 1 | 2 | 94 | 50 (0 boats) |
+| Strait: off Punta Camarinal | 1 | 1-16 | 1 | 2 | 60 | 50 (0 boats) |
+| Strait: one mile off Tarifa | 45 | 13-56 | 24 | 43 | 51 | 47 (0 boats) |
+| Bay of Cádiz approach | 93 | 88-96 | 96 | 93 | 89 | no date |
+| **Separate places, mean** | **57** (4 places, p 0.31) | | 62 (5 places, p 0.18) | **54** (p 0.38) | **81** (p 0.014) | 43 (2 places, p 0.64) |
 
-- **The one Irish case ranks below average** (24), and radar did not look there on those days.
-- **The engine's map and a plain count agree within 11 points everywhere.** Against every place in the area they average 62 and 56, and closeness to the coast 88 (p 0.001). That says only that reports name beaches and headlands.
+- **Fragile where the disc is small.** Vilanova's new position is about 2 km north of the first. With the first radius of 3 km its score falls from 81 to 1.5; with the honest 6 km it is 96. One mile off Tarifa ranges from 13 to 56 within 1 km. A single case with a radius of a few km says nothing by itself.
+- **Fewer separate places than before (4, was 5):** the wider discs of Vilanova and A Pobra now touch.
+- **The one Irish case ranks below average** (19), and radar did not look there on those days.
+- **The engine's map and a plain count agree within 11 points everywhere.** Against every place in the area they average 54 and 46, and closeness to the coast 86 (p 0.005). That says only that reports name beaches and headlands.
 - **Matching on distance to coast is not perfect:** reported places are among the closest of all, so their 200 matches lie a little further out.
-- **The high Arousa scores may be fixed things.** 10 of the 15 detections without AIS near Vilanova sit at one spot, on different days. The ría is full of mussel rafts and moorings, and none are in `reference/fixed_objects.csv`. The same goes for the fishing case (99.5, one case, a 15 km disc over most of the ría).
+- **The high Arousa scores may be fixed things.** Of the 128 detections without AIS around Vilanova, 71% sit at spots seen on 5 or more days; in the whole area it is 15%. Mussel rafts and moorings are a guess: none are in `reference/fixed_objects.csv`. The same goes for the fishing case (99.5, one case, a 15 km disc over most of the ría).
 - **The one busy day** (6 and 7 February 2025, Tarifa) is one of two places with an answer, in a 20 km disc, and proves nothing.
-- **Not scored:** Muxía (two cases), Faro, Vale do Lobo and Watchet lie outside the areas set up so far. With them there would be 9 places, still short of 12.
+- **Not scored:** Muxía (two cases), Faro, Vale do Lobo and Watchet lie outside the areas set up so far. With them there would be 8 places, still short of 12.
 
 ## Toy evidence (scratch simulation, 8 Dec)
 

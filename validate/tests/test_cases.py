@@ -111,6 +111,7 @@ def test_the_list_is_complete_and_in_bounds():
     c = pd.read_csv(CASES, parse_dates=["date_from", "date_to"])
     text = ["id", "event", "kind", "place_as_reported", "position_from", "source"]
     assert c[text].notna().all(axis=None) and c["id"].is_unique
+    assert c["position_from"].str.contains("https://").all()  # an open or official source
     assert c["source"].str.startswith("https://").all() and (c["radius_km"] > 0).all()
     assert c["lat"].between(35, 61).all() and c["lon"].between(-11, 30).all()
     assert (c["date_from"].isna() == c["date_to"].isna()).all()
