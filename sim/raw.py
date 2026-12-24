@@ -4,7 +4,7 @@ Also writes the stage file reference/presence_2km (#208) from the same presence 
 Shaped like docs/shared.md "Raw inputs": positions in lon/lat (as the sources deliver them), times in UTC.
 - gfw_sar.parquet: scene_id, timestamp, lon, lat, matched, length_m, gridded. matched = an AIS-carrying ship;
   gridded False: one row per detection at its own position (real 4Wings SAR is gridded, see ingest.gfw).
-- gfw_presence.parquet: lon, lat (south-west corner of a 0.01 degree cell), date, speed_bin (knots), vessel_type, hours.
+- gfw_presence.parquet: lon, lat (rounded to the nearest 0.01 degree, as GFW does: #636), date, speed_bin (knots), vessel_type, hours.
 - era5.nc: u10, v10 (m/s), swh (m) on (time, latitude, longitude); 0.25 degree grid, latitude descending, swh NaN on land.
 - manifest.json: per file request, sha256, download_time, licence; plus `latest` (A11).
 """
@@ -29,7 +29,6 @@ _GFW_LARGE_M = (
     12.0  # small boats this long or longer also show in GFW SAR (the sim's "large" size class)
 )
 _LANE_HOURS = 1.0  # mean transit presence-hours per lane cell-day
-_PRESENCE_DEG = 0.01  # GFW presence grid
 _ERA5_DEG = 0.25
 _SLOW, _FAST = "0-2", "8+"  # speed bins in knots: slowdowns, lane transit
 _TYPES = np.array(["cargo", "tanker"])
@@ -107,8 +106,8 @@ def _presence_rows(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
 def _gfw_presence(rows: pd.DataFrame) -> pd.DataFrame:
     rows = rows.copy()
     lon, lat = to_wgs84(rows["x"].to_numpy(), rows["y"].to_numpy())
-    rows["lon"] = np.round(np.floor(lon / _PRESENCE_DEG) * _PRESENCE_DEG, 2)
-    rows["lat"] = np.round(np.floor(lat / _PRESENCE_DEG) * _PRESENCE_DEG, 2)
+    rows["lon"] = np.round(lon, 2)
+    rows["lat"] = np.round(lat, 2)
     keys = ["lon", "lat", "date", "speed_bin", "vessel_type"]
     out = rows.groupby(keys, as_index=False, sort=True)["hours"].sum()
     out["hours"] = out["hours"].round(3)

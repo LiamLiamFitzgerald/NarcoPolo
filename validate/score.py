@@ -13,6 +13,7 @@ import logging
 import sys
 from collections.abc import Callable, Mapping
 from datetime import date
+from itertools import product
 
 import numpy as np
 import pandas as pd
@@ -25,6 +26,7 @@ from core.config import load
 from core.grid import parent
 from core.split import Split
 from engine import layers
+from engine.looks import views
 from forecast import ewma
 
 log = logging.getLogger(__name__)
@@ -174,7 +176,7 @@ def predict(
         test = test[known]
     if test.empty:
         raise ValueError(f"no looks to score after {split.cutoff}")
-    blind = test.drop(columns="y")
+    blind = test.drop(columns=["y", "y_no_ais", "y_fixed"], errors="ignore")
     mu = {
         name: np.asarray(model(train.copy(), blind.copy(), regions, split), float)
         for name, model in models.items()
@@ -235,17 +237,18 @@ def main(cutoffs: list[date]) -> None:
     days = pd.to_datetime(looks["date"])
     first, last = days.min(), days.max()
     moved = pd.Timestamp(cfg["validate"]["score_tracks_moved"])
-    for cutoff in cutoffs or [(first + (last - first) / 2).date()]:
+    halfway = (first + (last - first) / 2).date()
+    for cutoff, (view, seen) in product(cutoffs or [halfway], views(looks).items()):
         split = Split(cutoff, test_days=(last.date() - cutoff).days + 1)
-        train = split.train(looks)
-        regions = engine._regions(train, cfg["engine"]["n_regions"], cfg["seed"])
-        test, mu = predict(looks, regions, split, MODELS)
+        regions = engine._regions(split.train(looks), cfg["engine"]["n_regions"], cfg["seed"])
+        train = split.train(seen)
+        test, mu = predict(seen, regions, split, MODELS)
         late = pd.to_datetime(test["date"]) >= moved
         for name, part in {"all": late | ~late, "old tracks": ~late, "new tracks": late}.items():
             if not part.any():
                 continue
             print(
-                f"\nfitted before {cutoff}, scored on {name}: {part.sum()} looked cell-days, "
+                f"\n{view} boats, fitted before {cutoff}, scored on {name}: {part.sum()} looked cell-days, "
                 f"{test.loc[part, 'y'].sum() / _seen(test[part]).sum():.5f} boats per look "
                 f"(training: {_flat_rate(train):.5f})"
             )
