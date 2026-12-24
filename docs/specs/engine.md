@@ -22,6 +22,7 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 | Regions (layer 3) | `engine/regions.py: cluster` | `reference/cells`, looks | `engine/regions` | `engine/tests/test_regions.py` |
 | Known + residual (layer 4, static) | `engine/layers.py: fit`, `expected` | looks, regions | `Fit(beta, residual, tied)` | `engine/tests/test_layers.py`, `test_several_layers.py` |
 | Sightings (#604) | `engine/sightings.py: build`, `engine/sky.py` | detections and looks, regions, fit, `reference/cells` | `engine/sightings` | `engine/tests/test_sightings.py`, `test_sky.py` |
+| Suspects (#581) | `engine/fixed.py: run()`; `python -m engine.fixed`, not part of `make engine` | `engine/sightings`, `engine/looks` | `engine/suspects` | `engine/tests/test_fixed.py` |
 | Maps | `engine/maps.py: build` | fit, looks, regions | `engine/maps` | `engine/tests/test_maps.py` |
 | Evidence (layer 5) | `engine/evidence.py: residual_llr`, `fold`, `null_threshold` | looks, fit | `engine/evidence` | `engine/tests/test_evidence.py` |
 | Behaviour maps (#603) | `engine/behaviours.py: run(split)`; `python -m engine.behaviours`, not part of `make engine` | `reference/presence_2km` | `engine/behaviours`, `engine/shapes` | `engine/tests/test_behaviours.py` |
@@ -37,13 +38,26 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 ```
 
 - **Joint fit.** All betas and every `r` are fitted together as a non-negative Poisson model. Layers are never removed one after another: the result would depend on the order. Each region's residual is integrated out exactly; the betas are averaged over their posterior by importance sampling around its single peak, with the same points every run (`test_layers.py`, `test_several_layers.py`).
-- **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS vessel types it adds up. The layer becomes one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer that doesn't come from AIS types (fixed objects, #581) needs its own source in `looks.build`, but the fit takes any non-negative column. A layer with no data raises, and looks outside any layer's own dates are dropped and logged. Regions are still drawn from `ais_hours` only (#595).
+- **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS vessel types it adds up. The layer becomes one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer with no data raises, and looks outside any layer's own dates are dropped and logged. Regions are still drawn from `ais_hours` only (#595).
 - **Layers too alike to separate are reported.** `Fit.tied` lists the smallest groups where any one layer can go without a noticeable loss but not all together, noticeable meaning past the `interval` point of a likelihood ratio. The run logs a warning; only the group's sum means anything, not each beta.
 - **Betas run a little low** (about 6% in the two-layer test worlds, 11% with one layer), because the residual's prior is never exactly 0 and takes a share of what a layer explains.
 - **Not absorbed.** A residual hotspot next to a busy AIS ground must stay in the residual. This is the key test.
 - **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual.
 - **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same learned prior everywhere (#629). The fit stays per region.
 - **What counts is extra boats relative to √(expected).** One boat where 0.05 is expected is strong evidence; in a busy lane it is noise.
+
+## Things that never move
+
+A buoy looks unusual forever (#581). But a boat without AIS that visits one spot every month or so gives the same detections, so **a repeated spot is never explained from its detections alone**.
+
+- **Listed objects are explained.** `reference/fixed_objects.csv` holds one row per object: position, kind, the date the source speaks for and its URL. Rows come from public sources only, never from our detections. Today: the M3 weather buoy, 11 Irish Lights buoys and 3 lighthouses on rocks. Lighthouses on the mainland are left out: they are not at sea, and the busy water below them is.
+- **How.** An object covers the one 0.01 degree spot it falls in. `y_fixed` in `engine/looks` counts the detections there without an AIS match; they stay in `y`. `layers.fit` gives each such cell its own object rate from `y_fixed`, and fits the betas and residuals to the rest of `y`. The two parts of a cell are separate counts, so this is still the joint fit. Objects need no common brightness, and one cannot take up boats elsewhere in its cell.
+- **Excess and cluster leave objects out; burst and recurrence keep them.** An object has no excess over its own rate, but left in, it hid a steady hotspot in the same cell in 12 of 20 test seas. Now such a hotspot, as strong as the object, is found in 19 of 20, and so is one in the next cell.
+- **What is lost:** a boat that visits a listed object's own spot at a steady rate reads as the object. A sudden busy spell there can still show as a burst.
+- **Suspects stay unexplained.** `python -m engine.fixed` lists spots seen on `engine.fixed.suspect_min_days` separate days, never with AIS and not listed, for a person to check on a chart. The value is `null` until Liam decides, and only that command raises.
+- **`engine/sightings`** names the listed object a sighting sits at (`object`), with or without AIS.
+- **On West Cork** 27 of 2805 detections sit at 7 of the 15 objects. M3 is no longer flagged, and the engine's held-out log-likelihood is 13 higher (-10,634 to -10,621, fitted before 27 Nov 2025).
+- **GFW rounds positions to the nearest 0.01 degree, it seems.** At the 15 listed objects' published places, the nearest spot holds 27 detections without AIS and the spot by the south-west corner rule 4. Objects are matched by the nearest spot. `looks._from_gfw` still adds half a step to every position, which would put boats about 650 m too far north-east; that is not changed here.
 
 ## What a look counts
 

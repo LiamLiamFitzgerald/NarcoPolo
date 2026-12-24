@@ -174,7 +174,7 @@ def predict(
         test = test[known]
     if test.empty:
         raise ValueError(f"no looks to score after {split.cutoff}")
-    blind = test.drop(columns="y")
+    blind = test.drop(columns=["y", "y_fixed"], errors="ignore")
     mu = {
         name: np.asarray(model(train.copy(), blind.copy(), regions, split), float)
         for name, model in models.items()
