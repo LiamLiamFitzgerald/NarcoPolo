@@ -38,7 +38,7 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 ```
 
 - **Joint fit.** All betas and every `r` are fitted together as a non-negative Poisson model. Layers are never removed one after another: the result would depend on the order. Each region's residual is integrated out exactly; the betas are averaged over their posterior by importance sampling around its single peak, with the same points every run (`test_layers.py`, `test_several_layers.py`).
-- **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS vessel types it adds up. The layer becomes one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer with no data raises, and looks outside any layer's own dates are dropped and logged. Regions are still drawn from `ais_hours` only (#595).
+- **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS vessel types it adds up. The layer becomes one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer with no data raises, and looks outside any layer's own dates are dropped and logged.
 - **Layers too alike to separate are reported.** `Fit.tied` lists the smallest groups where any one layer can go without a noticeable loss but not all together, noticeable meaning past the `interval` point of a likelihood ratio. The run logs a warning; only the group's sum means anything, not each beta.
 - **Betas run a little low** (about 6% in the two-layer test worlds, 11% with one layer), because the residual's prior is never exactly 0 and takes a share of what a layer explains.
 - **Not absorbed.** A residual hotspot next to a busy AIS ground must stay in the residual. This is the key test.
@@ -152,6 +152,7 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 | `clumps` (16) | 10 | 13 | **47** | 6 | **71** |
 | `days` (8) | 6 | 8 | 5 | 4 | **19** |
 
+- **These runs used the old cargo-hours regions.** Blocks (#595) have only been tested on West Cork.
 - **The false-alarm budget does not hold on busy coasts.** In Holland, *burst* in the full view flags 14% (8 to 23) of regions with `days`, where 2.5% are allowed. One clumpiness for the whole sea, and Poisson for *cluster*, do not fit crowded water.
 - **`clumps` itself breaks there.** It treats touching cells with boats on the same day as one group: at most 6 boats on West Cork, but up to 55 around Gibraltar and 128 in Holland. Moving such blobs makes seas clumpier than real, so 47 and 71 overstate the problem.
 
@@ -182,7 +183,7 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 - **Bursts of any length** (`burst`, part of #592): windows start on a look day and last 1, 2, 4, ... days, up to half the time watched. It works on a whole region, so a burst in a few cells of a large region can still be missed. Against a flat yearly average, a busy summer is a burst until known layers have seasons (#591).
 - **Chance is as clumpy as real traffic** (`clumpiness`, #559). Boats come in groups, so counts scatter more than Poisson: variance (1 + c) x mu, with one c for the whole sea learned from every region's days (0.15 on West Cork). This form fitted better than variance growing with mu squared (log-likelihood -4229 against -4238; Poisson -4250). Excess, burst and recurrence use it; cluster still uses Poisson and stays within budget.
 - **What that costs:** 21 June 2026 (9 boats, 1.2 expected, the Round Ireland Race) no longer clears the bar as a burst. Places just below the bar belong on the watch list (#611).
-- **Regions are drawn from AIS hours only**, never from the detections they are tested on. Using both raised 6.5 false flags in 40 regions from pure noise; AIS alone raised 0.2, against 0.3 wanted. Hours are compared by percentile because raw values made many regions a single cell.
+- **Regions are even blocks of nearby cells**, drawn from position alone (#595), never from the detections they are tested on. Using detections raised 6.5 false flags in 40 regions from pure noise, where 0.3 were wanted. Until 24 Dec they were drawn from cargo hours.
 - **The simulator's planted drop site is not a test of this engine.** In the default season radar detects none of its pick-ups before the cutoff (0 to 2 in six seasons), so no radar method can find it. Detection power is tested on `sim/worlds.py`, where the planted strength is known.
 - **Noise test** (`validate/noise.py`, #566): real looks, scrambled detections, then `engine.judge`, the same chain `run` uses. Re-run it after any change to regions, fit or evidence: `uv run python -m validate.noise --runs 7 --seed 1 --per-region-year 0.1 --shuffles 199`.
 
@@ -214,7 +215,7 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 
 ## Behaviour maps
 
-What boats do and where, from AIS alone (#603). A map, and an input for regions (#595); nothing here enters the fit.
+What boats do and where, from AIS alone (#603). Nothing here enters the fit or the regions (#595).
 
 - **A behaviour** is a vessel type and an activity: `stopped`, `slow` or `under_way`, cut at `engine.behaviours.speed_cuts_kn`. A cut-off that falls inside one of GFW's speed bins raises. Any vessel type in the presence data gets its own behaviours.
 - **A shape** is a connected piece (edges or corners touch) of the smallest set of cells holding `shape_share` of a behaviour's hours in a period of `period_days`. Periods count from the first day of data, so later data never renames earlier shapes; the last one is usually short, and `days` says so.
@@ -262,7 +263,33 @@ The boats without AIS alone (537 in the same looks, each model against the engin
 
 ## Which regions? (#595)
 
-**Nothing changed yet; this is a proposal for Liam.** Regions drawn from behaviours and distance to coast find planted activity more often than today's, but plain blocks of nearby cells beat them at that and cost one line. No variant uses a detection.
+**Regions are now plain blocks of nearby cells** (24 Dec). They find planted activity more often than regions drawn from cargo hours ("today" below, as it was then) or from behaviours and distance to coast. No variant uses a detection. To undo it, give `regions.cluster` the ranked cargo hours again in `engine._regions`.
+
+**What settled it.** The first comparison left one doubt: on scrambled seas *excess* for boats without AIS fired 8.8% of the time with blocks, where 5% is allowed. The rule, written before any new run: blocks stay only if every test in both views keeps to 5% (the 95% interval includes it or lies below), and they still find clearly more planted visits at equal false alarms.
+
+- **The 8.8% was mostly chance.** On 42 fresh `clumps` seas, the same seas for both, that test flags 5.1% (± 0.7) with blocks and 4.7% (± 0.9) with cargo regions. It was the worst of 12 tests on 6 seas. The scramble carries no uneven expectation that blocks pick up: per region, boats drawn over boats expected scatters no more than chance.
+- **A small part was a real fault, now fixed.** Boats are whole, so 2 to 4% of the *excess* tests without AIS tie exactly with their threshold, and rounding turned a third to a half of the ties into flags. A tie no longer counts: 4.3% (± 0.7) with blocks, 3.5% (± 0.8) with cargo regions. At the real budget this changes almost nothing.
+- **Every test keeps to 5%** in full runs of the engine after that fix, on 8 fresh seas per scramble (320 tests each, 5% allowed):
+
+  | Scramble | View | Regions | excess | cluster | burst | recurrence |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `clumps` | `all` | blocks | 5.0% (3.1-8.0) | 4.4% (2.6-7.2) | 4.1% (2.4-6.8) | 1.2% (0.5-3.2) |
+  | `clumps` | `all` | cargo | 3.4% (1.9-6.0) | 3.4% (1.9-6.0) | 3.8% (2.2-6.4) | 0.9% (0.3-2.7) |
+  | `clumps` | `no_ais` | blocks | 4.4% (2.6-7.2) | 3.8% (2.2-6.4) | 2.8% (1.5-5.3) | 1.2% (0.5-3.2) |
+  | `clumps` | `no_ais` | cargo | 4.4% (2.6-7.2) | 1.2% (0.5-3.2) | 0.3% (0.1-1.8) | 0.3% (0.1-1.8) |
+  | `days` | `all` | blocks | - | - | 4.4% (2.6-7.2) | 0.9% (0.3-2.7) |
+  | `days` | `all` | cargo | - | - | 2.8% (1.5-5.3) | 0.6% (0.2-2.2) |
+  | `days` | `no_ais` | blocks | - | - | 5.3% (3.3-8.3) | 1.2% (0.5-3.2) |
+  | `days` | `no_ais` | cargo | - | - | 2.5% (1.3-4.9) | 0.9% (0.3-2.7) |
+
+- **Blocks find 6.0 points more planted visits** (90% interval 4.6 to 7.4): 66.2% against 60.2%, `validate.power`'s cut-down grid on a new seed, 1,920 plants, the same ones for both.
+- **At equal false alarms 2.8 points are left** (1.4 to 4.2). Both keep to the budget, but blocks use more of it: 124 flags against 79 on those scrambled seas. This raises blocks' bar by 12%, which makes them equal at the loose 5% budget. At the real budget about 5% should do, worth 4.9 points; that figure is an estimate. The gain falls to nothing at 20%.
+- **The gain is in busy places:** 57% to 71%, or 67% at equal false alarms. In quiet open sea nothing is left at equal false alarms (58% both).
+- **The held-out score is level:** log-likelihood 4 lower for all boats and 13 higher for boats without AIS, fitted before 27 Nov 2025.
+- **On West Cork itself** 21 of 320 tests are now flagged, 18 before. The new ones are mostly *excess* in the full view (7, was 2), probably stretches of coast busy with boats that cargo hours do not explain.
+- **80 regions still look better than 40** (a proposal, `n_regions` is unchanged): on new places and new seas, full view, equal false alarms per sea, 300 places each, hotspots are found 83% against 71% of the time on real looks (+12 ± 4) and bursts 80% against 76% (+4 ± 3). With the engine's own thresholds the hotspot gain is gone (-1 ± 3) and the burst gain is 6 ± 3.
+
+The first comparison, on the engine before #636:
 
 - **Variants**, 40 regions each. *Today*: cargo hours. *Behaviours + coast*: hours stopped, slow and under way (cuts at 2 and 6 knots, a proposal) and distance to coast. *Blocks*: cell position only. *Coast*: distance to coast only. Also tried: behaviours alone, cargo hours + coast, and a size term in the merge for three of them.
 - **Rule, written before any result.** Rank all nine on one cutoff and one set of planted places, then confirm the best against today and the two simple baselines on later days and new places. A change must be clearly better than today (90% interval above 0), clearly worse on nothing, and not lose to a simple baseline.
@@ -288,7 +315,14 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 - **Blocks cost burst false alarms.** Per empty simulated sea they raise about 0.8 burst flags, where 0.2 are allowed and today's raise 0.13 to 0.25. In the noise test (loose budget, 5% allowed) burst flags 6.1% with `clumps` (17 of 280, 7 seas) against 3.3% today (4 of 120, 3 seas), and 5.7% against 5.8% with `days`. Every interval includes 5%, too few seas to rule out a small excess.
 - **The number of regions matters as much as the shape** (exploratory, 250 new places, not confirmed). Hotspots found on real looks with 20, 40, 80 and 160 regions: blocks 18%, 69%, 85%, 86%; today 32%, 48%, 40%, 40%. With 160 regions, behaviours + coast predict best (`engine` +129, 81 to 178), blocks less (+71, 29 to 111).
 
-**Proposed:** draw regions from cell position instead of cargo hours, re-running the noise test with more seas first; then test 80 regions on fresh data before moving `n_regions` from 40. Behaviour regions stay worth another look for forecasting with many regions.
+**Still open:** `n_regions` 80, judged with both views and `validate.power`. Behaviour regions stay worth another look for forecasting with many regions.
+
+**Checked again on the corrected looks (#646, #649, #650), 24 Dec:**
+
+- Planted visits flagged at the spot, 78 scenarios of 100: near shore 58% with blocks against 55% before, open sea 53% against 52%. Nothing planted, nothing found.
+- The held-out score is level: `engine, cells from region` -10,056 against -10,043.
+- 16 flags of 320 on West Cork, 15 before.
+- On swapped days (`days`), *burst* for all boats runs a little hot with either: 6.9% (5.2 to 9.1) with blocks, 6.4% (4.8 to 8.6) with the old regions, 5% allowed, 16 seas each on the same seed. Every other test keeps to its budget. That is the test, not the regions (#664).
 
 ## What it would catch (#574)
 
@@ -296,15 +330,15 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 
 **These are upper bounds, and none of it is about coves.** GFW reports nothing within 1 km of shore (#646), so plants stand only where it can report a boat: "near shore" is 1 to about 2 km out. Every boat present during a pass counts as detected; in reality small boats are often missed, and nobody has measured here how often. The last row shows what missing half does.
 
-One boat, West Cork, 727 days, both views, on the engine with #646, #649 and #651 (`--seed 5`), 100 plants each. First the share that raises a new flag on its region (95% interval), then the share flagged **at the spot** itself:
+One boat, West Cork, 727 days, both views, on block regions (#595) with #646, #649 and #651 (`--seed 5`), 100 plants each. First the share that raises a new flag on its region (95% interval), then the share flagged **at the spot** itself:
 
 | Stay | Weekly, quiet near shore | Weekly, quiet open sea | Every 29.53 days, quiet near shore | Every 29.53 days, quiet open sea |
 | --- | --- | --- | --- | --- |
-| 2 h | 45% (36-55); **25%** | 12% (7-20); **9%** | 19% (13-28); **1%** | 2% (1-7); **0%** |
-| 6 h | 96% (90-98); **80%** | 85% (77-91); **81%** | 35% (26-45); **11%** | 10% (6-17); **2%** |
-| 12 h | 100% (96-100); **93%** | 100% (96-100); **99%** | 67% (57-75); **40%** | 40% (31-50); **32%** |
-| 24 h | 100% (96-100); **95%** | 100% (96-100); **99%** | 95% (89-98); **83%** | 87% (79-92); **82%** |
-| 12 h, radar misses half | 94% (88-97); **81%** | 86% (78-91); **83%** | 29% (21-39); **12%** | 9% (5-16); **5%** |
+| 2 h | 48% (38-58); **24%** | 20% (13-29); **14%** | 11% (6-19); **0%** | 2% (1-7); **0%** |
+| 6 h | 97% (92-99); **87%** | 90% (83-94); **87%** | 41% (32-51); **11%** | 4% (2-10); **1%** |
+| 12 h | 99% (95-100); **96%** | 100% (96-100); **100%** | 62% (52-71); **49%** | 43% (34-53); **37%** |
+| 24 h | 100% (96-100); **95%** | 100% (96-100); **98%** | 92% (85-96); **85%** | 89% (81-94); **85%** |
+| 12 h, radar misses half | 97% (92-99); **87%** | 88% (80-93); **85%** | 33% (25-43); **12%** | 8% (4-15); **3%** |
 
 - **Use the second number.** A flag on a whole region only says "somewhere in this region".
 - **Near shore only looks easier than open sea:** radar sees part of those cells, and the plant always stands in that part.
@@ -333,7 +367,7 @@ The rest was measured before #646, #649 and #651, with "cove" meaning any quiet 
 
 - **Boats without AIS on their own do the work:** 98% of finds are in the `no_ais` view, 62% in `all`.
 - **Blocks find 8.3 points more** (90% interval 7.6 to 9.0) over all plants, most in busy places (+16).
-- **Part of that is a looser bar.** On scrambled seas (`validate.noise --runs 6 --per-region-year 0.201 --shuffles 199`, 5% allowed, 240 tests each) today's regions stay at 0.4 to 4.6% on every test. With blocks, *excess* in `no_ais` fires 8.8% (5.8 to 13.0) of the time. Settle that before switching. With nothing planted, 0.5% of plants count as found today and 1.3% with blocks.
+- **Part of that is a looser bar:** see "Which regions?" for the fresh runs, the size of the gain at equal false alarms and the switch to blocks. With nothing planted, 0.5% of plants count as found with the old regions and 1.3% with blocks (0.8% and 0% of 120 on the new seed).
 
 ## Reported cases (#642)
 
