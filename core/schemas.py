@@ -386,10 +386,19 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             ),  # sum of p_boat over every non-ghost detection, any size, matched to AIS or not
             # the part of y at a listed fixed object, without an AIS match (#581); engine.looks always writes it
             "y_fixed": pa.Column(float, pa.Check.ge(0), coerce=True, required=False),
+            # the part of y without an AIS match (#582). Empty: a boat in this look has no known answer. No column:
+            # the radar source never says
+            "y_no_ais": pa.Column(
+                float, pa.Check.ge(0), nullable=True, coerce=True, required=False
+            ),
             # AIS vessel-hours that day, one column per known layer (config engine.known_layers), at least one
             r"^\w+_hours$": pa.Column(float, pa.Check.ge(0), coerce=True, regex=True),
         },
         _unique("cell_id", "date"),
+        pa.Check(
+            lambda df: "y_no_ais" not in df or not (df["y_no_ais"] > df["y"]).any(),
+            error="more boats without AIS than boats",
+        ),
     ),
     "engine/regions": _schema(
         {"cell_id": pa.Column(str, nullable=False), "region_id": pa.Column(str, nullable=False)},
@@ -397,6 +406,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
     ),
     "engine/maps": _schema(  # activity per looked day, before exposure x p_detect
         {
+            "view": _in("all", "no_ais"),  # every boat, or only those without an AIS match (#582)
             "cell_id": pa.Column(str, nullable=False),
             "season": _in("all", "DJF", "MAM", "JJA", "SON"),
             "known_rate": _num(nullable=True, ge=0),  # unknown where the cell was never looked at
@@ -406,7 +416,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "looks": _num(int, ge=0),
             "trusted": _flag(),  # looks >= engine.min_looks_trusted; untrusted cells go on the ignorance map
         },
-        _unique("cell_id", "season"),
+        _unique("view", "cell_id", "season"),
         pa.Check(
             lambda df: df["residual_lo"] <= df["residual_hi"], error="residual_lo > residual_hi"
         ),
@@ -434,7 +444,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "exclusion": _flag_or_na(),
             "sun_up": _flag_or_na(),  # NA: the sun rose or set within the hour it was seen in
             "moon_phase": _prob(),  # 0 new, 0.25 first quarter, 0.5 full
-            "mu_known": _num(ge=0),  # expected detections in its whole look, not per detection
+            "mu_known": _num(ge=0),  # expected detections, with and without AIS, in its whole look
             "mu_residual": _num(ge=0),
         }
     ),
@@ -451,8 +461,9 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
         },
         _unique("lon", "lat"),
     ),
-    "engine/evidence": _schema(  # one row per region and kind of evidence
+    "engine/evidence": _schema(  # one row per view, region and kind of evidence
         {
+            "view": _in("all", "no_ais"),  # as in engine/maps
             "region_id": pa.Column(str, nullable=False),
             "kind": _in("excess", "cluster", "burst", "recurrence"),
             "llr": _num(ge=0),
@@ -467,7 +478,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "cycles": _num(nullable=True, ge=0),  # recurrence only: cycles with a detection
             "cells": pa.Column(str, nullable=True),  # cluster only: its cell_ids, space-separated
         },
-        _unique("region_id", "kind"),
+        _unique("view", "region_id", "kind"),
     ),
     "engine/behaviours": _schema(  # #603: AIS hours per cell, period and behaviour; no row where none were seen
         {

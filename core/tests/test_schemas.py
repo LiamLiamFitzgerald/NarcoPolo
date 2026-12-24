@@ -60,12 +60,14 @@ VALID = {
         date=pd.Timestamp("2026-11-23").date(),
         exposure=0.8,
         p_detect=0.3,
-        y=0.0,
+        y=2.0,
         y_fixed=0.0,
+        y_no_ais=1.0,
         ais_hours=1.5,
     ),
     "engine/regions": row(cell_id="2000_0_0", region_id="r1"),
     "engine/maps": row(
+        view="all",
         cell_id="2000_0_0",
         season="all",
         known_rate=0.2,
@@ -111,6 +113,7 @@ VALID = {
         looked_days=280,
     ),
     "engine/evidence": row(
+        view="no_ais",
         region_id="r1",
         kind="recurrence",
         llr=12.0,
@@ -305,6 +308,8 @@ def test_every_schema_has_a_valid_example():
         ("fuse/sites", {"check_outside_fishing": "maybe"}),
         ("fuse/sites", {"check_rare_slowdown": None}),  # only check_outside_fishing may be unknown
         ("engine/looks", {"exposure": -0.5}),
+        ("engine/looks", {"y_no_ais": 3.0}),  # more than y
+        ("engine/maps", {"view": "ais"}),
         ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
         ("engine/maps", {"season": "winter"}),
         ("engine/evidence", {"kind": "smuggling"}),

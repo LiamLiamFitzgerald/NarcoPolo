@@ -48,6 +48,12 @@ def _count_excess(seen: np.ndarray, want: np.ndarray) -> np.ndarray:
     return out
 
 
+def passed_by_chance(drawn: np.ndarray, rate: float) -> np.ndarray:
+    """The score that chance alone passes at `rate`, from redraws along the last axis. The k-th largest of n redraws is
+    passed k / (n + 1) of the time ("weibull"); numpy's default lets 0.35% through at 0.25% and 999 redraws (#582)."""
+    return np.quantile(drawn, 1 - rate, axis=-1, method="weibull")
+
+
 def clumpiness(y, mu) -> float:
     """How far normal counts scatter beyond Poisson because boats come in groups: the c in variance = (1 + c) x mu
     that makes these independent counts most likely, 0 for Poisson. One number for the whole sea, so a region with
@@ -158,7 +164,7 @@ def null_threshold(
     grid, inside = _windows(d, periods, windows)
     drawn = _redraw(want[:, None], clump, (len(d), n_shuffles), rng)
     best = _fold_llr(d, grid, inside, drawn, want, drop_best).max(axis=0)
-    return float(np.quantile(best, 1 - rate))
+    return float(passed_by_chance(best, rate))
 
 
 @dataclass(frozen=True)
@@ -188,7 +194,7 @@ def burst_threshold(
     for _, end in _spans(d):
         got = _count_excess(_within(drawn, end), _within(want, end)[:, None])
         best = np.maximum(best, got.max(axis=0))
-    return float(np.quantile(best, 1 - rate))
+    return float(passed_by_chance(best, rate))
 
 
 def _spans(d: np.ndarray) -> list[tuple[int, np.ndarray]]:
@@ -232,7 +238,7 @@ def scan_threshold(x_m, y_m, mu, rate: float, n_shuffles: int, rng: np.random.Ge
     for near in order:  # one centre at a time keeps memory small in a large region
         got = _count_excess(drawn[near].cumsum(axis=0), mu[near].cumsum()[:, None])
         best = np.maximum(best, got.max(axis=0))
-    return float(np.quantile(best, 1 - rate))
+    return float(passed_by_chance(best, rate))
 
 
 def _nearest(x_m, y_m) -> np.ndarray:
@@ -255,11 +261,12 @@ def excess_threshold(
 ) -> float:
     """The residual_llr a region exceeds by chance at `rate`, from redraws of its total from Poisson(mu_total)."""
     drawn = _redraw(mu_total, clump, n_shuffles, rng)
-    return float(np.quantile(_count_excess(drawn, np.array(mu_total)), 1 - rate))
+    return float(passed_by_chance(_count_excess(drawn, np.array(mu_total)), rate))
 
 
 KINDS = ("excess", "cluster", "burst", "recurrence")
 _COLUMNS = [
+    "view",
     "region_id",
     "kind",
     "llr",
@@ -282,8 +289,9 @@ def table(
     per_region_year: float,
     n_shuffles: int,
     rng: np.random.Generator,
+    view: str = "all",
 ) -> pd.DataFrame:
-    """engine/evidence rows: four questions per region, each against its own redrawn null.
+    """engine/evidence rows of one view (looks.views): four questions per region, each against its own redrawn null.
 
     excess: does the whole region hold more than the known layer plus the sea's average residual (one rate, the same
         everywhere)?
@@ -340,5 +348,5 @@ def table(
         ]  # fmt: skip
         for row in rows[-len(KINDS) :]:
             row["region_id"] = name
-    out = pd.DataFrame(rows).reindex(columns=_COLUMNS)
+    out = pd.DataFrame(rows).assign(view=view).reindex(columns=_COLUMNS)
     return out.assign(flag=out["llr"] > out["threshold"])
