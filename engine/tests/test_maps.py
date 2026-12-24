@@ -20,6 +20,7 @@ def test_maps_match_the_schema_and_hide_untrusted_cells():
     out = check("engine/maps", build(m, w.looks, w.truth["regions"], 60, 0.9, prior_rate=0.5))
     assert set(out["season"]) == {"all", "DJF", "MAM", "JJA", "SON"}
     assert (out.loc[~out["trusted"], "looks"] < 60).all()
+    assert ((out["looks"] >= 60) == out["trusted"])[out["season"] == "all"].all()
     hot = w.truth["residual"].idxmax()
     top = (
         out[(out["season"] == "all") & out["trusted"]]
@@ -62,7 +63,8 @@ def test_a_cell_never_looked_at_is_ignorance_not_zero():
     mine = out[out["cell_id"] == cell]
     assert (mine["looks"] == 0).all() and not mine["trusted"].any()
     assert mine["known_rate"].isna().all()
-    assert np.allclose(mine["residual_rate"], 0.5, rtol=0.02)  # the prior, at its full width
+    year = mine[mine["season"] == "all"]
+    assert np.allclose(year["residual_rate"], 0.5, rtol=0.02)  # the prior, at its full width
     with pytest.raises(ValueError, match="no region"):
         build(
             Fit({"ais_hours": 0.05}, pd.DataFrame()),
@@ -72,3 +74,29 @@ def test_a_cell_never_looked_at_is_ignorance_not_zero():
             0.9,
             0.5,
         )
+
+
+def test_each_season_starts_from_its_own_average_and_trust_follows_its_looks():
+    """#652: 0.5 boats per look in winter and 2 otherwise, everywhere. A cell nobody looked at in a season gets that
+    season's average, and a third of the year's looks is trusted at a third of min_looks."""
+    w = known_plus_residual(0, n_days=360, beta=0.0, hotspot_rate=0.0)
+    days = pd.to_datetime(w.looks["date"])
+    winter = days.dt.month.isin([12, 1, 2])
+    rng = np.random.default_rng(0)
+    seen = w.looks["exposure"] * w.looks["p_detect"]
+    lk = w.looks.assign(y=rng.poisson(np.where(winter, 0.5, 2.0) * seen).astype(float))
+    blind, thin = w.cells["cell_id"].iloc[:2]
+    lk = lk[lk["cell_id"] != blind]
+    of_thin = lk.index[(lk["cell_id"] == thin) & winter[lk.index]]
+    lk = lk.drop(of_thin[2:])  # two winter looks left
+    n = lk[~lk["cell_id"].isin([thin])].groupby("cell_id").size().iat[0]
+    out = build(Fit({"ais_hours": 0.0}, pd.DataFrame()), lk, w.truth["regions"], n // 2, 0.9, 1.6)
+    out = out.set_index(["cell_id", "season"])
+    assert out.loc[(blind, "DJF"), "residual_rate"] == pytest.approx(0.5, rel=0.1)
+    assert out.loc[(blind, "JJA"), "residual_rate"] == pytest.approx(2.0, rel=0.1)
+    assert not out.loc[blind, "trusted"].any()
+    assert not out.loc[(thin, "DJF"), "trusted"] and out.loc[(thin, "JJA"), "trusted"]
+    rest = out[~out.index.isin([blind, thin], level=0)]
+    assert (
+        rest["trusted"].all() and (rest["looks"] < n // 2)[rest.index.isin(["DJF"], level=1)].all()
+    )
