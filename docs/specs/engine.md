@@ -234,26 +234,40 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 
 `uv run python -m validate.power --seed 574` plants boats in the real looks, in every view, and counts how often `engine.judge` flags the spot when it did not before. Each plant has a place, arrival times and a length of stay; it becomes a detection only if a recovered pass (06:30 or 18:30 UTC, the middle of GFW's hour) falls inside the stay. The questions are in config `validate.plants`. It keeps every finished scenario, so stop and restart it freely, or split it with `--part 1/4`; results land in `reports/power/<stamp>/power.csv`, a new stamp per engine, config and looks.
 
-**These are upper bounds.** Every boat present during a pass counts as detected; in reality small boats are often missed. Near land it is worse: the 155 cells within 500 m of the coast hold 0.08 real detections each in two years, against 0.5 to 2.7 for cells further out up to 5 km, and half of the "quiet coves" lie there.
+**These are upper bounds.** Every boat present during a pass counts as detected; in reality small boats are often missed. Nobody has measured here how often, least of all close to the rocks, where most coves are. The last row shows what missing half does.
 
-One boat, West Cork, 727 days, on the engine before the two views (#582) and the listed objects (#581). Share found, 100 plants each, 95% interval:
+One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 95% interval:
 
 | Stay | Weekly, quiet cove | Weekly, quiet open sea | Every 29.53 days, quiet cove | Every 29.53 days, quiet open sea |
 | --- | --- | --- | --- | --- |
-| 2 h | 17% (11-26) | 4% (2-10) | 0% (0-4) | 2% (1-7) |
-| 6 h | 79% (70-86) | 50% (40-60) | 13% (8-21) | 5% (2-11) |
-| 12 h | 89% (81-94) | 87% (79-92) | 44% (35-54) | 11% (6-19) |
-| 24 h | 96% (90-98) | 97% (92-99) | 67% (57-75) | 38% (29-48) |
-| 12 h, radar misses half | 71% (61-79) | 48% (38-58) | 6% (3-12) | 8% (4-15) |
+| 2 h | 22% (15-31) | 12% (7-20) | 2% (1-7) | 1% (0-5) |
+| 6 h | 89% (81-94) | 79% (70-86) | 12% (7-20) | 5% (2-11) |
+| 12 h | 98% (93-99) | 97% (92-99) | 40% (31-50) | 24% (17-33) |
+| 24 h | 100% (96-100) | 100% (96-100) | 90% (83-94) | 78% (69-85) |
+| 12 h, radar misses half | 88% (80-93) | 78% (69-85) | 8% (4-15) | 5% (2-11) |
 
-- **Places.** Quiet: radar saw no boat there in two years. Cove: quiet and within 2 km of land. Busy (3 boats or more) is hardest: weekly 12 h visits are found 71% of the time.
-- **What counts is how many boats radar saw.** In a quiet cove 3 seen are found 10% of the time, 5 about half, 9 or more over 80%. Of 104 weekly visits of 6 h, radar could have seen 9; of 25 monthly ones, 2.
+- **Quiet** means radar saw no boat there in two years; a cove is quiet and within 2 km of land.
+- **Every 14 days** in a quiet cove: 3%, 43%, 86% and 99% for 2, 6, 12 and 24 hours.
+- **What counts is how many boats radar saw.** In a quiet cove 3 seen are found 7% of the time, 5 seen 42%, 7 or more about 95%. Of 104 weekly visits of 6 h, radar could have seen 9; of 25 monthly ones, 2.
 - **Night arrivals change little** over a whole year: both passes are in the dark in winter and in daylight in summer. A 2 h night visit in midsummer is never seen.
-- **One-off gatherings are close to hopeless:** four in five 12-hour ones fall between passes. Of those radar saw, 12 boats were nearly always found, 6 boats about a third of the time, 3 boats 5 to 17%.
-- **A busy stretch** (one 12 h visit a day) in a quiet cove is found 12% of the time after 2 weeks, 47% after 4 and 56% after 6.
-- **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds a period only once radar has seen many boats. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
-- **Chance.** With nothing planted, 0 to 1% of plants count as found.
-- **The fast path** re-tests only the planted region. It gave the same answer as a full run in 12 of 12 plants, and 5 of 5 on the engine with two views. It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
+- **One-off gatherings are close to hopeless:** four in five 12-hour ones fall between passes. Of the few radar saw (13 to 21 plants each), 12 boats were always found, 6 about three times in four, 3 hardly ever.
+- **A busy stretch** (one 12 h visit a day) in a quiet cove is found 11% of the time after 2 weeks, 53% after 4 and 68% after 6.
+- **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds the period for a third of 24 h visits and hardly any shorter ones. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
+- **Places that already have boats are harder**, measured only on the engine with one view: weekly 12 h visits were found 87% of the time in ordinary places (1 or 2 boats seen in two years) and 71% in busy ones (3 or more), against 89% in quiet coves. Re-run `--part 3/4` and `--part 4/4` for today's figures.
+- **Chance.** With nothing planted, none of 200 plants in quiet places counted as found.
+- **The fast path** re-tests only the planted region. It gave the same answer as a full run in FASTN plants. It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
+
+**Rerun on the engine of 24 Dec** (two views, listed objects, positions corrected by #636), 68 scenarios of 100 plants, today's regions against plain blocks of nearby cells (#595):
+
+| One boat, quiet cove | Today's regions | Blocks |
+| --- | --- | --- |
+| Weekly, 6 / 12 / 24 h | 85 / 95 / 98% | 92 / 100 / 100% |
+| Every 29.53 days, 6 / 12 / 24 h | 5 / 35 / 94% | 9 / 50 / 98% |
+| Weekly / monthly, 12 h, radar misses half | 86 / 8% | 95 / 12% |
+
+- **Boats without AIS on their own do the work:** 98% of finds are in the `no_ais` view, 62% in `all`.
+- **Blocks find 8.3 points more** (90% interval 7.6 to 9.0) over all plants, most in busy places (+16).
+- **Part of that is a looser bar.** On scrambled seas (`validate.noise --runs 6 --per-region-year 0.201 --shuffles 199`, 5% allowed, 240 tests each) today's regions stay at 0.4 to 4.6% on every test. With blocks, *excess* in `no_ais` fires 8.8% (5.8 to 13.0) of the time. Settle that before switching. With nothing planted, 0.5% of plants count as found today and 1.3% with blocks.
 
 ## Toy evidence (scratch simulation, 8 Dec)
 
