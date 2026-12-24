@@ -83,7 +83,7 @@ def test_null_threshold_holds_its_false_alarm_rate():
 
 def test_a_tie_with_the_threshold_is_not_a_flag():
     """Boats are whole, so a region often holds exactly as many as the threshold's redraw, and is then no more unusual
-    than chance allows. Rounding used to flag about half of those ties (#595)."""
+    than chance allows. Rounding used to flag many of those ties (#595)."""
     rng, ties = np.random.default_rng(0), 0
     for known, sea in rng.uniform(0.5, 30, (300, 2)):
         bar = excess_threshold(known + sea, 0.05, 199, rng)
