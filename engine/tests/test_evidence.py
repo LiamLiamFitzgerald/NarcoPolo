@@ -81,6 +81,19 @@ def test_null_threshold_holds_its_false_alarm_rate():
     assert 0.02 <= np.mean(over) <= 0.09
 
 
+def test_a_tie_with_the_threshold_is_not_a_flag():
+    """Boats are whole, so a region often holds exactly as many as its threshold allows, and is then no more unusual than
+    chance. Rounding used to flag many of those ties (#595)."""
+    rng, ties = np.random.default_rng(0), 0
+    for known, sea in rng.uniform(0.5, 30, (300, 2)):
+        bar = excess_threshold(known + sea, 0.05)
+        scores = np.array([residual_llr([y], [known], [sea]) for y in range(150)])
+        tied = np.isclose(scores, bar, rtol=1e-6, atol=0)
+        ties += tied.sum()
+        assert not (scores[tied] > bar).any()
+    assert ties > 200
+
+
 def test_strong_recurring_burst_is_found_blind():
     """Toy 2: +10x normal for 2-5 days per cycle, period unknown, found in at least 70% of 20 worlds at 5%."""
     rng = np.random.default_rng(1)
@@ -167,6 +180,14 @@ def test_bursts_of_any_length_are_found_and_dated():
         assert found >= 14, (length, found)
 
 
+def test_a_burst_window_covers_exactly_its_length():
+    """5 boats a day on days 10 to 13, 0.5 expected: the window of 4 days holds all 20 against 2, and nothing more."""
+    days = np.arange(100.0)
+    b = burst(days, np.where((days >= 10) & (days < 14), 5.0, 0.0), np.full(100, 0.5))
+    assert (b.start_day, b.length_days) == (10.0, 4.0)
+    assert b.llr == pytest.approx(20 * np.log(10) - 18)
+
+
 def test_burst_threshold_holds_its_false_alarm_rate():
     """On null worlds, regions above their own 5% threshold: 2-9% (200 regions)."""
     rng = np.random.default_rng(5)
@@ -234,7 +255,7 @@ def test_the_exact_excess_threshold_is_passed_as_often_as_asked(mu, clump):
     bar = excess_threshold(mu, rate, clump)
     llr = _excess(drawn.astype(float), np.array(mu))
     at_bar = np.isclose(llr, bar) & (drawn > mu)
-    assert (llr > bar + 1e-9).mean() <= rate * 1.1  # 1.1: three standard errors
+    assert (llr > bar).mean() <= rate * 1.1  # 1.1: three standard errors
     assert (
         (llr > bar) | at_bar
     ).mean() > rate * 0.9  # one boat lower would let through more than asked

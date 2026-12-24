@@ -508,6 +508,7 @@ def summary(plants: pd.DataFrame, by: list[str]) -> pd.DataFrame:
                 "missed_score_over_threshold": missed.median(),
                 "km2_to_search": g["cells_to_search"].median() * (FINE / 1000) ** 2,
                 "covered_without_plant": g["covered_without_plant"].mean(),
+                "radar_blind": g["radar_blind"].mean(),
             }
         )
     return pd.DataFrame(rows)
@@ -553,8 +554,13 @@ def _main(a: argparse.Namespace) -> None:
         for rep in range(p["reps"]):
             rng, known = np.random.default_rng([a.seed, i, rep]), set(sea.store)
             cell, added, what = plant(sea, plan, groups[place], night, p["jitter_days"], rng)
+<<<<<<< HEAD
             said = sea.verdict(cell, sea.test(cell, added), plan["every_days"])
             rows.append({**plan, "place": place, "dist_coast_m": dist[cell], **what, **said})
+=======
+            said = sea.verdict(cell, sea.test(cell, added, rng), plan["every_days"])
+            rows.append({**plan, "place": place, "dist_coast_m": dist[cell], "radar_blind": dist[cell] < p["radar_blind_m"], **what, **said})  # fmt: skip
+>>>>>>> origin/integration
             with bars.open("a") as f:
                 f.writelines(json.dumps([*k, sea.store[k]]) + "\n" for k in sea.store if k not in known)  # fmt: skip
         pd.DataFrame(rows).to_parquet(file.with_suffix(".part"))
@@ -566,7 +572,8 @@ def _main(a: argparse.Namespace) -> None:
     table = summary(plants, ["place", *ASKED])
     table.to_csv(out / "power.csv", index=False)
     print(
-        "Upper bound: every boat present during a pass counts as detected, unless radar_sees < 1."
+        "Upper bound: every boat present during a pass counts as detected, unless radar_sees < 1. GFW reports nothing "
+        f"within {p['radar_blind_m']} m of shore, so the plants in `radar_blind` could not really be seen at all."
     )
     print(table.round(2).to_string(index=False))
 
