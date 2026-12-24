@@ -98,6 +98,7 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 
 - **`s1`**: our own Sentinel-1 processing. Activity is in boats. Needs downloaded scenes and the length mix.
 - **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look.
+- **Boats in cells that are nearly all land are left out.** `reference/cells` drops cells with less than `reference.min_sea_frac` sea, so a boat GFW places there is in no look. The run warns how many: 11 of 2,793 in the West Cork box, 4 without AIS, on the rough coastline (#643).
 - **Where GFW's satellite looked** is recovered, not given. Sentinel-1 repeats its ground track every 12 days, so detections stacked by (day in the cycle, hour) fill in each swath (`engine/gfw.py`). Passes that together are wider than one swath belong to different tracks. This needs detections from a much wider area than the region.
 
 ## The sighting record
@@ -255,7 +256,7 @@ One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 
 - **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds the period for a third of 24 h visits and hardly any shorter ones. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
 - **Places that already have boats are harder**, measured only on the engine with one view: weekly 12 h visits were found 87% of the time in ordinary places (1 or 2 boats seen in two years) and 71% in busy ones (3 or more), against 89% in quiet coves. Re-run `--part 3/4` and `--part 4/4` for today's figures.
 - **Chance.** With nothing planted, none of 200 plants in quiet places counted as found.
-- **The fast path** re-tests only the planted region. It gave the same answer as a full run in FASTN plants. It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
+- **The fast path** re-tests only the planted region. On the simulator it must agree with a full run in at least 80% of 12 middling plants (`test_power.py`); how often it agrees on real looks was never written down here. It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
 
 **Rerun on the engine of 24 Dec** (two views, listed objects, positions corrected by #636), 68 scenarios of 100 plants, today's regions against plain blocks of nearby cells (#595):
 
