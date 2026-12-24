@@ -1,0 +1,16 @@
+name,kind,lat,lon,as_of,source
+M3 weather buoy,buoy,51.2166,-10.5500,2026-03-22,https://data.gov.ie/en_GB/dataset/on-network-imdbon-deployment-of-weather-buoy-at-m3-north-east-atlantic-from-february-2024-march-2026
+Power Buoy,buoy,51.75992,-8.11132,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Cork Buoy,buoy,51.71558,-8.26002,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Daunt Buoy,buoy,51.72552,-8.29172,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Bulman Buoy,buoy,51.66893,-8.49565,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Black Tom Buoy,buoy,51.60680,-8.63265,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Kowloon Bridge Buoy,buoy,51.45967,-9.22935,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Amelia Buoy,buoy,51.49965,-9.52435,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Walter Scott Buoy,buoy,51.64235,-9.90390,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Maiden Rock Buoy,buoy,51.81705,-9.80057,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Foot Buoy,buoy,51.92888,-10.28437,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Smiths Buoy,buoy,51.80717,-8.01117,2019-06-06,https://www.irishlights.ie/safety-navigation/notices-to-mariners/2019-07-smiths-buoy.aspx
+Fastnet Lighthouse,rock lighthouse,51.38930,-9.60297,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Bull Rock Lighthouse,rock lighthouse,51.59202,-10.30122,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf
+Roancarrig Lighthouse,rock lighthouse,51.65305,-9.74705,2019-01-01,https://www.irishlights.ie/media/53364/AIS-2019.pdf

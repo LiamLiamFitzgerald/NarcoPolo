@@ -173,6 +173,52 @@ def small_hotspot(seed: int, *, side: int, n_days: int, normal: float, extra: fl
     return World(cells, looks, {"hot": set(cells["cell_id"].iloc[hot]), "mu": mu})
 
 
+def listed_object(
+    seed: int,
+    *,
+    side: int,
+    n_days: int,
+    normal: float,
+    object_rate: float,
+    extra: float,
+    where: str,
+) -> World:
+    """One side x side region at a constant `normal` rate with a fixed object that radar sees at `object_rate`, and
+    `extra` more boats away from the object in its own cell (where="same") or the one beside it ("next").
+    looks also hold y_fixed, the detections at the object. truth: {"object", "hot": their cell_ids}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(side, side)
+    col, row = rng.integers(1, side - 1, 2)
+    at = row * side + col
+    hot = {"same": at, "next": at + 1}[where]
+    passes = _passes(rng, cells, n_days)
+    looks = _look(rng, passes, normal + extra * (passes["cell"] == hot), 0.0)
+    still = _look(rng, passes, object_rate * (passes["cell"] == at), 0.0)["y"]
+    looks = looks.assign(
+        y=looks["y"] + still, y_fixed=still, ais_hours=rng.gamma(2.0, 0.5, len(looks))
+    )
+    ids = cells["cell_id"]
+    return World(cells, looks, {"object": ids[at], "hot": ids[hot]})
+
+
+def ais_and_dark(
+    seed: int, *, side: int, n_days: int, with_ais: float, dark: float, extra: float
+) -> World:
+    """A sea of AIS traffic (`with_ais` boats a look) that a few boats without AIS cross at random (`dark`), with
+    `extra` more without AIS in 3 cells next to each other. looks also hold y_no_ais.
+    truth: {"hot": the 3 cell_ids}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(side, side)
+    col, row = rng.integers(1, side - 1, 2)
+    hot = [row * side + col, row * side + col + 1, (row + 1) * side + col]
+    passes = _passes(rng, cells, n_days)
+    hours = rng.gamma(0.5, 2.0, len(cells))[passes["cell"]] * rng.gamma(2.0, 0.5, len(passes))
+    seen = _look(rng, passes, with_ais, hours)
+    no_ais = _look(rng, passes, dark + extra * passes["cell"].isin(hot), hours)["y"]
+    looks = seen.assign(y=seen["y"] + no_ais, y_no_ais=no_ais)
+    return World(cells, looks, {"hot": set(cells["cell_id"].iloc[hot])})
+
+
 def orbit(seed: int, *, n_days: int, shift_day: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Boats seen by a satellite on known tracks, as GFW reports them: (detections, passes).
 

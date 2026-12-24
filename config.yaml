@@ -290,6 +290,7 @@ reads:
   engine/behaviours: [x0, y0, region_bbox, engine]   # #603
   engine/shapes: [x0, y0, region_bbox, engine]
   engine/sightings: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #604
+  engine/suspects: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #581
 
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:
@@ -338,6 +339,9 @@ engine:                       # engine v2, minimum version (docs/specs/engine.md
   fold_windows_days: [3, 5]   # #492 (Liam, 22 Dec): burst lengths tried when phase-folding; a starting value, as in the toys
   false_alarms_per_region_year: 0.01  # #492 (Liam, 22 Dec): a starting value until a patrol service names its budget; sets every threshold
   null_shuffles: 999          # redraws per region for each null threshold, as p6's permutation test
+  fixed:                      # #581: things that never move
+    objects: reference/fixed_objects.csv   # explained by the model; every row names the public source that puts it there
+    suspect_min_days: null    # TODO(P1): separate days at one spot, never on AIS, before it is listed for a person to check; only python -m engine.fixed needs it
   behaviours:                 # #603: what boats do and where (python -m engine.behaviours); null until Liam decides, and only that stage raises
     speed_cuts_kn: null       # TODO(P1): [stopped below, under way from], in knots, slow in between; each must be an edge of GFW's speed bins
     period_days: null         # TODO(P1): length of the periods the shapes are drawn for
