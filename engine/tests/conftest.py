@@ -28,3 +28,9 @@ def roots(tmp_path, monkeypatch):
     (tmp_path / "reports").mkdir()
     (tmp_path / "reports" / "detect_prob.json").write_text(json.dumps(CURVE))
     return tmp_path
+
+
+def region_holds_the_cells():
+    """The tests' hand-made cells (2000_3_4 and around) lie just west of the real region: move its edge past them."""
+    text = io.CONFIG_PATH.read_text()
+    io.CONFIG_PATH.write_text(text.replace("lon_min: -10.6,", "lon_min: -10.7,"))

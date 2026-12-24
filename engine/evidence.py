@@ -1,6 +1,6 @@
 """Layer 5 on the residual (engine/evidence): unexplained excess and recurrence, with per-region nulls.
 
-Toy results (spec "Toy results"): old-style rank scoring never found a planted recurring burst; phase-folding the
+Toy results (spec "Toy evidence"): old-style rank scoring never found a planted recurring burst; phase-folding the
 residual did, at a threshold set on worlds with nothing planted.
 """
 
