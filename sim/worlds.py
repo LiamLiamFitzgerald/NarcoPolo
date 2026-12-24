@@ -173,6 +173,34 @@ def small_hotspot(seed: int, *, side: int, n_days: int, normal: float, extra: fl
     return World(cells, looks, {"hot": set(cells["cell_id"].iloc[hot]), "mu": mu})
 
 
+def listed_object(
+    seed: int,
+    *,
+    side: int,
+    n_days: int,
+    normal: float,
+    object_rate: float,
+    extra: float,
+    where: str,
+) -> World:
+    """One side x side region at a constant `normal` rate with a fixed object that radar sees at `object_rate`, and
+    `extra` more boats away from the object in its own cell (where="same") or the one beside it ("next").
+    looks also hold y_fixed, the detections at the object. truth: {"object", "hot": their cell_ids}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(side, side)
+    col, row = rng.integers(1, side - 1, 2)
+    at = row * side + col
+    hot = {"same": at, "next": at + 1}[where]
+    passes = _passes(rng, cells, n_days)
+    looks = _look(rng, passes, normal + extra * (passes["cell"] == hot), 0.0)
+    still = _look(rng, passes, object_rate * (passes["cell"] == at), 0.0)["y"]
+    looks = looks.assign(
+        y=looks["y"] + still, y_fixed=still, ais_hours=rng.gamma(2.0, 0.5, len(looks))
+    )
+    ids = cells["cell_id"]
+    return World(cells, looks, {"object": ids[at], "hot": ids[hot]})
+
+
 def orbit(seed: int, *, n_days: int, shift_day: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Boats seen by a satellite on known tracks, as GFW reports them: (detections, passes).
 

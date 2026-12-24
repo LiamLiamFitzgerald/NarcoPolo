@@ -7,7 +7,8 @@ Two radar sources (config engine.radar_source), never mixed because they see dif
 
 Columns: cell_id, date, exposure (covered sea share of usable passes, summed over the day), p_detect (s1: the fitted
 curve in reports/detect_prob.json averaged over the length mix; gfw: 1, by the unit above), y (radar detections that
-day, every size, matched to AIS or not), then one column per known layer, named as in config engine.known_layers: the
+day, every size, matched to AIS or not), y_fixed (those of them at a listed fixed object and without an AIS match,
+#581), then one column per known layer, named as in config engine.known_layers: the
 AIS vessel-hours of its vessel types in the cell that day. Cell-days with no usable pass have no row (Design
 principle 4).
 """
@@ -24,16 +25,16 @@ from shapely import contains_xy
 
 from core import io
 from core.config import Config, load
-from core.crs import to_utm
+from core.crs import to_utm, to_wgs84
 from core.detect_prob import mean_p
 from core.grid import FINE, cell_ids, centroid
 from core.split import Split
-from engine import gfw
+from engine import fixed, gfw
 
 log = logging.getLogger(__name__)
 _DAY = ["cell_id", "date"]
 # one row per detection; weight is what it adds to y. A column its source does not have is empty.
-_DET = [*_DAY, "time_utc", "x_m", "y_m", "weight", "length_m", "matched", "scene"]
+_DET = [*_DAY, "time_utc", "x_m", "y_m", "weight", "length_m", "matched", "scene", "object"]
 
 
 def build(split: Split) -> pd.DataFrame:
@@ -57,6 +58,9 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         cfg, split
     )  # cell_id, date, exposure, seen per cell and pass; _DET per detection inside one
     y = dets.groupby(_DAY)["weight"].sum()
+    # a ship with AIS beside a buoy is the AIS layer's to explain
+    still = dets["object"].notna() & ~dets["matched"].astype("boolean").fillna(False)
+    y_fixed = dets[still].groupby(_DAY)["weight"].sum()
 
     presence = io.read_stage("reference/presence_2km")
     presence = presence.assign(date=pd.to_datetime(presence["date"]).dt.date)
@@ -80,10 +84,10 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
 
     looks = passes.groupby(_DAY, as_index=False)[["exposure", "seen"]].sum()
     hours = {name: rows.groupby(_DAY)["hours"].sum() for name, rows in layers.items()}
-    for name, daily in {"y": y, **hours}.items():
+    for name, daily in {"y": y, "y_fixed": y_fixed, **hours}.items():
         looks = looks.join(daily.rename(name), on=_DAY).fillna({name: 0.0})  # looked, none seen
     looks["p_detect"] = looks["seen"] / looks["exposure"]
-    return looks[[*_DAY, "exposure", "p_detect", "y", *layers]], dets.merge(looks[_DAY])
+    return looks[[*_DAY, "exposure", "p_detect", "y", "y_fixed", *layers]], dets.merge(looks[_DAY])
 
 
 def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -110,7 +114,11 @@ def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     passes = passes.assign(exposure=passes["exposure_small"], seen=passes["exposure_small"] * p)
 
     dets = dets[~dets["ghost"]]
-    dets = dets.assign(cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE))
+    lon, lat = to_wgs84(dets["x_m"].to_numpy(), dets["y_m"].to_numpy())
+    dets = dets.assign(
+        cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE),
+        object=fixed.names_at(lon, lat, cfg),
+    )
     inside = dets.merge(passes[["cell_id", "pass_id", "date"]], on=["cell_id", "pass_id"])
     _log_lost(len(inside), len(dets))
     inside = inside.rename(columns={"p_boat": "weight", "pass_id": "scene"})
@@ -123,8 +131,9 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     half = cfg["engine"]["gfw_grid_deg"] / 2  # rows give their grid cell's south-west corner
     x, y = to_utm(sar["lon"].to_numpy() + half, sar["lat"].to_numpy() + half)
     when = pd.to_datetime(sar["timestamp"], utc=True)
+    sar = sar.assign(object=fixed.names_at(sar["lon"], sar["lat"], cfg))
     dets = sar.rename(columns={"scene_id": "scene"}).reindex(
-        columns=["length_m", "matched", "scene"]
+        columns=["length_m", "matched", "scene", "object"]
     )
     dets = split.train(dets.assign(x_m=x, y_m=y, time_utc=when, date=when.dt.date, weight=1.0))
 

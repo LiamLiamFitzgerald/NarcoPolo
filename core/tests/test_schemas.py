@@ -61,6 +61,7 @@ VALID = {
         exposure=0.8,
         p_detect=0.3,
         y=0.0,
+        y_fixed=0.0,
         ais_hours=1.5,
     ),
     "engine/regions": row(cell_id="2000_0_0", region_id="r1"),
@@ -85,6 +86,7 @@ VALID = {
         length_m=np.nan,
         matched=False,
         scene=None,
+        object=None,
         dist_coast_m=500.0,
         sea_frac=0.9,
         inshore_frac=np.nan,
@@ -97,6 +99,16 @@ VALID = {
         moon_phase=0.6,
         mu_known=0.1,
         mu_residual=0.05,
+    ),
+    "engine/suspects": row(
+        lon=-10.55,
+        lat=51.22,
+        cell_id="2000_0_0",
+        days=4,
+        first_date=pd.Timestamp("2025-01-01").date(),
+        last_date=pd.Timestamp("2026-11-01").date(),
+        dist_coast_m=500.0,
+        looked_days=280,
     ),
     "engine/evidence": row(
         region_id="r1",
@@ -340,6 +352,7 @@ def test_learning_columns_are_optional_but_checked():
         "engine/evidence",
         "engine/behaviours",
         "engine/shapes",
+        "engine/suspects",
     ],
 )
 def test_one_row_per_key(name):  # #208
