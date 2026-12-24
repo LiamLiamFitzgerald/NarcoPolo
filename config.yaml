@@ -98,6 +98,9 @@ ingest:
 
 # #212 (Liam, 28 Nov): a human fills every value from the GFW 4Wings docs; the real-data run waits for it
 gfw:                         # #212: values from GFW's own API (GET /v3/datasets/<id> filter enums) and real 4Wings queries over region_bbox, 28 Nov
+  datasets:                  # #647: fixed versions, never :latest, which moved from v4 to v5 on 21 Oct 2026 (GFW release notes). Changing one refetches everything
+    sar: "public-global-sar-presence:v5.0"
+    presence: "public-global-presence:v5.0"
   chunk_days: 30             # TODO(P2): 30 days works on real queries; the API's maximum is not documented
   filter_join: " AND "       # joins a vessel_type and a speed_range condition in one 4Wings filter string (checked: cargo AND each bin sums to the cargo total)
   sar_matched:               # label -> 4Wings filter for public-global-sar-presence:latest (enum true, false; 29 + 15 = 44 of 44 on 1-7 Nov)

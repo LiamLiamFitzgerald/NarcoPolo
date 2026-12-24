@@ -79,6 +79,7 @@ class FakeCDS:
 
 # Placeholders, not real GFW filter syntax (that is open in #212): the tests only check pass-through.
 SETTINGS = {
+    "datasets": {"sar": "fake-sar:v1", "presence": "fake-presence:v1"},
     "chunk_days": 2,
     "filter_join": " & ",
     "sar_matched": {"true": "m=1", "false": "m=0"},
