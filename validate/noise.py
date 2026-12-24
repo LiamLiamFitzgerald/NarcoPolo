@@ -4,6 +4,8 @@ Real looks, scrambled detections, then every step of the engine after the looks 
 - poisson: detections redrawn from the known layer plus one flat rate. Tests the code; must stay within the budget.
 - clumps: the same expectation, but boats arrive in the groups the real ones come in (touching cells, same day).
 - days: whole days swapped among days that looked at the same cells. Busy days stay busy, their dates mean nothing.
+  One very busy day survives every swap, so the same region can flag *burst* in every sea: seas are not independent, and
+  the interval is too narrow. Count the regions that flag, not the flags (#664).
 - step: poisson, but every place sees more boats per look from the day the satellites' tracks moved, by as much as West
   Cork did against the same months a year before. Tests whether that change alone raises flags (#648).
 Clumps and days test whether Poisson thresholds are good enough for real traffic (#559).

@@ -322,7 +322,7 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 - Planted visits flagged at the spot, 78 scenarios of 100: near shore 58% with blocks against 55% before, open sea 53% against 52%. Nothing planted, nothing found.
 - The held-out score is level: `engine, cells from region` -10,056 against -10,043.
 - 16 flags of 320 on West Cork, 15 before.
-- On swapped days (`days`), *burst* for all boats runs a little hot with either: 6.9% (5.2 to 9.1) with blocks, 6.4% (4.8 to 8.6) with the old regions, 5% allowed, 16 seas each on the same seed. Every other test keeps to its budget. That is the test, not the regions (#664).
+- **`days` counts the same busy day again and again** (#664). *Burst* for all boats fires 6.9% of the time with blocks and 6.4% with the old regions, 5% allowed, 16 seas each. But 30 of the 44 flags with blocks come from two regions that each had one day with 4 or 5 boats: swapping days moves such a day and never removes it. That is 2 regions of 40, just what 5% allows; the other 38 flag 2.3% of the time. The test is on budget, and its interval is too narrow.
 
 ## What it would catch (#574)
 
