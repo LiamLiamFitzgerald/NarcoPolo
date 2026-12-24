@@ -16,6 +16,7 @@ from core.split import Split
 from core.tests.test_schemas import frame
 from engine import layers, sightings
 from engine.looks import with_detections
+from engine.tests.conftest import region_holds_the_cells
 from sim.worlds import START, orbit
 
 A, B = "2000_3_4", "2000_4_4"
@@ -31,6 +32,7 @@ def planted(roots):
     before the AIS data starts and one after the cutoff. Returns the two counted pass times."""
     text = io.CONFIG_PATH.read_text()
     io.CONFIG_PATH.write_text(text.replace("radar_source: s1", "radar_source: gfw"))
+    region_holds_the_cells()
     dets, truth = orbit(1, n_days=720, shift_day=9999)
     (xa, ya), (xb, yb) = centroid(A), centroid(B)
     dets = dets.assign(x_m=dets["x_m"] + xa, y_m=dets["y_m"] + ya, matched=True, length_m=99.0)
