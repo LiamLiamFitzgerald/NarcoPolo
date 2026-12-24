@@ -166,7 +166,7 @@ def _found(sea, plan, n=30):
     for i in range(n):
         rng = np.random.default_rng(i)
         cell, added, _ = plant(sea, plan, quiet, night, 1, rng)
-        out.append((cell, added, sea.verdict(cell, sea.test(cell, added, rng), plan["every_days"])))
+        out.append((cell, added, sea.verdict(cell, sea.test(cell, added), plan["every_days"])))
     return out
 
 

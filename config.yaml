@@ -295,9 +295,9 @@ reads:
   patrol/bandit_state: [x0, y0, region_bbox, seed, patrol, learn]
   export/snapshot: [x0, y0, region_bbox, patrol, p6, export]
   engine/looks: [x0, y0, region_bbox, split, coverage, p4, detect_prob, engine]        # #481
-  engine/regions: [x0, y0, region_bbox, seed, engine]
-  engine/maps: [x0, y0, region_bbox, split, interval, engine]
-  engine/evidence: [x0, y0, region_bbox, split, seed, interval, engine]
+  engine/regions: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, engine]
+  engine/maps: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]
+  engine/evidence: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]
   engine/behaviours: [x0, y0, region_bbox, engine]   # #603
   engine/shapes: [x0, y0, region_bbox, engine]
   engine/sightings: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #604
