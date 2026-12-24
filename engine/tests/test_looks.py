@@ -270,6 +270,14 @@ def test_boats_without_ais_are_counted_beside_all_boats(roots):
     assert not any("y_no_ais" in v for v in seen.values())  # no view can see the other's count
 
 
+def test_gfw_looks_stop_at_the_cutoff(roots):
+    """The raw file and the AIS days reach a year further; none of it may come through."""
+    _gfw_boats(roots, [True])
+    cutoff = START + timedelta(days=360)
+    looks = build(Split(cutoff=cutoff))
+    assert len(looks) and looks["date"].max() < cutoff
+
+
 def test_an_unknown_ais_match_is_not_a_boat_without_ais(roots, caplog):
     """The full view counts it. The other one leaves that look out: neither 0 nor 2 boats would be true."""
     looks, hit = _gfw_boats(roots, [True, False, None])
