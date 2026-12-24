@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 import shapely
 from shapely.affinity import rotate
+from shapely.geometry import box
 
 from engine.gfw import passes
 from sim.worlds import orbit
@@ -51,12 +52,12 @@ def test_too_small_an_area_fails_loudly():
         passes(near, SWATH_MAX)
 
 
-def _two_at_once(seed, apart_m):
+def _two_at_once(seed: int, apart_m: float) -> tuple[pd.DataFrame, list[shapely.Geometry]]:
     """30 days on which two satellites pass in the same hour, apart_m between their tracks: (detections, footprints)."""
     rng = np.random.default_rng(seed)
-    sea = shapely.box(-500e3, -500e3, 500e3, 500e3)
+    sea = box(-500e3, -500e3, 500e3, 500e3)
     strips = [
-        rotate(shapely.box(x - 125e3, -1e6, x + 125e3, 1e6), 10, (x, 0)).intersection(sea)
+        rotate(box(x - 125e3, -1e6, x + 125e3, 1e6), 10, (x, 0)).intersection(sea)
         for x in (-apart_m / 2, apart_m / 2)
     ]
     dets = []
