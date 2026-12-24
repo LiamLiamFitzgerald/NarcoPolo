@@ -317,21 +317,28 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 
 **Still open:** `n_regions` 80, judged with both views and `validate.power`. Behaviour regions stay worth another look for forecasting with many regions.
 
+**Checked again on the corrected looks (#646, #649, #650), 24 Dec:**
+
+- Planted visits flagged at the spot, 78 scenarios of 100: near shore 58% with blocks against 55% before, open sea 53% against 52%. Nothing planted, nothing found.
+- The held-out score is level: `engine, cells from region` -10,056 against -10,043.
+- 16 flags of 320 on West Cork, 15 before.
+- On swapped days (`days`), *burst* for all boats runs a little hot with either: 6.9% (5.2 to 9.1) with blocks, 6.4% (4.8 to 8.6) with the old regions, 5% allowed, 16 seas each on the same seed. Every other test keeps to its budget. That is the test, not the regions (#664).
+
 ## What it would catch (#574)
 
 `uv run python -m validate.power --seed 574` plants boats in the real looks, in every view, and counts how often `engine.judge` flags the spot when it did not before. Each plant has a place, arrival times and a length of stay; it becomes a detection only if a recovered pass (06:30 or 18:30 UTC, the middle of GFW's hour) falls inside the stay. The questions are in config `validate.plants`. It keeps every finished scenario, so stop and restart it freely, or split it with `--part 1/4`; results land in `reports/power/<stamp>/power.csv`, a new stamp per engine, config and looks.
 
 **These are upper bounds, and none of it is about coves.** GFW reports nothing within 1 km of shore (#646), so plants stand only where it can report a boat: "near shore" is 1 to about 2 km out. Every boat present during a pass counts as detected; in reality small boats are often missed, and nobody has measured here how often. The last row shows what missing half does.
 
-One boat, West Cork, 727 days, both views, on the engine with #646, #649 and #651 (`--seed 5`), 100 plants each. First the share that raises a new flag on its region (95% interval), then the share flagged **at the spot** itself:
+One boat, West Cork, 727 days, both views, on block regions (#595) with #646, #649 and #651 (`--seed 5`), 100 plants each. First the share that raises a new flag on its region (95% interval), then the share flagged **at the spot** itself:
 
 | Stay | Weekly, quiet near shore | Weekly, quiet open sea | Every 29.53 days, quiet near shore | Every 29.53 days, quiet open sea |
 | --- | --- | --- | --- | --- |
-| 2 h | 45% (36-55); **25%** | 12% (7-20); **9%** | 19% (13-28); **1%** | 2% (1-7); **0%** |
-| 6 h | 96% (90-98); **80%** | 85% (77-91); **81%** | 35% (26-45); **11%** | 10% (6-17); **2%** |
-| 12 h | 100% (96-100); **93%** | 100% (96-100); **99%** | 67% (57-75); **40%** | 40% (31-50); **32%** |
-| 24 h | 100% (96-100); **95%** | 100% (96-100); **99%** | 95% (89-98); **83%** | 87% (79-92); **82%** |
-| 12 h, radar misses half | 94% (88-97); **81%** | 86% (78-91); **83%** | 29% (21-39); **12%** | 9% (5-16); **5%** |
+| 2 h | 48% (38-58); **24%** | 20% (13-29); **14%** | 11% (6-19); **0%** | 2% (1-7); **0%** |
+| 6 h | 97% (92-99); **87%** | 90% (83-94); **87%** | 41% (32-51); **11%** | 4% (2-10); **1%** |
+| 12 h | 99% (95-100); **96%** | 100% (96-100); **100%** | 62% (52-71); **49%** | 43% (34-53); **37%** |
+| 24 h | 100% (96-100); **95%** | 100% (96-100); **98%** | 92% (85-96); **85%** | 89% (81-94); **85%** |
+| 12 h, radar misses half | 97% (92-99); **87%** | 88% (80-93); **85%** | 33% (25-43); **12%** | 8% (4-15); **3%** |
 
 - **Use the second number.** A flag on a whole region only says "somewhere in this region".
 - **Near shore only looks easier than open sea:** radar sees part of those cells, and the plant always stands in that part.
