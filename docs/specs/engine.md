@@ -230,6 +230,31 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 
 **Proposed:** draw regions from cell position instead of cargo hours, re-running the noise test with more seas first; then test 80 regions on fresh data before moving `n_regions` from 40. Behaviour regions stay worth another look for forecasting with many regions.
 
+## What it would catch (#574)
+
+`uv run python -m validate.power --seed 574` plants boats in the real looks, in every view, and counts how often `engine.judge` flags the spot when it did not before. Each plant has a place, arrival times and a length of stay; it becomes a detection only if a recovered pass (06:30 or 18:30 UTC, the middle of GFW's hour) falls inside the stay. The questions are in config `validate.plants`. It keeps every finished scenario, so stop and restart it freely, or split it with `--part 1/4`; results land in `reports/power/<stamp>/power.csv`, a new stamp per engine, config and looks.
+
+**These are upper bounds.** Every boat present during a pass counts as detected; in reality small boats are often missed. Near land it is worse: the 155 cells within 500 m of the coast hold 0.08 real detections each in two years, against 0.5 to 2.7 for cells further out up to 5 km, and half of the "quiet coves" lie there.
+
+One boat, West Cork, 727 days, on the engine before the two views (#582) and the listed objects (#581). Share found, 100 plants each, 95% interval:
+
+| Stay | Weekly, quiet cove | Weekly, quiet open sea | Every 29.53 days, quiet cove | Every 29.53 days, quiet open sea |
+| --- | --- | --- | --- | --- |
+| 2 h | 17% (11-26) | 4% (2-10) | 0% (0-4) | 2% (1-7) |
+| 6 h | 79% (70-86) | 50% (40-60) | 13% (8-21) | 5% (2-11) |
+| 12 h | 89% (81-94) | 87% (79-92) | 44% (35-54) | 11% (6-19) |
+| 24 h | 96% (90-98) | 97% (92-99) | 67% (57-75) | 38% (29-48) |
+| 12 h, radar misses half | 71% (61-79) | 48% (38-58) | 6% (3-12) | 8% (4-15) |
+
+- **Places.** Quiet: radar saw no boat there in two years. Cove: quiet and within 2 km of land. Busy (3 boats or more) is hardest: weekly 12 h visits are found 71% of the time.
+- **What counts is how many boats radar saw.** In a quiet cove 3 seen are found 10% of the time, 5 about half, 9 or more over 80%. Of 104 weekly visits of 6 h, radar could have seen 9; of 25 monthly ones, 2.
+- **Night arrivals change little** over a whole year: both passes are in the dark in winter and in daylight in summer. A 2 h night visit in midsummer is never seen.
+- **One-off gatherings are close to hopeless:** four in five 12-hour ones fall between passes. Of those radar saw, 12 boats were nearly always found, 6 boats about a third of the time, 3 boats 5 to 17%.
+- **A busy stretch** (one 12 h visit a day) in a quiet cove is found 12% of the time after 2 weeks, 47% after 4 and 56% after 6.
+- **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds a period only once radar has seen many boats. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
+- **Chance.** With nothing planted, 0 to 1% of plants count as found.
+- **The fast path** re-tests only the planted region. It gave the same answer as a full run in 12 of 12 plants, and 5 of 5 on the engine with two views. It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
+
 ## Toy evidence (scratch simulation, 8 Dec)
 
 The toy had 190 busy regions and a look every 6–12 days. The old-style rank scoring never found a planted recurring burst. A blind phase-folding search with a null-calibrated threshold (1% false alarms, confirmed at 0.9%) found 40% of bursts at 5× normal and 87% at 10× normal. `test_evidence.py` encodes a looser version of the second result.
