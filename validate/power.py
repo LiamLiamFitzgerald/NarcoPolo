@@ -33,7 +33,7 @@ from core.expected import KEY, scoring_rows
 from core.grid import FINE, centroid
 from core.split import Split
 from core.stats import nb_sf
-from engine import evidence, gfw, judge, layers, sky
+from engine import evidence, gfw, judge, layers, looks, sky
 
 log = logging.getLogger(__name__)
 
@@ -175,12 +175,12 @@ def pass_times(lk: pd.DataFrame, split: Split, cfg: Config) -> pd.DataFrame:
     ]
     passes = pd.concat(rows, ignore_index=True)
     passes["date"] = pd.to_datetime(passes["date"])
-    looks = pd.DataFrame({"cell_id": lk["cell_id"], "date": pd.to_datetime(lk["date"])})
-    looks["row"] = np.arange(len(lk))
-    out = looks.merge(passes, on=["cell_id", "date"])
+    days = pd.DataFrame({"cell_id": lk["cell_id"], "date": pd.to_datetime(lk["date"])})
+    days["row"] = np.arange(len(lk))
+    out = days.merge(passes, on=["cell_id", "date"])
     if missing := len(lk) - out["row"].nunique():
         raise ValueError(f"{missing} looks have no recovered pass: engine/looks is from other data")
-    day = (out["date"] - looks["date"].min()).dt.days
+    day = (out["date"] - days["date"].min()).dt.days
     return pd.DataFrame({"row": out["row"], "time": day + (out["hour"] + 0.5) / 24})
 
 
@@ -253,85 +253,77 @@ def boats_seen(
     return np.bincount(rows, hits.sum(axis=1)), int(there.any(axis=0).sum())
 
 
-class Sea:
-    """The real looks as the engine judged them, and a fast answer to "what if these boats had been there too?".
+class View:
+    """One view of the looks (engine.looks.views) as judge fitted it, and evidence.table's tests of one region in it.
 
-    A full engine.judge takes most of a minute. A plant changes one region, so `test` scores only that region, with the
-    AIS weight and the sea's clumpiness held as fitted without the plant, and the region's own average and the sea's
-    average moved by the plant. The thresholds depend on the plant only through how many boats it adds, so the slow ones are
-    redrawn once per region, kind and number of boats (to the nearest power of 2) and kept in `store`. Building a Sea checks that
-    it repeats judge's scores exactly without a plant, and raises if the engine has changed; `check` compares plants."""
+    The AIS weight and the sea's clumpiness stay as fitted without the plant; the region's own average and the sea's
+    average move with it. at: position in the full looks of each look of this view."""
 
-    def __init__(self, lk: pd.DataFrame, passes: pd.DataFrame, split: Split, cfg: Config):
-        self.lk, self.split, self.cfg = lk, split, cfg
-        self.regions, model, self.base = judge(lk, split, cfg)
-        e = cfg["engine"]
-        days = pd.to_datetime(lk["date"])
-        self.first = days.min()
-        self.day = (days - self.first).dt.days.to_numpy()
-        self.n_days = int(self.day.max()) + 1
-        self.rate = e["false_alarms_per_region_year"] * self.n_days / 365.25 / len(KINDS)
-        self.y = lk["y"].to_numpy(float)
-        self.seen = (lk["exposure"] * lk["p_detect"]).to_numpy(float)
-        mu = layers.expected(model, lk, self.regions)
+    def __init__(
+        self,
+        name: str,
+        looks: pd.DataFrame,
+        regions: pd.Series,
+        model: layers.Fit,
+        cfg: Config,
+        rate: float,
+        store: dict,
+    ):
+        self.name, self.cfg, self.rate, self.store = name, cfg, rate, store
+        self.at = looks.index.to_numpy()
+        days = pd.to_datetime(looks["date"])
+        self.day = (days - days.min()).dt.days.to_numpy()
+        self.y = looks["y"].to_numpy(float)
+        # detections at listed objects (#581)
+        self.still = np.zeros(len(looks)) + np.asarray(looks.get("y_fixed", 0.0), float)
+        self.seen = (looks["exposure"] * looks["p_detect"]).to_numpy(float)
+        mu = layers.expected(model, looks, regions)
         self.known, own = mu["mu_known"].to_numpy(), mu.sum(axis=1).to_numpy()
-        self.known_rate = layers.known_rate(model, lk).to_numpy(float)
+        self.ais_rate = (looks[list(model.beta)] @ pd.Series(model.beta)).to_numpy(float)
         self.model_rate = model.residual.set_index("region_id")["rate"]
-        region = lk["cell_id"].map(self.regions).to_numpy()
-        self.rows = {r: np.flatnonzero(region == r) for r in np.unique(region)}
+        region = looks["cell_id"].map(regions).to_numpy(str)
+        self.rows = {str(r): np.flatnonzero(region == r) for r in np.unique(region)}
         self.cells = {}  # names, which of them each look is in, and centres, in evidence.table's order
         for r, at in self.rows.items():
-            names, code = np.unique(lk["cell_id"].iloc[at].to_numpy(str), return_inverse=True)
+            names, code = np.unique(looks["cell_id"].iloc[at].to_numpy(str), return_inverse=True)
             self.cells[r] = names, code, np.array([centroid(c) for c in names]).T
         daily = pd.DataFrame({"r": region, "d": self.day, "y": self.y, "own": own})
         daily = daily.groupby(["r", "d"]).sum()
         self.clump = evidence.clumpiness(daily["y"], daily["own"])
-        self.passes = {
-            cell: (g["row"].to_numpy(), g["time"].to_numpy())
-            for cell, g in passes.groupby(lk["cell_id"].to_numpy()[passes["row"]])
-        }
-        self.store: dict[tuple[str, str, int], float] = {}
-        self.highest = self.base.groupby("kind")["threshold"].max()
-        self.already = {r: _records(g) for r, g in self.base.groupby("region_id")}
-        self._agrees_with_judge()
-
-    def _agrees_with_judge(self) -> None:
-        for r, theirs in self.already.items():
-            ours = {q["kind"]: q["llr"] for q in self._scores(str(r), np.zeros(len(self.rows[r])))}
-            if sorted(q["kind"] for q in theirs) != sorted(ours) or any(
-                not np.isclose(q["llr"], ours[q["kind"]], rtol=1e-6, atol=1e-6) for q in theirs
-            ):
-                raise ValueError(
-                    f"the fast path no longer repeats engine.judge (region {r}): the engine has changed, so update "
-                    "validate.power.Sea to match evidence.table"
-                )
 
     def _own(self, r: str, add: np.ndarray) -> np.ndarray:
-        """Expected detections per look of region r from the known layer and the region's own average."""
+        """Expected detections per look of region r from the known layers and the region's own average."""
         at, e = self.rows[r], self.cfg["engine"]
+        moving = self.y[at] - self.still[at]
 
         def rate(y: np.ndarray) -> float:
             place = np.zeros(len(at), int)
-            args = (self.known_rate[at], self.seen[at], 1, self.cfg["interval"])
+            args = (self.ais_rate[at], self.seen[at], 1, self.cfg["interval"])
             return float(layers.residual_rates(place, y, *args, e["residual_prior_rate"])[0][0])
 
-        moved = rate(self.y[at] + add) / rate(self.y[at]) if add.any() else 1.0
+        moved = rate(moving + add) / rate(moving) if add.any() else 1.0
         return self.known[at] + self.model_rate[r] * moved * self.seen[at]
 
     def _sea_mean(self, r: str, n: float) -> np.ndarray:
         everywhere = max(0.0, (self.y.sum() + n - self.known.sum()) / self.seen.sum())
         return everywhere * self.seen[self.rows[r]]
 
-    def _scores(self, r: str, add: np.ndarray) -> list[dict[str, Any]]:
+    def _per_cell(self, r: str, values: np.ndarray) -> np.ndarray:
+        """Sums per cell of region r without its listed objects, as evidence.table scans them."""
+        return np.bincount(self.cells[r][1], values - self.still[self.rows[r]])
+
+    def scores(self, r: str, add: np.ndarray) -> list[dict[str, Any]]:
         """evidence.table's four scores for region r with `add` more detections per look."""
         at, e = self.rows[r], self.cfg["engine"]
-        y, own = self.y[at] + add, self._own(r, add)
-        names, code, xy = self.cells[r]
-        best = evidence.scan(xy[0], xy[1], np.bincount(code, y), np.bincount(code, own))
+        y, own, still = self.y[at] + add, self._own(r, add), self.still[at].sum()
+        names, _, xy = self.cells[r]
+        best = evidence.scan(xy[0], xy[1], self._per_cell(r, y), self._per_cell(r, own))
         turn = evidence.fold(
             self.day[at], y, own, e["periods_days"], e["fold_windows_days"], drop_best=True
         )
-        excess = evidence.residual_llr(y, self.known[at], self._sea_mean(r, add.sum()))
+        excess = evidence.residual_llr(
+            y.sum() - still, self.known[at].sum() - still, self._sea_mean(r, add.sum())
+        )
         return [
             {"kind": "excess", "llr": excess},
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(names[best.cells])},
@@ -339,27 +331,28 @@ class Sea:
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days},
         ]
 
-    def _excess_threshold(self, r: str, n: float, rng: np.random.Generator) -> float:
+    def excess_threshold(self, r: str, n: float, rng: np.random.Generator) -> float:
         """Region r's excess threshold after n more detections. Drawn anew for every plant: it is quick, and one draw
         is off by up to a fifth, enough to flag or clear the largest region (a fifth of the sea) in every plant."""
-        total = float(self.known[self.rows[r]].sum() + self._sea_mean(r, n).sum())
-        shuffles = self.cfg["engine"]["null_shuffles"]
+        at, shuffles = self.rows[r], self.cfg["engine"]["null_shuffles"]
+        total = float((self.known[at] - self.still[at]).sum() + self._sea_mean(r, n).sum())
         return evidence.excess_threshold(total, self.rate, shuffles, rng, self.clump)
 
-    def _slow_threshold(self, r: str, kind: str, n: float) -> float:
+    def slow_threshold(self, r: str, kind: str, n: float) -> float:
         """The cluster, burst or recurrence threshold of region r once a plant has added about n detections."""
         ladder = 2.0 ** np.arange(12)
         step = int(ladder[np.abs(np.log(ladder / n)).argmin()])
-        if (r, kind, step) not in self.store:
+        key = (self.name, r, kind, step)
+        if key not in self.store:
             at, e = self.rows[r], self.cfg["engine"]
             add = np.zeros(len(at))
-            add[self.known_rate[at].argmin()] = step
+            add[self.ais_rate[at].argmin()] = step
             own, day, none = self._own(r, add), self.day[at], np.zeros(len(at))
             which = [self.cfg["seed"], list(self.rows).index(r), KINDS.index(kind), step]
             draw = (self.rate, e["null_shuffles"], np.random.default_rng(which))
             if kind == "cluster":
-                _, code, xy = self.cells[r]
-                bar = evidence.scan_threshold(xy[0], xy[1], np.bincount(code, own), *draw)
+                x, y = self.cells[r][2]
+                bar = evidence.scan_threshold(x, y, self._per_cell(r, own), *draw)
             elif kind == "burst":
                 bar = evidence.burst_threshold(day, none, own, *draw, self.clump)
             else:
@@ -367,45 +360,103 @@ class Sea:
                 bar = evidence.null_threshold(
                     day, none, own, *fold, *draw, drop_best=True, clump=self.clump
                 )
-            self.store[r, kind, step] = bar
-        return self.store[r, kind, step]
+            self.store[key] = bar
+        return self.store[key]
+
+
+class Sea:
+    """The real looks as the engine judged them, and a fast answer to "what if these boats had been there too?".
+
+    A full engine.judge takes a minute or two. A plant changes one region, so `test` scores only that region (View).
+    Thresholds depend on the plant only through how many boats it adds, so the slow ones are redrawn once per region,
+    kind and number of boats (to the nearest power of 2) and kept in `store`. Building a Sea checks that it repeats
+    judge's scores exactly without a plant, and raises if the engine has changed; `--check` compares whole plants.
+    Planted boats carry no AIS, so every view counts them."""
+
+    def __init__(self, lk: pd.DataFrame, passes: pd.DataFrame, split: Split, cfg: Config):
+        self.lk, self.split, self.cfg = lk.reset_index(drop=True), split, cfg
+        self.regions, models, self.base = judge(self.lk, split, cfg)
+        days = pd.to_datetime(lk["date"])
+        self.first, self.n_days = days.min(), (days.max() - days.min()).days + 1
+        seen = looks.views(self.lk)
+        budget = cfg["engine"]["false_alarms_per_region_year"] / len(seen)
+        rate = budget * self.n_days / 365.25 / len(KINDS)
+        self.store: dict[tuple, float] = {}  # (view, region, kind, boats added): threshold
+        self.views = {
+            v: View(v, f, self.regions, models[v], cfg, rate, self.store) for v, f in seen.items()
+        }
+        self.passes = {
+            cell: (g["row"].to_numpy(), g["time"].to_numpy())
+            for cell, g in passes.groupby(lk["cell_id"].to_numpy()[passes["row"]])
+        }
+        self.already = {str(r): _records(g) for r, g in self.base.groupby("region_id")}
+        self.highest = self.base.groupby(["view", "kind"])["threshold"].max().to_dict()
+        self._agrees_with_judge()
+
+    def _agrees_with_judge(self) -> None:
+        for r, theirs in self.already.items():
+            ours = {
+                (name, q["kind"]): q["llr"]
+                for name, v in self.views.items()
+                if r in v.rows
+                for q in v.scores(r, np.zeros(len(v.rows[r])))
+            }
+            if sorted((q["view"], q["kind"]) for q in theirs) != sorted(ours) or any(
+                not np.isclose(q["llr"], ours[q["view"], q["kind"]], rtol=1e-6, atol=1e-6)
+                for q in theirs
+            ):
+                raise ValueError(
+                    f"the fast path no longer repeats engine.judge (region {r}): the engine has changed, so update "
+                    "validate.power.View to match evidence.table"
+                )
+
+    def with_boats(self, added: np.ndarray) -> pd.DataFrame:
+        """The looks with the plant in them, for a full engine.judge."""
+        return self.lk.assign(
+            **{c: self.lk[c] + added for c in ("y", "y_no_ais") if c in self.lk.columns}
+        )
 
     def test(self, cell: str, added: np.ndarray, rng: np.random.Generator) -> list[dict[str, Any]]:
         """evidence.table's rows for the region of `cell` with the plant in it. rng: for the excess redraws."""
-        r = str(self.regions[cell])
-        add = added[self.rows[r]]
-        n = add.sum()
-        rows = self._scores(r, add) if n else [dict(q) for q in self.already[r]]
-        before = {q["kind"]: q["threshold"] for q in self.already[r]}
-        for q in rows:
-            kind, bar = q["kind"], before[q["kind"]]
-            # a redraw is slow: skip it where it cannot matter, under half the old threshold or over twice any region's
-            clear = q["llr"] < bar / 2 or q["llr"] > 2 * self.highest[kind]
-            if kind == "excess":
-                bar = self._excess_threshold(r, n, rng)
-            elif n and not clear:
-                bar = self._slow_threshold(r, kind, n)
-            q["threshold"], q["flag"] = bar, q["llr"] > bar
-        return rows
+        r, out = str(self.regions[cell]), []
+        for name, v in self.views.items():
+            if r not in v.rows:
+                continue
+            add = added[v.at[v.rows[r]]]
+            n = add.sum()
+            before = {q["kind"]: q for q in self.already[r] if q["view"] == name}
+            for q in v.scores(r, add) if n else before.values():
+                kind = q["kind"]
+                bar = before[kind]["threshold"]
+                # a redraw is slow: skip it where it cannot matter, under half the old threshold or over twice any region's
+                clear = q["llr"] < bar / 2 or q["llr"] > 2 * self.highest[name, kind]
+                if kind == "excess":
+                    bar = v.excess_threshold(r, n, rng)
+                elif n and not clear:
+                    bar = v.slow_threshold(r, kind, n)
+                out.append({**q, "view": name, "threshold": bar, "flag": q["llr"] > bar})
+        return out
 
     def verdict(self, cell: str, rows: list[dict[str, Any]], every_days: float) -> dict[str, Any]:
         """What a run says about a spot that it did not say without the plant. A flag counts if its region holds the
         spot; for cluster, if one of its cells is the spot or touches it."""
         r = str(self.regions[cell])
-        old = {q["kind"] for q in self.already[r] if q["flag"] and _covers(q, cell)}
-        near = {q["kind"]: q for q in rows if q["kind"] not in old and _covers(q, cell)}
-        new = {k: q for k, q in near.items() if q["flag"]}
-        size = {k: len(q["cells"].split()) if k == "cluster" else len(self.cells[r][0]) for k, q in new.items()}  # fmt: skip
-        period = new["recurrence"]["period_days"] if "recurrence" in new else np.nan
+        old = {(q["view"], q["kind"]) for q in self.already[r] if q["flag"] and _covers(q, cell)}
+        near = [q for q in rows if (q["view"], q["kind"]) not in old and _covers(q, cell)]
+        new = [q for q in near if q["flag"]]
+        whole = int((self.regions == r).sum())
+        size = [len(q["cells"].split()) if q["kind"] == "cluster" else whole for q in new]
+        periods = [q["period_days"] for q in new if q["kind"] == "recurrence"]
         return {
             "found": bool(new),
-            **{k: k in new for k in KINDS},
+            **{k: any(q["kind"] == k for q in new) for k in KINDS},
+            **{f"in_{v}": any(q["view"] == v for q in new) for v in self.views},
             "covered_without_plant": bool(old),
             # best score as a share of its threshold: 1 or more is a flag, just under 1 a near miss
-            "score_over_threshold": max((q["llr"] / q["threshold"] for q in near.values() if q["threshold"] > 0), default=0.0),
-            "period_found": period,
-            "period_right": abs(period - every_days) < 0.5,  # nearest day; NaN is never right
-            "cells_to_search": min(size.values(), default=np.nan),
+            "score_over_threshold": max((q["llr"] / q["threshold"] for q in near if q["threshold"] > 0), default=0.0),
+            "period_found": periods[0] if periods else np.nan,
+            "period_right": any(abs(p - every_days) < 0.5 for p in periods),  # to the nearest day
+            "cells_to_search": min(size, default=np.nan),
         }  # fmt: skip
 
 
@@ -437,7 +488,7 @@ def plant(
     cell = str(rng.choice(cells))
     start = arrivals(plan, night, jitter, rng)
     hits, seen = boats_seen(*sea.passes[cell], start, plan, rng)
-    added = np.zeros(len(sea.y))
+    added = np.zeros(len(sea.lk))
     added[: len(hits)] = hits
     return cell, added, {"cell_id": cell, "visits": len(start), "visits_seen": seen, "boats_added": added.sum()}  # fmt: skip
 
@@ -456,6 +507,7 @@ def summary(plants: pd.DataFrame, by: list[str]) -> pd.DataFrame:
             # cluster is the only one that points at the spot; the others name a whole region
             | {"at_the_spot": g["cluster"].mean(), "spot_lo": spot_lo, "spot_hi": spot_hi}
             | {kind: g[kind].mean() for kind in KINDS if kind != "cluster"}
+            | {c: g[c].mean() for c in g if str(c).startswith("in_")}
             | {
                 "visits": g["visits"].mean(),
                 "visits_seen": g["visits_seen"].mean(),
@@ -493,7 +545,7 @@ def _main(a: argparse.Namespace) -> None:
     bars = out / "thresholds.jsonl"
     if bars.exists():
         rows = [json.loads(line) for line in bars.read_text().splitlines()]
-        sea.store = {(r, kind, n): bar for r, kind, n, bar in rows}
+        sea.store.update({tuple(key): bar for *key, bar in rows})
     xy = np.array([centroid(c) for c in np.unique(lk["cell_id"])]).mean(axis=0)
     night = night_quarters(sea.first, sea.n_days, *xy)
     jobs = list(enumerate(product(scenarios(p), PLACES)))
@@ -540,7 +592,7 @@ def _check(sea: Sea, out: Path, jobs, groups, night, jitter: float, a) -> None:
             cell, added, what = plant(sea, plan, groups[place], night, jitter, rng)
             if added.any():
                 break
-        full = judge(sea.lk.assign(y=sea.y + added), sea.split, sea.cfg)[2]
+        full = judge(sea.with_boats(added), sea.split, sea.cfg)[2]
         full = _records(full[full["region_id"] == sea.regions[cell]])
         answers = {
             name: sea.verdict(cell, rows, plan["every_days"])

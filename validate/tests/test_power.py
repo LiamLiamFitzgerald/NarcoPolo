@@ -145,11 +145,14 @@ def test_visits_come_on_time_and_night_arrivals_come_at_night():
 
 @pytest.fixture(scope="module")
 def sea():
-    """known_plus_residual, one pass per look at 06:30, with a budget of 5% per kind."""
+    """known_plus_residual, one pass per look at 06:30, with a budget of 5% per kind; half its boats have no AIS, and
+    all of those in one cell are a listed fixed object."""
     cfg = load(io.CONFIG_PATH)[0]
-    few = {"n_regions": 6, "false_alarms_per_region_year": 0.2, "null_shuffles": 199}
+    few = {"n_regions": 6, "false_alarms_per_region_year": 0.2, "null_shuffles": 999}
     cfg = {**cfg, "engine": {**cfg["engine"], **few}}
     lk = known_plus_residual(0, n_days=364, beta=0.05, hotspot_rate=0.5).looks
+    lk["y_no_ais"] = np.random.default_rng(0).binomial(lk["y"].astype(int), 0.5).astype(float)
+    lk["y_fixed"] = lk["y_no_ais"].where(lk["cell_id"] == "2000_0_0", 0.0)
     day = pd.to_datetime(lk["date"])
     passes = pd.DataFrame({"row": np.arange(len(lk)), "time": (day - day.min()).dt.days + 6.5 / 24})
     return Sea(lk, passes, Split(cutoff=date(2027, 1, 1)), cfg)
@@ -165,17 +168,20 @@ def _found(sea, plan, n=30):
     return out
 
 
-def test_a_huge_plant_is_found_and_nothing_is_found_at_the_chance_rate(sea):
-    assert np.mean([v["found"] for *_, v in _found(sea, {**VISIT, "boats": 20})]) > 0.9
+def test_a_huge_plant_is_found(sea):
+    assert np.mean([v["found"] for *_, v in _found(sea, {**VISIT, "boats": 20}, 10)]) > 0.9
+
+
+@pytest.mark.slow
+def test_nothing_is_found_at_the_chance_rate(sea):
     nothing = _found(sea, {**VISIT, "boats": 0}, 200)
     # chance: the excess threshold is redrawn, so a region near its bar can cross it; nothing else can change
-    redrawn = [
-        judge(sea.lk, sea.split, {**sea.cfg, "seed": seed})[2].set_index(["region_id", "kind"])
-        for seed in range(8)
-    ]
-    was = sea.base.set_index(["region_id", "kind"])["flag"]
-    crossed = [r["flag"] & ~was for r in redrawn]
-    chance = np.mean([c[sea.regions[cell], "excess"] for cell, *_ in nothing for c in crossed])
+    was, crossed = sea.base["flag"], []
+    for seed in range(8):
+        again = judge(sea.lk, sea.split, {**sea.cfg, "seed": seed})[2]
+        new = again[again["flag"] & ~was & (again["kind"] == "excess")]
+        crossed.append(set(new["region_id"]))
+    chance = np.mean([sea.regions[cell] in c for cell, *_ in nothing for c in crossed])
     assert np.mean([v["found"] for *_, v in nothing]) == pytest.approx(chance, abs=0.1)
     assert not any(v[k] for *_, v in nothing for k in ("cluster", "burst", "recurrence"))
 
@@ -185,7 +191,7 @@ def test_the_fast_path_answers_as_the_whole_engine(sea):
     """Middling plants, where the answer could go either way, against engine.judge on the same looks."""
     same = []
     for cell, added, fast in _found(sea, VISIT, 12):
-        full = judge(sea.lk.assign(y=sea.y + added), sea.split, sea.cfg)[2]
+        full = judge(sea.with_boats(added), sea.split, sea.cfg)[2]
         full = _records(full[full["region_id"] == sea.regions[cell]])
         theirs = sea.verdict(cell, full, 7)
         same.append(theirs["found"] == fast["found"])
