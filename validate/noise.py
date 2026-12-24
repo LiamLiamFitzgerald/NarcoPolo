@@ -52,7 +52,7 @@ def scramble(
     null: str, lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator, moved: date
 ) -> pd.DataFrame:
     """The same looks with nothing to find in them, for every view. mu: flat_expectation of lk. moved: the day the
-    satellites' tracks moved (config validate.score_tracks_moved).
+    satellites' tracks moved (config engine.gfw_tracks_moved).
 
     poisson leaves boats without an AIS match at random, as often as real ones; clumps and days move real boats, which
     keep their match."""
@@ -143,7 +143,7 @@ def noise_test(
         gone = {c: lk[c] - lk["y_fixed"] for c in ("y", "y_no_ais") if c in lk}
         lk = lk.assign(**gone, y_fixed=0.0)
     mu = flat_expectation(lk, split, cfg)
-    moved = date.fromisoformat(cfg["validate"]["score_tracks_moved"])
+    moved = date.fromisoformat(cfg["engine"]["gfw_tracks_moved"])
     out = []
     for run in range(runs):
         rng = np.random.default_rng([seed, run])
