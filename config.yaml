@@ -146,6 +146,7 @@ validate:
     gathering_boats: [3, 6, 12]
     stretch_weeks: [2, 4, 6]  # one visit a day for this long
     ordinary_max_boats: 2    # TODO(P1): places by boats radar really saw there in all looks: 0 quiet, up to this ordinary, more busy
+    radar_blind_m: 1000      # GFW does not classify radar objects within 1 km of shore (its API docs, "SAR vessel detections data caveats"; #644)
     near_shore_m: 2000       # TODO(P1): a quiet cell this close to land is a "quiet cove"; one cell
   interval_coverage_tol: null  # TODO(P1) #427: the spec says "about 0.9" (A14) with no tolerance; null = reported, no pass/fail
   quick:                     # #343: `make validate-quick`; the report says mode "quick" so it is never shown as the full result

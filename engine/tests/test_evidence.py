@@ -166,6 +166,14 @@ def test_bursts_of_any_length_are_found_and_dated():
         assert found >= 14, (length, found)
 
 
+def test_a_burst_window_covers_exactly_its_length():
+    """5 boats a day on days 10 to 13, 0.5 expected: the window of 4 days holds all 20 against 2, and nothing more."""
+    days = np.arange(100.0)
+    b = burst(days, np.where((days >= 10) & (days < 14), 5.0, 0.0), np.full(100, 0.5))
+    assert (b.start_day, b.length_days) == (10.0, 4.0)
+    assert b.llr == pytest.approx(20 * np.log(10) - 18)
+
+
 def test_burst_threshold_holds_its_false_alarm_rate():
     """On null worlds, regions above their own 5% threshold: 2-9% (200 regions)."""
     rng = np.random.default_rng(5)
