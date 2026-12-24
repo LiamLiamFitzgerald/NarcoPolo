@@ -173,6 +173,24 @@ def small_hotspot(seed: int, *, side: int, n_days: int, normal: float, extra: fl
     return World(cells, looks, {"hot": set(cells["cell_id"].iloc[hot]), "mu": mu})
 
 
+def ais_and_dark(
+    seed: int, *, side: int, n_days: int, with_ais: float, dark: float, extra: float
+) -> World:
+    """A sea of AIS traffic (`with_ais` boats a look) that a few boats without AIS cross at random (`dark`), with
+    `extra` more without AIS in 3 cells next to each other. looks also hold y_no_ais.
+    truth: {"hot": the 3 cell_ids}."""
+    rng = np.random.default_rng(seed)
+    cells = _grid(side, side)
+    col, row = rng.integers(1, side - 1, 2)
+    hot = [row * side + col, row * side + col + 1, (row + 1) * side + col]
+    passes = _passes(rng, cells, n_days)
+    hours = rng.gamma(0.5, 2.0, len(cells))[passes["cell"]] * rng.gamma(2.0, 0.5, len(passes))
+    seen = _look(rng, passes, with_ais, hours)
+    no_ais = _look(rng, passes, dark + extra * passes["cell"].isin(hot), hours)["y"]
+    looks = seen.assign(y=seen["y"] + no_ais, y_no_ais=no_ais)
+    return World(cells, looks, {"hot": set(cells["cell_id"].iloc[hot])})
+
+
 def orbit(seed: int, *, n_days: int, shift_day: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Boats seen by a satellite on known tracks, as GFW reports them: (detections, passes).
 

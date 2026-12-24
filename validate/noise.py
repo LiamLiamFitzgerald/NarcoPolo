@@ -22,6 +22,7 @@ from core.config import Config, load
 from core.grid import FINE, centroid
 from core.split import Split
 from engine import judge, layers
+from engine.looks import views
 from validate.checks import wilson
 
 NULLS = {
@@ -44,10 +45,21 @@ def flat_expectation(lk: pd.DataFrame, split: Split, cfg: Config) -> np.ndarray:
 
 
 def scramble(null: str, lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> pd.DataFrame:
-    """The same looks with nothing to find in them. mu: flat_expectation of lk."""
-    if null == "poisson":
-        return lk.assign(y=rng.poisson(mu).astype(float))
-    return lk.assign(y=_clumps(lk, mu, rng)) if null == "clumps" else _swap_days(lk, rng)
+    """The same looks with nothing to find in them, for every view. mu: flat_expectation of lk.
+
+    poisson leaves boats without an AIS match at random, as often as real ones; clumps and days move real boats, which
+    keep their match."""
+    if null == "days":
+        return _swap_days(lk, rng)
+    if null == "clumps":
+        return lk.assign(**_clumps(lk, mu, rng))
+    y = rng.poisson(mu)
+    out = lk.assign(y=y.astype(float))
+    if "y_no_ais" in lk:
+        known = lk["y_no_ais"].notna()
+        share = lk["y_no_ais"].sum() / lk.loc[known, "y"].sum()
+        out["y_no_ais"] = rng.binomial(y, share).astype(float)
+    return out
 
 
 def _swap_days(lk: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
@@ -59,8 +71,8 @@ def _swap_days(lk: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
     return lk.assign(date=lk["date"].map(new))
 
 
-def _clumps(lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Detections per look when the real groups of boats, drawn with replacement, land at random in proportion to mu.
+def _clumps(lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> dict[str, np.ndarray]:
+    """Detections per look (y, and y_no_ais if there) when the real groups of boats, drawn with replacement, land at random in proportion to mu.
     Boats of a group that land outside the day's looked cells go unseen."""
     names, code = np.unique(lk["cell_id"], return_inverse=True)
     cell = (np.array([centroid(c) for c in names]) // FINE).astype(int)[code]
@@ -79,8 +91,9 @@ def _clumps(lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> np.nd
     row = pd.MultiIndex.from_arrays(list(at.T)).get_indexer(
         pd.MultiIndex.from_arrays(list(np.concatenate(moved).T))
     )
-    boats = y[np.concatenate(drawn.to_list())]
-    return np.bincount(row[row >= 0], boats[row >= 0], len(lk))
+    came = np.concatenate(drawn.to_list())[row >= 0]
+    counts = [c for c in ("y", "y_no_ais") if c in lk]
+    return {c: np.bincount(row[row >= 0], lk[c].to_numpy()[came], len(lk)) for c in counts}
 
 
 def noise_test(
@@ -98,18 +111,23 @@ def noise_test(
 
 
 def rates(found: pd.DataFrame, target: float) -> pd.DataFrame:
-    """Share of regions flagged per scramble and kind, with a 95% interval, beside the share the budget allows."""
-    out = found.groupby(["null", "kind"])["flag"].agg(["sum", "size"])
+    """Share of regions flagged per scramble, view and kind, with a 95% interval, beside the share the budget allows."""
+    out = found.groupby(["null", "view", "kind"])["flag"].agg(["sum", "size"])
     ends = [wilson(int(k), int(n)) for k, n in out.itertuples(index=False)]
     out[["lo", "hi"]] = ends
     return out.assign(rate=out["sum"] / out["size"], target=target)
 
 
 def target_rate(lk: pd.DataFrame, cfg: Config) -> float:
-    """Chance flags the budget allows per region and kind over the days watched, as evidence.table shares it out."""
+    """Chance flags the budget allows per region, view and kind over the days watched, as engine.judge shares it out."""
     days = pd.to_datetime(lk["date"])
     years = ((days.max() - days.min()).days + 1) / 365.25
-    return cfg["engine"]["false_alarms_per_region_year"] * years / len(NULLS["poisson"])
+    return (
+        cfg["engine"]["false_alarms_per_region_year"]
+        * years
+        / len(NULLS["poisson"])
+        / len(views(lk))
+    )
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """The three maps you can look at (engine/maps, spec "Maps to look at"): known, residual, ignorance.
 
-One row per cell and season ("all", "DJF", "MAM", "JJA", "SON"). A cell with fewer than engine.min_looks_trusted
+One row per view (every boat, or only those without AIS: #582), cell and season ("all", "DJF", "MAM", "JJA", "SON"). A cell with fewer than engine.min_looks_trusted
 looked days has trusted = False: it belongs on the ignorance map and is never shown as unusual.
 
 The residual is estimated cell by cell, not copied from the region: a hotspot of a few cells would be averaged away in
@@ -29,8 +29,9 @@ def build(
     interval: float,
     prior_rate: float,
     prior_shape: float = 1.0,
+    view: str = "all",
 ) -> pd.DataFrame:
-    """engine/maps rows: cell_id, season, known_rate, residual_rate, residual_lo, residual_hi, looks, trusted.
+    """engine/maps rows of one view (looks.views): view, cell_id, season, known_rate, residual_rate, residual_lo, residual_hi, looks, trusted.
 
     Every cell in regions gets a row per season, looked at or not. Rates are activity per looked day (before
     exposure x p_detect). A cell never looked at that season has an unknown (NaN) known_rate and the prior as its
@@ -62,6 +63,7 @@ def build(
         parts.append(
             pd.DataFrame(
                 {
+                    "view": view,
                     "cell_id": regions.index,
                     "season": season,
                     "known_rate": lk.groupby("place")["known"]

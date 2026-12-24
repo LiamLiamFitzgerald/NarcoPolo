@@ -17,7 +17,7 @@ from core.grid import centroid
 from core.schemas import check
 from core.split import Split
 from core.tests.test_schemas import frame
-from engine.looks import build, with_detections
+from engine.looks import build, views, with_detections
 from engine.tests.conftest import CURVE
 from sim.worlds import START, orbit
 
@@ -233,6 +233,57 @@ def test_gfw_looks_include_the_empty_ones(roots):
     assert (looks["p_detect"] == 1).all() and a["exposure"].min() == pytest.approx(
         0.9
     )  # its sea share
+
+
+def _gfw_boats(roots, matched):
+    """One boat per entry of `matched` at A in one simulated pass, and nothing else near the region."""
+    text = io.CONFIG_PATH.read_text()
+    io.CONFIG_PATH.write_text(text.replace("radar_source: s1", "radar_source: gfw"))
+    dets, truth = orbit(1, n_days=720, shift_day=9999)
+    xa, ya = centroid(A)
+    over = truth[[bool(contains_xy(f, 0, 0)) for f in truth["footprint"]]]
+    hit = pd.Timestamp(over["date"].iloc[10], tz="UTC") + pd.Timedelta(hours=int(over["hour"].iloc[10]))  # fmt: skip
+    dets = dets.assign(x_m=dets["x_m"] + xa, y_m=dets["y_m"] + ya, matched=True)
+    boats = pd.DataFrame({"x_m": xa, "y_m": ya, "time_utc": hit, "matched": matched})
+    dets = pd.concat([dets.astype({"matched": object}), boats], ignore_index=True)
+    lon, lat = to_wgs84(dets["x_m"].to_numpy(), dets["y_m"].to_numpy())
+    (roots / "raw").mkdir()
+    raw = {"timestamp": dets["time_utc"], "lon": lon, "lat": lat, "matched": dets["matched"].astype("boolean")}  # fmt: skip
+    pd.DataFrame(raw).to_parquet(roots / "raw" / "gfw_sar.parquet")
+    cells = frame("reference/cells", cell_id=A, geometry=box(0, 0, 1, 1))
+    io.write_stage("reference/cells", cells, "simulated")
+    days = [START, START + timedelta(days=719)]
+    ais = pd.DataFrame({"cell_id": A, "date": days, "vessel_type": "cargo", "speed_bin": "<2", "hours": [0.0, 2.0]})  # fmt: skip
+    io.write_stage("reference/presence_2km", ais, "simulated")
+    looks = check("engine/looks", build(Split(cutoff=START + timedelta(days=720))))
+    return looks, looks["date"] == hit.date()
+
+
+def test_boats_without_ais_are_counted_beside_all_boats(roots):
+    """#582: two boats with AIS and one without. Looks that saw nothing are looks in both views."""
+    looks, hit = _gfw_boats(roots, [True, False, True])
+    assert looks.loc[hit, ["y", "y_no_ais"]].to_numpy().tolist() == [[3, 1]]
+    assert (looks.loc[~hit, "y_no_ais"] == 0).all()
+    seen = views(looks)
+    assert list(seen) == ["all", "no_ais"] and len(seen["no_ais"]) == len(looks)
+    assert [v["y"].sum() for v in seen.values()] == [3, 1]
+    assert not any("y_no_ais" in v for v in seen.values())  # no view can see the other's count
+
+
+def test_an_unknown_ais_match_is_not_a_boat_without_ais(roots, caplog):
+    """The full view counts it. The other one leaves that look out: neither 0 nor 2 boats would be true."""
+    looks, hit = _gfw_boats(roots, [True, False, None])
+    assert looks.loc[hit, "y"].tolist() == [3] and looks["y_no_ais"].isna().tolist() == hit.tolist()
+    assert "1 detections do not say whether they match AIS" in caplog.text
+    seen = views(looks)
+    assert len(seen["all"]) == len(looks) and len(seen["no_ais"]) == len(looks) - 1
+    assert seen["no_ais"]["y"].sum() == 0
+
+
+def test_a_source_without_a_match_flag_has_only_the_full_view(stages, caplog):
+    looks = build(SPLIT)
+    assert list(views(looks)) == ["all"] and "y_no_ais" not in looks
+    assert "only the full view" in caplog.text
 
 
 def test_unknown_radar_source_fails_loudly(roots):

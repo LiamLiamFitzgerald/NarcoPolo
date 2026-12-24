@@ -6,6 +6,7 @@ import pytest
 
 from core.schemas import check
 from sim.worlds import (
+    ais_and_dark,
     constant_rate,
     known_plus_residual,
     lane_and_anchorage,
@@ -20,6 +21,7 @@ WORLDS = [
     lambda: known_plus_residual(0, n_days=120, beta=0.05, hotspot_rate=0.5),
     lambda: recurring_burst(0, n_regions=4, n_days=120, extra=5.0, period_days=29.53),
     lambda: small_hotspot(0, side=6, n_days=120, normal=0.1, extra=0.5),
+    lambda: ais_and_dark(0, side=6, n_days=120, with_ais=0.5, dark=0.05, extra=0.5),
 ]
 
 
