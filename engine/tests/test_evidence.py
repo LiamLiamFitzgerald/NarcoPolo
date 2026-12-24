@@ -9,6 +9,7 @@ from engine.evidence import (
     burst,
     burst_threshold,
     clumpiness,
+    excess_threshold,
     fold,
     null_threshold,
     residual_llr,
@@ -78,6 +79,19 @@ def test_null_threshold_holds_its_false_alarm_rate():
             thr = null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng)
             over.append(fold(d, y, mu, PERIODS, WINDOWS).llr > thr)
     assert 0.02 <= np.mean(over) <= 0.09
+
+
+def test_a_tie_with_the_threshold_is_not_a_flag():
+    """Boats are whole, so a region often holds exactly as many as the threshold's redraw, and is then no more unusual
+    than chance allows. Rounding used to flag about half of those ties (#595)."""
+    rng, ties = np.random.default_rng(0), 0
+    for known, sea in rng.uniform(0.5, 30, (300, 2)):
+        bar = excess_threshold(known + sea, 0.05, 199, rng)
+        scores = np.array([residual_llr([y], [known], [sea]) for y in range(150)])
+        tied = np.isclose(scores, bar, rtol=1e-6, atol=0)
+        ties += tied.sum()
+        assert not (scores[tied] > bar).any()
+    assert ties > 200
 
 
 def test_strong_recurring_burst_is_found_blind():

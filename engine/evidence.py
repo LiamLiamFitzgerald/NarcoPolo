@@ -50,8 +50,10 @@ def _count_excess(seen: np.ndarray, want: np.ndarray) -> np.ndarray:
 
 def passed_by_chance(drawn: np.ndarray, rate: float) -> np.ndarray:
     """The score that chance alone passes at `rate`, from redraws along the last axis. The k-th largest of n redraws is
-    passed k / (n + 1) of the time ("weibull"); numpy's default lets 0.35% through at 0.25% and 999 redraws (#582)."""
-    return np.quantile(drawn, 1 - rate, axis=-1, method="weibull")
+    passed k / (n + 1) of the time ("weibull"); numpy's default lets 0.35% through at 0.25% and 999 redraws (#582).
+    Boats are whole, so a score often equals its threshold, but the two are added up in a different order: the last
+    digit is lifted so that rounding never turns a tie into a flag (#595)."""
+    return np.quantile(drawn, 1 - rate, axis=-1, method="weibull") * (1 + 1e-9)
 
 
 def clumpiness(y, mu) -> float:
