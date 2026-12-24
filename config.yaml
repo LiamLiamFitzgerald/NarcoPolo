@@ -146,8 +146,7 @@ validate:
     gathering_boats: [3, 6, 12]
     stretch_weeks: [2, 4, 6]  # one visit a day for this long
     ordinary_max_boats: 2    # TODO(P1): places by boats radar really saw there in all looks: 0 quiet, up to this ordinary, more busy
-    radar_blind_m: 1000      # GFW does not classify radar objects within 1 km of shore (its API docs, "SAR vessel detections data caveats"; #644)
-    near_shore_m: 2000       # TODO(P1): a quiet cell this close to land is a "quiet cove"; one cell
+    near_shore_m: 2000       # TODO(P1): a quiet cell this close to land is "quiet near shore"; one cell. Within engine.gfw_blind_m radar sees nothing
   interval_coverage_tol: null  # TODO(P1) #427: the spec says "about 0.9" (A14) with no tolerance; null = reported, no pass/fail
   quick:                     # #343: `make validate-quick`; the report says mode "quick" so it is never shown as the full result
     null_runs: 20            # TODO(P1): demo-speed value, not a calibrated choice (full: the spec's 200)
@@ -278,6 +277,7 @@ reads:
   reference/closed_areas: [x0, y0, region_bbox, reference]   # #322
   reference/travel_hours: [x0, y0, region_bbox, reference]
   reference/presence_2km: [x0, y0, region_bbox, reference]
+  reference/gfw_spots: [x0, y0, region_bbox, reference]   # #649
   coverage/weather_daily: [x0, y0, region_bbox, coverage]
   validate/pboat_training: [x0, y0, region_bbox, validate, p4]
   coverage/exposure: [x0, y0, region_bbox, coverage]
