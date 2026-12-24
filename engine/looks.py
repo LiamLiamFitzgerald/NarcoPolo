@@ -144,7 +144,7 @@ def _from_s1(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     dets = dets.assign(
         cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE),
         object=fixed.names_at(lon, lat, cfg),
-    )
+    )[_in_region(lon, lat, cfg)]
     inside = dets.merge(passes[["cell_id", "pass_id", "date"]], on=["cell_id", "pass_id"])
     _log_lost(len(inside), len(dets))
     inside = inside.rename(columns={"p_boat": "weight", "pass_id": "scene"})
@@ -156,15 +156,12 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet")
     x, y = to_utm(sar["lon"].to_numpy(), sar["lat"].to_numpy())  # rounded to 0.01 degree (#636)
     when = pd.to_datetime(sar["timestamp"], utc=True)
-    b = cfg["region_bbox"]
-    in_region = sar["lon"].between(b["lon_min"], b["lon_max"])
-    in_region &= sar["lat"].between(b["lat_min"], b["lat_max"])
     sar = sar.assign(object=fixed.names_at(sar["lon"], sar["lat"], cfg))
     dets = sar.rename(columns={"scene_id": "scene"}).reindex(
         columns=["length_m", "matched", "scene", "object"]
     )
     dets = dets.assign(x_m=x, y_m=y, time_utc=when, date=when.dt.date, weight=1.0)
-    dets = split.train(dets.assign(in_region=in_region))
+    dets = split.train(dets.assign(in_region=_in_region(sar["lon"], sar["lat"], cfg)))
 
     cells = io.read_stage("reference/cells")
     cells = cells[(cells["level"] == FINE) & (cells["sea_frac"] > 0)]
@@ -192,13 +189,21 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
             len(off),
             off["matched"].eq(False).sum(),
         )
-    near = dets[in_sea]
+    near = dets[in_sea & dets["in_region"]]
     inside = near.merge(passes[[*_DAY, "hour"]], on=[*_DAY, "hour"])
     _log_lost(len(inside), len(near))
     return passes, inside[_DET]
 
 
 _SOURCES = {"s1": _from_s1, "gfw": _from_gfw}
+
+
+def _in_region(lon, lat, cfg: Config) -> np.ndarray:
+    """Which positions are inside the region. A cell its edge cuts has the sea share of its inner part only, so
+    boats beyond the edge must not count there (#643)."""
+    b, lon, lat = cfg["region_bbox"], np.asarray(lon), np.asarray(lat)
+    inside = (b["lon_min"] <= lon) & (lon <= b["lon_max"])
+    return inside & (b["lat_min"] <= lat) & (lat <= b["lat_max"])
 
 
 def _log_lost(kept: int, total: int) -> None:
