@@ -424,7 +424,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "residual_lo": _num(ge=0),
             "residual_hi": _num(ge=0),
             "looks": _num(int, ge=0),
-            "trusted": _flag(),  # looks >= engine.min_looks_trusted; untrusted cells go on the ignorance map
+            "trusted": _flag(),  # looks >= engine.min_looks_trusted, or a season's share; untrusted cells go on the ignorance map
         },
         _unique("view", "cell_id", "season"),
         pa.Check(
