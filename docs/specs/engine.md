@@ -152,7 +152,15 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 | `clumps` (16) | 10 | 13 | **47** | 6 | **71** |
 | `days` (8) | 6 | 8 | 5 | 4 | **19** |
 
-- **These runs used the old cargo-hours regions.** Blocks (#595) have only been tested on West Cork.
+- **The table above used the old regions and looks.** Run again on 24 Dec with blocks (#595), GFW's grid and the shore strip (#646, #649), the exact bar (#651) and the shifted tracks (#650). Flags, all boats + without AIS, of 160 tests each:
+
+  | | West Cork | Donegal | Rías Baixas | Gibraltar | Holland |
+  | --- | --- | --- | --- | --- | --- |
+  | Before | 11 + 7 | 8 + 5 | 32 + 21 | 30 + 18 | 41 + 26 |
+  | Now | 13 + 3 | 9 + 7 | 29 + 12 | 41 + 21 | 49 + 37 |
+
+  Holland's and Gibraltar's false-alarm rates were not measured again, so read their extra flags with care.
+- **One flag hung on how the regions were drawn.** The open sea south of Baltimore (51.28N 9.24W, 26 boats, 20 without AIS) was flagged in both views on the old regions: 13.8 against a bar of 10.6 without AIS. In its block it scores 8.3 against 10.7, because the block's own average already holds those boats. It is worth a look at best, not a finding.
 - **The false-alarm budget does not hold on busy coasts.** In Holland, *burst* in the full view flags 14% (8 to 23) of regions with `days`, where 2.5% are allowed. One clumpiness for the whole sea, and Poisson for *cluster*, do not fit crowded water.
 - **`clumps` itself breaks there.** It treats touching cells with boats on the same day as one group: at most 6 boats on West Cork, but up to 55 around Gibraltar and 128 in Holland. Moving such blobs makes seas clumpier than real, so 47 and 71 overstate the problem.
 
