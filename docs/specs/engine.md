@@ -146,6 +146,7 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 | `clumps` (16) | 10 | 13 | **47** | 6 | **71** |
 | `days` (8) | 6 | 8 | 5 | 4 | **19** |
 
+- **These runs used the old cargo-hours regions.** Blocks (#595) have only been tested on West Cork.
 - **The false-alarm budget does not hold on busy coasts.** In Holland, *burst* in the full view flags 14% (8 to 23) of regions with `days`, where 2.5% are allowed. One clumpiness for the whole sea, and Poisson for *cluster*, do not fit crowded water.
 - **`clumps` itself breaks there.** It treats touching cells with boats on the same day as one group: at most 6 boats on West Cork, but up to 55 around Gibraltar and 128 in Holland. Moving such blobs makes seas clumpier than real, so 47 and 71 overstate the problem.
 
