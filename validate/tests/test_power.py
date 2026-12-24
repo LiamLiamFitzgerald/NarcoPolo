@@ -161,13 +161,23 @@ def _found(sea, plan, n=30):
     for i in range(n):
         rng = np.random.default_rng(i)
         cell, added, _ = plant(sea, plan, quiet, night, 1, rng)
-        out.append((cell, added, sea.verdict(cell, sea.test(cell, added), plan["every_days"])))
+        out.append((cell, added, sea.verdict(cell, sea.test(cell, added, rng), plan["every_days"])))
     return out
 
 
-def test_a_huge_plant_is_found_and_nothing_is_never_found(sea):
+def test_a_huge_plant_is_found_and_nothing_is_found_at_the_chance_rate(sea):
     assert np.mean([v["found"] for *_, v in _found(sea, {**VISIT, "boats": 20})]) > 0.9
-    assert not any(v["found"] for *_, v in _found(sea, {**VISIT, "boats": 0}))
+    nothing = _found(sea, {**VISIT, "boats": 0}, 200)
+    # chance: the excess threshold is redrawn, so a region near its bar can cross it; nothing else can change
+    redrawn = [
+        judge(sea.lk, sea.split, {**sea.cfg, "seed": seed})[2].set_index(["region_id", "kind"])
+        for seed in range(8)
+    ]
+    was = sea.base.set_index(["region_id", "kind"])["flag"]
+    crossed = [r["flag"] & ~was for r in redrawn]
+    chance = np.mean([c[sea.regions[cell], "excess"] for cell, *_ in nothing for c in crossed])
+    assert np.mean([v["found"] for *_, v in nothing]) == pytest.approx(chance, abs=0.1)
+    assert not any(v[k] for *_, v in nothing for k in ("cluster", "burst", "recurrence"))
 
 
 @pytest.mark.slow

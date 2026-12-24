@@ -187,7 +187,7 @@ def pass_times(lk: pd.DataFrame, split: Split, cfg: Config) -> pd.DataFrame:
 def scenarios(p: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Every plant asked about (config validate.plants), without the place."""
     base = {"shape": "regular", "boats": 1, "arrival": "any", "radar_sees": 1}
-    some = p["stay_h_short_list"]
+    some = [p["stay_h_other"]]
     regular = [
         {**base, "every_days": d, "stay_h": s, "arrival": a}
         for a, d, s in product(("any", "night"), p["periods_days"], p["stay_h"])
@@ -208,7 +208,10 @@ def scenarios(p: Mapping[str, Any]) -> list[dict[str, Any]]:
         {**base, "shape": "stretch", "every_days": 1, "stay_h": s, "weeks": w}
         for w, s in product(p["stretch_weeks"], some)
     ]
-    return regular + more + gathering + stretch
+    nothing = [
+        {**base, "shape": "nothing", "every_days": np.nan, "stay_h": 0, "boats": 0, "weeks": 0}
+    ]
+    return nothing + regular + more + gathering + stretch
 
 
 def night_quarters(first_day: pd.Timestamp, n_days: int, x_m: float, y_m: float) -> np.ndarray:
@@ -255,8 +258,8 @@ class Sea:
 
     A full engine.judge takes most of a minute. A plant changes one region, so `test` scores only that region, with the
     AIS weight and the sea's clumpiness held as fitted without the plant, and the region's own average and the sea's
-    average moved by the plant. The thresholds depend on the plant only through how many boats it adds, so they are
-    redrawn once per region and number of boats (to the nearest power of 2) and kept in `store`. Building a Sea checks that
+    average moved by the plant. The thresholds depend on the plant only through how many boats it adds, so the slow ones are
+    redrawn once per region, kind and number of boats (to the nearest power of 2) and kept in `store`. Building a Sea checks that
     it repeats judge's scores exactly without a plant, and raises if the engine has changed; `check` compares plants."""
 
     def __init__(self, lk: pd.DataFrame, passes: pd.DataFrame, split: Split, cfg: Config):
@@ -287,7 +290,8 @@ class Sea:
             cell: (g["row"].to_numpy(), g["time"].to_numpy())
             for cell, g in passes.groupby(lk["cell_id"].to_numpy()[passes["row"]])
         }
-        self.store: dict[tuple[str, int], dict[str, float]] = {}
+        self.store: dict[tuple[str, str, int], float] = {}
+        self.highest = self.base.groupby("kind")["threshold"].max()
         self.already = {r: _records(g) for r, g in self.base.groupby("region_id")}
         self._agrees_with_judge()
 
@@ -335,41 +339,54 @@ class Sea:
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days},
         ]
 
-    def _thresholds(self, r: str, n: float) -> dict[str, float]:
-        """The four thresholds of region r once a plant has added about n detections."""
+    def _excess_threshold(self, r: str, n: float, rng: np.random.Generator) -> float:
+        """Region r's excess threshold after n more detections. Drawn anew for every plant: it is quick, and one draw
+        is off by up to a fifth, enough to flag or clear the largest region (a fifth of the sea) in every plant."""
+        total = float(self.known[self.rows[r]].sum() + self._sea_mean(r, n).sum())
+        shuffles = self.cfg["engine"]["null_shuffles"]
+        return evidence.excess_threshold(total, self.rate, shuffles, rng, self.clump)
+
+    def _slow_threshold(self, r: str, kind: str, n: float) -> float:
+        """The cluster, burst or recurrence threshold of region r once a plant has added about n detections."""
         ladder = 2.0 ** np.arange(12)
         step = int(ladder[np.abs(np.log(ladder / n)).argmin()])
-        if (r, step) not in self.store:
+        if (r, kind, step) not in self.store:
             at, e = self.rows[r], self.cfg["engine"]
             add = np.zeros(len(at))
             add[self.known_rate[at].argmin()] = step
             own, day, none = self._own(r, add), self.day[at], np.zeros(len(at))
-            _, code, xy = self.cells[r]
-            rng = np.random.default_rng([self.cfg["seed"], list(self.rows).index(r), step])
-            draw = (self.rate, e["null_shuffles"], rng)
-            total = float(self.known[at].sum() + self._sea_mean(r, step).sum())
-            fold = (e["periods_days"], e["fold_windows_days"])
-            self.store[r, step] = {
-                "excess": evidence.excess_threshold(total, *draw, self.clump),
-                "cluster": evidence.scan_threshold(xy[0], xy[1], np.bincount(code, own), *draw),
-                "burst": evidence.burst_threshold(day, none, own, *draw, self.clump),
-                "recurrence": evidence.null_threshold(
+            which = [self.cfg["seed"], list(self.rows).index(r), KINDS.index(kind), step]
+            draw = (self.rate, e["null_shuffles"], np.random.default_rng(which))
+            if kind == "cluster":
+                _, code, xy = self.cells[r]
+                bar = evidence.scan_threshold(xy[0], xy[1], np.bincount(code, own), *draw)
+            elif kind == "burst":
+                bar = evidence.burst_threshold(day, none, own, *draw, self.clump)
+            else:
+                fold = (e["periods_days"], e["fold_windows_days"])
+                bar = evidence.null_threshold(
                     day, none, own, *fold, *draw, drop_best=True, clump=self.clump
-                ),
-            }
-        return self.store[r, step]
+                )
+            self.store[r, kind, step] = bar
+        return self.store[r, kind, step]
 
-    def test(self, cell: str, added: np.ndarray) -> list[dict[str, Any]]:
-        """evidence.table's rows for the region of `cell` with the plant in it."""
+    def test(self, cell: str, added: np.ndarray, rng: np.random.Generator) -> list[dict[str, Any]]:
+        """evidence.table's rows for the region of `cell` with the plant in it. rng: for the excess redraws."""
         r = str(self.regions[cell])
         add = added[self.rows[r]]
-        if (
-            not add.any()
-        ):  # radar saw none of it: the engine sees exactly what it saw without the plant
-            return self.already[r]
-        bar = self._thresholds(r, add.sum())
-        rows = [{**q, "threshold": bar[q["kind"]]} for q in self._scores(r, add)]
-        return [{**q, "flag": q["llr"] > q["threshold"]} for q in rows]
+        n = add.sum()
+        rows = self._scores(r, add) if n else [dict(q) for q in self.already[r]]
+        before = {q["kind"]: q["threshold"] for q in self.already[r]}
+        for q in rows:
+            kind, bar = q["kind"], before[q["kind"]]
+            # a redraw is slow: skip it where it cannot matter, under half the old threshold or over twice any region's
+            clear = q["llr"] < bar / 2 or q["llr"] > 2 * self.highest[kind]
+            if kind == "excess":
+                bar = self._excess_threshold(r, n, rng)
+            elif n and not clear:
+                bar = self._slow_threshold(r, kind, n)
+            q["threshold"], q["flag"] = bar, q["llr"] > bar
+        return rows
 
     def verdict(self, cell: str, rows: list[dict[str, Any]], every_days: float) -> dict[str, Any]:
         """What a run says about a spot that it did not say without the plant. A flag counts if its region holds the
@@ -431,11 +448,14 @@ def summary(plants: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     for key, g in plants.groupby(by, dropna=False):
         n, k = len(g), int(g["found"].sum())
         lo, hi = proportion_confint(k, n, method="wilson")
+        spot_lo, spot_hi = proportion_confint(int(g["cluster"].sum()), n, method="wilson")
         missed, rhythm = g.loc[~g["found"], "score_over_threshold"], g[g["recurrence"]]
         rows.append(
             dict(zip(by, key, strict=True))
             | {"plants": n, "found": k / n, "lo": lo, "hi": hi}
-            | {kind: g[kind].mean() for kind in KINDS}
+            # cluster is the only one that points at the spot; the others name a whole region
+            | {"at_the_spot": g["cluster"].mean(), "spot_lo": spot_lo, "spot_hi": spot_hi}
+            | {kind: g[kind].mean() for kind in KINDS if kind != "cluster"}
             | {
                 "visits": g["visits"].mean(),
                 "visits_seen": g["visits_seen"].mean(),
@@ -473,7 +493,7 @@ def _main(a: argparse.Namespace) -> None:
     bars = out / "thresholds.jsonl"
     if bars.exists():
         rows = [json.loads(line) for line in bars.read_text().splitlines()]
-        sea.store = {(r, n): bar for r, n, bar in rows}
+        sea.store = {(r, kind, n): bar for r, kind, n, bar in rows}
     xy = np.array([centroid(c) for c in np.unique(lk["cell_id"])]).mean(axis=0)
     night = night_quarters(sea.first, sea.n_days, *xy)
     jobs = list(enumerate(product(scenarios(p), PLACES)))
@@ -490,7 +510,7 @@ def _main(a: argparse.Namespace) -> None:
         for rep in range(p["reps"]):
             rng, known = np.random.default_rng([a.seed, i, rep]), set(sea.store)
             cell, added, what = plant(sea, plan, groups[place], night, p["jitter_days"], rng)
-            said = sea.verdict(cell, sea.test(cell, added), plan["every_days"])
+            said = sea.verdict(cell, sea.test(cell, added, rng), plan["every_days"])
             rows.append({**plan, "place": place, "dist_coast_m": dist[cell], **what, **said})
             with bars.open("a") as f:
                 f.writelines(json.dumps([*k, sea.store[k]]) + "\n" for k in sea.store if k not in known)  # fmt: skip
@@ -514,15 +534,17 @@ def _check(sea: Sea, out: Path, jobs, groups, night, jitter: float, a) -> None:
     file = out / "check.jsonl"
     done = [json.loads(x) for x in file.read_text().splitlines()] if file.exists() else []
     for i in range(sum(d["planted"] for d in done), a.check):
-        rng, added = np.random.default_rng([a.seed, 10**6, i]), np.zeros(1)
-        while not added.any():
+        rng = np.random.default_rng([a.seed, 10**6, i])
+        while True:
             plan, place = jobs[rng.integers(len(jobs))]
             cell, added, what = plant(sea, plan, groups[place], night, jitter, rng)
+            if added.any():
+                break
         full = judge(sea.lk.assign(y=sea.y + added), sea.split, sea.cfg)[2]
         full = _records(full[full["region_id"] == sea.regions[cell]])
         answers = {
             name: sea.verdict(cell, rows, plan["every_days"])
-            for name, rows in (("full", full), ("fast", sea.test(cell, added)))
+            for name, rows in (("full", full), ("fast", sea.test(cell, added, rng)))
         }
         done.append({"planted": True, "place": place, **plan, **what, **answers})
         with file.open("a") as f:

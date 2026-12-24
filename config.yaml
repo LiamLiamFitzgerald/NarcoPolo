@@ -132,7 +132,7 @@ validate:
     jitter_days: 1           # TODO(P1): a regular visit comes up to this many days early or late
     boats: [1, 2, 4]
     stay_h: [2, 6, 12, 24]
-    stay_h_short_list: [6, 24]  # for the slices that also vary boats, radar misses, gatherings or busy stretches
+    stay_h_other: 12         # for the slices that vary boats, radar misses, gatherings or busy stretches
     radar_sees: [1, 0.5]     # share of the boats present in a look that radar detects; 1 is an upper bound
     gathering_boats: [3, 6, 12]
     stretch_weeks: [2, 4, 6]  # one visit a day for this long
