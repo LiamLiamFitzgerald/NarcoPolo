@@ -235,8 +235,9 @@ def test_gfw_looks_include_the_empty_ones(roots):
     )  # its sea share
 
 
-def _gfw_boats(roots, matched):
-    """One boat per entry of `matched` at A in one simulated pass, and nothing else near the region."""
+def _gfw_boats(roots, matched, at=A):
+    """One boat per entry of `matched` at the cell `at` in one simulated pass, and nothing else near the region. Only A
+    is a sea cell."""
     text = io.CONFIG_PATH.read_text()
     io.CONFIG_PATH.write_text(text.replace("radar_source: s1", "radar_source: gfw"))
     dets, truth = orbit(1, n_days=720, shift_day=9999)
@@ -244,7 +245,8 @@ def _gfw_boats(roots, matched):
     over = truth[[bool(contains_xy(f, 0, 0)) for f in truth["footprint"]]]
     hit = pd.Timestamp(over["date"].iloc[10], tz="UTC") + pd.Timedelta(hours=int(over["hour"].iloc[10]))  # fmt: skip
     dets = dets.assign(x_m=dets["x_m"] + xa, y_m=dets["y_m"] + ya, matched=True)
-    boats = pd.DataFrame({"x_m": xa, "y_m": ya, "time_utc": hit, "matched": matched})
+    x, y = centroid(at)
+    boats = pd.DataFrame({"x_m": x, "y_m": y, "time_utc": hit, "matched": matched})
     dets = pd.concat([dets.astype({"matched": object}), boats], ignore_index=True)
     lon, lat = to_wgs84(dets["x_m"].to_numpy(), dets["y_m"].to_numpy())
     (roots / "raw").mkdir()
@@ -278,6 +280,14 @@ def test_an_unknown_ais_match_is_not_a_boat_without_ais(roots, caplog):
     seen = views(looks)
     assert len(seen["all"]) == len(looks) and len(seen["no_ais"]) == len(looks) - 1
     assert seen["no_ais"]["y"].sum() == 0
+
+
+def test_boats_in_cells_that_are_nearly_all_land_are_reported(roots, caplog):
+    """reference/cells leaves such cells out, so their boats are in no look: say how many (#643)."""
+    looks, _ = _gfw_boats(roots, [True, False, False], at="2000_6_4")
+    assert looks["y"].sum() == 0
+    # the rest of the simulated sea has AIS and lies in no sea cell either
+    assert "(2 without an AIS match) are in the region but in no sea cell" in caplog.text
 
 
 def test_a_source_without_a_match_flag_has_only_the_full_view(stages, caplog):

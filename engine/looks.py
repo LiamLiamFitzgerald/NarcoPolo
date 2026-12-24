@@ -156,11 +156,15 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet")
     x, y = to_utm(sar["lon"].to_numpy(), sar["lat"].to_numpy())  # rounded to 0.01 degree (#636)
     when = pd.to_datetime(sar["timestamp"], utc=True)
+    b = cfg["region_bbox"]
+    in_region = sar["lon"].between(b["lon_min"], b["lon_max"])
+    in_region &= sar["lat"].between(b["lat_min"], b["lat_max"])
     sar = sar.assign(object=fixed.names_at(sar["lon"], sar["lat"], cfg))
     dets = sar.rename(columns={"scene_id": "scene"}).reindex(
         columns=["length_m", "matched", "scene", "object"]
     )
-    dets = split.train(dets.assign(x_m=x, y_m=y, time_utc=when, date=when.dt.date, weight=1.0))
+    dets = dets.assign(x_m=x, y_m=y, time_utc=when, date=when.dt.date, weight=1.0)
+    dets = split.train(dets.assign(in_region=in_region))
 
     cells = io.read_stage("reference/cells")
     cells = cells[(cells["level"] == FINE) & (cells["sea_frac"] > 0)]
@@ -181,7 +185,14 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE),
         hour=dets["time_utc"].dt.hour,
     )
-    near = dets[dets["cell_id"].isin(set(cells["cell_id"]))]
+    in_sea = dets["cell_id"].isin(set(cells["cell_id"]))
+    if (off := dets[dets["in_region"] & ~in_sea]).size:
+        log.warning(
+            "%d detections (%d without an AIS match) are in the region but in no sea cell; left out",
+            len(off),
+            off["matched"].eq(False).sum(),
+        )
+    near = dets[in_sea]
     inside = near.merge(passes[[*_DAY, "hour"]], on=[*_DAY, "hour"])
     _log_lost(len(inside), len(near))
     return passes, inside[_DET]
