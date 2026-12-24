@@ -12,7 +12,7 @@ from shapely.geometry import Point, box
 from core import io
 from core.config import load
 from core.crs import to_utm, to_wgs84
-from core.grid import FINE, cell_id, cell_index, centroid, origin
+from core.grid import FINE, cell_id, cell_ids, cell_index, centroid, gfw_spots, origin
 from reference import cells as rc
 from sim.tests.season import simulate
 
@@ -199,3 +199,31 @@ def test_bin_low_reads_the_real_gfw_labels() -> None:
     labels = ["<2", "2-4", "4-6", "10-15", ">25", "0-2", "8+"]
     assert [_bin_low(x) for x in labels] == [0.0, 2.0, 4.0, 10.0, 25.0, 0.0, 8.0]
     assert min(["2-4", ">25", "<2"], key=_bin_low) == "<2"
+
+
+def test_an_even_sea_has_the_same_rate_in_every_cell_once_spots_are_counted():
+    """#649: boats spread evenly, rounded as GFW rounds them. Per spot area every 2 km cell sees the same rate; per
+    cell area, as before, the ones with fewer spots looked quieter and the ones with more looked busy."""
+    bbox = {"lon_min": -9.6, "lon_max": -8.8, "lat_min": 51.0, "lat_max": 51.4}
+    rng = np.random.default_rng(3)
+    lon, lat = rng.uniform(-9.6, -8.8, 400_000), rng.uniform(51.0, 51.4, 400_000)
+    x, y = to_utm(np.round(lon, 2), np.round(lat, 2))
+    boats = pd.Series(cell_ids(x, y, FINE)).value_counts()
+    land = Point(0, 0).buffer(1)  # far away
+    spots = gfw_spots(pd.DataFrame({"cell_id": boats.index}), land, bbox, 0.01)
+    # only cells well inside the box, whose spots are all filled
+    edge = (
+        (spots["lon"] < -9.55)
+        | (spots["lon"] > -8.85)
+        | (spots["lat"] < 51.03)
+        | (spots["lat"] > 51.37)
+    )
+    share = spots.groupby("cell_id")["share"].sum().drop(spots.loc[edge, "cell_id"].unique())
+    n = boats[share.index]
+    assert share.min() < 0.8 and share.max() > 1.1 and share.mean() == pytest.approx(1, abs=0.02)
+
+    def spread(mu):  # 1 when only chance differs
+        return (((n - mu) ** 2) / mu).mean()
+
+    assert spread(share * n.sum() / share.sum()) == pytest.approx(1, abs=0.25)
+    assert spread(pd.Series(n.mean(), n.index)) > 5

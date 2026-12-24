@@ -48,7 +48,7 @@ def test_builds_the_sea_and_the_ships_inside_the_box(tmp_path, monkeypatch):
     monkeypatch.setenv("NARCO_DATA", str(tmp_path / "data"))
     b = load(io.CONFIG_PATH)[0]["region_bbox"]
     middle = _raw(tmp_path / "raw", b, monkeypatch)
-    cells, presence = rough.build()
+    cells, presence, _ = rough.build()
     height = (middle - b["lat_min"]) * 111.2e3  # metres per degree of latitude
     width = (
         (b["lon_max"] - b["lon_min"]) * 111.3e3 * np.cos(np.radians((b["lat_min"] + middle) / 2))

@@ -18,7 +18,7 @@ from shapely.geometry import Point, box
 
 from core import io
 from core.config import Config
-from core.grid import COARSE, FINE, cell_id, origin, parent
+from core.grid import COARSE, FINE, cell_id, gfw_spots, origin, parent
 from sim.raw import _refuse_real_raw, write_raw
 from sim.regimes import REGIMES, plant
 from sim.scenes import write_scenes
@@ -827,15 +827,15 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         }
     )
 
+    # north of the shore line, as raw/coastline.gpkg draws it
+    land = box(x0, y0 + (NY - 1 + SHORE_FRAC) * FINE, x0 + NX * FINE, y0 + NY * FINE)
+    grid = config["engine"]["gfw_grid_deg"]
     for name, frame in {
         "reference/cells": gpd.GeoDataFrame(cells, crs=32629),
+        "reference/gfw_spots": gfw_spots(cells, land, config["region_bbox"], grid),
         "reference/piers": piers,
         "reference/closed_areas": areas,
-        "reference/land": gpd.GeoDataFrame(  # north of the shore line, as raw/coastline.gpkg draws it
-            {"id": [0]},
-            geometry=[box(x0, y0 + (NY - 1 + SHORE_FRAC) * FINE, x0 + NX * FINE, y0 + NY * FINE)],
-            crs=32629,
-        ),
+        "reference/land": gpd.GeoDataFrame({"id": [0]}, geometry=[land], crs=32629),
         "reference/travel_hours": travel,
         "coverage/exposure": exp_df,
         "coverage/weather_daily": weather_daily,

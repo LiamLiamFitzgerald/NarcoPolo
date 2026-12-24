@@ -143,7 +143,7 @@ def _power_block() -> dict[str, Any]:
 
 # what Sea.test repeats; Sea checks it against judge
 KINDS = ("excess", "cluster", "burst", "recurrence")
-PLACES = ("quiet cove", "quiet open sea", "ordinary", "busy")
+PLACES = ("quiet near shore", "quiet open sea", "ordinary", "busy")
 
 
 def pass_times(lk: pd.DataFrame, split: Split, cfg: Config) -> pd.DataFrame:
@@ -508,7 +508,6 @@ def summary(plants: pd.DataFrame, by: list[str]) -> pd.DataFrame:
                 "missed_score_over_threshold": missed.median(),
                 "km2_to_search": g["cells_to_search"].median() * (FINE / 1000) ** 2,
                 "covered_without_plant": g["covered_without_plant"].mean(),
-                "radar_blind": g["radar_blind"].mean(),
             }
         )
     return pd.DataFrame(rows)
@@ -555,7 +554,7 @@ def _main(a: argparse.Namespace) -> None:
             rng, known = np.random.default_rng([a.seed, i, rep]), set(sea.store)
             cell, added, what = plant(sea, plan, groups[place], night, p["jitter_days"], rng)
             said = sea.verdict(cell, sea.test(cell, added), plan["every_days"])
-            rows.append({**plan, "place": place, "dist_coast_m": dist[cell], "radar_blind": dist[cell] < p["radar_blind_m"], **what, **said})  # fmt: skip
+            rows.append({**plan, "place": place, "dist_coast_m": dist[cell], **what, **said})  # fmt: skip
             with bars.open("a") as f:
                 f.writelines(json.dumps([*k, sea.store[k]]) + "\n" for k in sea.store if k not in known)  # fmt: skip
         pd.DataFrame(rows).to_parquet(file.with_suffix(".part"))
@@ -567,8 +566,8 @@ def _main(a: argparse.Namespace) -> None:
     table = summary(plants, ["place", *ASKED])
     table.to_csv(out / "power.csv", index=False)
     print(
-        "Upper bound: every boat present during a pass counts as detected, unless radar_sees < 1. GFW reports nothing "
-        f"within {p['radar_blind_m']} m of shore, so the plants in `radar_blind` could not really be seen at all."
+        "Upper bound: every boat present during a pass counts as detected, unless radar_sees < 1. Plants stand only "
+        f"where GFW can report a boat, never within {cfg['engine']['gfw_blind_m']} m of shore."
     )
     print(table.round(2).to_string(index=False))
 

@@ -16,7 +16,7 @@ from core.split import Split
 from core.tests.test_schemas import frame
 from engine import layers, sightings
 from engine.looks import with_detections
-from engine.tests.conftest import region_holds_the_cells
+from engine.tests.conftest import open_sea_spots, region_holds_the_cells
 from sim.worlds import START, orbit
 
 A, B = "2000_3_4", "2000_4_4"
@@ -56,6 +56,7 @@ def planted(roots):
         frame("reference/cells", cell_id=B, geometry=box(0, 0, 1, 1), dist_coast_m=9e3, static_frac=0.0),
     ]  # fmt: skip
     io.write_stage("reference/cells", pd.concat(cells), "simulated")
+    open_sea_spots(pd.concat(cells))
     days = [first.date() + timedelta(days=1), one.date(), START + timedelta(days=719)]
     ais = pd.DataFrame(
         {"cell_id": A, "date": days, "vessel_type": "cargo", "speed_bin": "<2", "hours": [0.0, 4.0, 0.0]}
@@ -86,9 +87,10 @@ def test_planted_boats_come_back_with_their_context(planted):
     assert got["lane"].tolist() == [True] * 4 + [False]
     unbuilt = ["anchorage", "port_zone", "exclusion", "static_frac", "inshore_frac", "scene"]
     assert got[unbuilt].isna().all(axis=None)  # no cell has any: unknown, never "no"
-    # sea share 0.9; 4 AIS hours at A on the first day, none later or at B
-    assert got["mu_known"].to_numpy() == pytest.approx([0.36] * 3 + [0, 0])
-    assert got["mu_residual"].to_numpy() == pytest.approx([0.45] * 4 + [0.18])
+    # what GFW's grid spots cover (#649); 4 AIS hours at A on the first day, none later or at B
+    share = io.read_stage("reference/gfw_spots").groupby("cell_id")["share"].sum()
+    assert got["mu_known"].to_numpy() == pytest.approx([0.4 * share[A]] * 3 + [0, 0])
+    assert got["mu_residual"].to_numpy() == pytest.approx([0.5 * share[A]] * 4 + [0.2 * share[B]])
 
 
 def test_sun_is_up_down_or_unknown_within_the_hour(planted):

@@ -161,10 +161,19 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         columns=["length_m", "matched", "scene", "object"]
     )
     dets = dets.assign(x_m=x, y_m=y, time_utc=when, date=when.dt.date, weight=1.0)
+    step = cfg["engine"]["gfw_grid_deg"]
+    dets = dets.assign(ix=_step(sar["lon"], step), iy=_step(sar["lat"], step))
     dets = split.train(dets.assign(in_region=_in_region(sar["lon"], sar["lat"], cfg)))
 
-    cells = io.read_stage("reference/cells")
-    cells = cells[(cells["level"] == FINE) & (cells["sea_frac"] > 0)]
+    # where a boat could be reported: GFW's grid spots at sea, not too close to shore (#646, #649)
+    spots = io.read_stage("reference/gfw_spots")
+    spots = spots[spots["dist_m"] >= cfg["engine"]["gfw_blind_m"]]
+    spots = spots.assign(ix=_step(spots["lon"], step), iy=_step(spots["lat"], step))
+    if spots.empty:
+        raise ValueError(
+            "reference/gfw_spots has no spot far enough from land: GFW sees nothing here"
+        )
+    cells = spots.groupby("cell_id")["share"].sum().rename("exposure").reset_index()
     centre = np.array([centroid(c) for c in cells["cell_id"]])
     margin = cfg["engine"]["gfw_margin_m"]
     (x0, y0), (x1, y1) = centre.min(axis=0) - margin, centre.max(axis=0) + margin
@@ -172,24 +181,25 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     found = gfw.passes(dets, cfg["engine"]["gfw_swath_max_m"])
     # shortcut: a cell is in a pass or not, by its centre; use area shares if 2 km edges ever matter
     rows = [
-        cells.loc[contains_xy(area, centre), ["cell_id", "sea_frac"]].assign(date=day, hour=hour)
+        cells[contains_xy(area, centre)].assign(date=day, hour=hour)
         for day, hour, area in zip(found["date"], found["hour"], found["footprint"], strict=True)
     ]
     passes = pd.concat(rows, ignore_index=True)
-    passes = passes.assign(exposure=passes["sea_frac"], seen=passes["sea_frac"])
+    passes = passes.assign(seen=passes["exposure"])
 
-    dets = dets.assign(
-        cell_id=cell_ids(dets["x_m"].to_numpy(), dets["y_m"].to_numpy(), FINE),
-        hour=dets["time_utc"].dt.hour,
-    )
-    in_sea = dets["cell_id"].isin(set(cells["cell_id"]))
-    if (off := dets[dets["in_region"] & ~in_sea]).size:
+    dets = dets.assign(hour=dets["time_utc"].dt.hour)
+    dets = dets.merge(
+        spots[["ix", "iy", "cell_id"]], on=["ix", "iy"], how="left"
+    )  # the spot's cell
+    seen = dets["cell_id"].notna()
+    if (off := dets[dets["in_region"] & ~seen]).size:
         log.warning(
-            "%d detections (%d without an AIS match) are in the region but in no sea cell; left out",
+            "%d detections (%d without an AIS match) are in the region but on land or in the strip by the shore where "
+            "GFW reports nothing; left out",
             len(off),
             off["matched"].eq(False).sum(),
         )
-    near = dets[in_sea & dets["in_region"]]
+    near = dets[seen]
     # once each, also where two passes of the same hour overlap (#641)
     inside = near.merge(passes[[*_DAY, "hour"]].drop_duplicates(), on=[*_DAY, "hour"])
     _log_lost(len(inside), len(near))
@@ -205,6 +215,10 @@ def _in_region(lon, lat, cfg: Config) -> np.ndarray:
     b, lon, lat = cfg["region_bbox"], np.asarray(lon), np.asarray(lat)
     inside = (b["lon_min"] <= lon) & (lon <= b["lon_max"])
     return inside & (b["lat_min"] <= lat) & (lat <= b["lat_max"])
+
+
+def _step(degrees: pd.Series, step: float) -> np.ndarray:
+    return np.round(degrees.to_numpy(float) / step).astype(int)
 
 
 def _log_lost(kept: int, total: int) -> None:

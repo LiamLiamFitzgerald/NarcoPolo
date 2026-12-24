@@ -27,5 +27,6 @@ def run() -> None:
     io.write_stage("reference/piers", r.piers, "real")
     io.write_stage("reference/travel_hours", r.travel, "real")
     io.write_stage("reference/presence_2km", r.presence, "real")
+    io.write_stage("reference/gfw_spots", r.gfw_spots, "real")
     for name, (array, pixel_m) in r.rasters.items():
         _real.write_raster(name, array, pixel_m)

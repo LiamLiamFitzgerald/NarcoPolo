@@ -12,7 +12,6 @@ from engine import judge
 from sim.tests.season import simulate
 from sim.worlds import known_plus_residual
 from validate.power import (
-    KINDS,
     Sea,
     _power,
     _power_block,
@@ -24,7 +23,6 @@ from validate.power import (
     night_quarters,
     plant,
     scenarios,
-    summary,
 )
 
 
@@ -214,14 +212,3 @@ def test_every_scenario_is_asked_once():
         tuple(sorted(p.items())) for p in scenarios(load(io.CONFIG_PATH)[0]["validate"]["plants"])
     ]
     assert len({str(p) for p in plans}) == len(plans)
-
-
-def test_the_table_says_which_plants_the_radar_data_cannot_hold():
-    """GFW reports nothing within 1 km of shore, so a find there is not a find (#644)."""
-    plants = pd.DataFrame(
-        {"place": "quiet cove", "found": True, "radar_blind": [True, True, True, False]}
-    )
-    flags = [*KINDS, "period_right", "covered_without_plant"]
-    counts = ["visits", "visits_seen", "boats_added", "cells_to_search", "score_over_threshold"]
-    plants = plants.assign(**dict.fromkeys(flags, False), **dict.fromkeys(counts, 1.0))
-    assert summary(plants, ["place"])["radar_blind"].tolist() == [0.75]
