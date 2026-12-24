@@ -33,7 +33,11 @@ def passes(dets: pd.DataFrame, swath_max_m: float) -> pd.DataFrame:
     cycle = pd.Series([d.toordinal() % CYCLE_DAYS for d in dets["date"]], index=dets.index)
     rows = []
     for (day, hour), group in dets.groupby([cycle, "hour"]):
-        seen = {d: g[["x", "y"]].to_numpy() for d, g in group.groupby("date")}
+        seen = {
+            (d, k): xy
+            for d, g in group.groupby("date")
+            for k, xy in enumerate(_swaths(g[["x", "y"]].to_numpy(), swath_max_m, f"{d} {hour}h"))
+        }
         hulls = {d: _hull(xy) for d, xy in seen.items()}
         tracks: list[shapely.Geometry] = []
         member: dict = {}
@@ -54,8 +58,32 @@ def passes(dets: pd.DataFrame, swath_max_m: float) -> pd.DataFrame:
             y = seen[d][:, 1]
             x0, _, x1, _ = tracks[i].bounds
             strip = shapely.box(x0, y.min(), x1, y.max())
-            rows.append((d, hour, f"{day}_{hour}_{i}", shapely.intersection(tracks[i], strip)))
+            rows.append((d[0], hour, f"{day}_{hour}_{i}", shapely.intersection(tracks[i], strip)))
     return pd.DataFrame(rows, columns=["date", "hour", "track", "footprint"])
+
+
+def _swaths(xy: np.ndarray, swath_max_m: float, when: str) -> list[np.ndarray]:
+    """One hour's detections split into passes: usually one, two if they are wider than one swath. Since July 2026 two
+    satellites can pass in the same hour, 770-850 km wide together over the Netherlands (#641). Their hull would claim
+    the unseen sea between them, so cut along the widest empty strip that leaves two swaths, or raise."""
+    if _sides(_hull(xy))[0] <= swath_max_m:
+        return [xy]
+    best, parts = 0.0, None
+    # ground tracks lean at most 20 degrees from north up to 61N (98 degree orbit), plus a few for the map's own turn
+    for lean in np.radians(np.arange(-30, 31)):
+        across = xy @ [np.cos(lean), np.sin(lean)]
+        s = np.sort(across)
+        cut = int(np.argmax(np.diff(s)))
+        gap = s[cut + 1] - s[cut]
+        if gap > best and max(s[cut] - s[0], s[-1] - s[cut + 1]) <= swath_max_m:
+            best, parts = gap, [xy[across <= s[cut]], xy[across > s[cut]]]
+    if parts is None:
+        width = _sides(_hull(xy))[0] / 1000
+        raise ValueError(
+            f"detections of {when} are {width:.0f} km across, wider than a swath, and don't split into two: "
+            "cannot tell where the satellites looked"
+        )
+    return parts
 
 
 def _hull(xy: np.ndarray) -> shapely.Geometry:

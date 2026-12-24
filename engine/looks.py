@@ -190,7 +190,8 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
             off["matched"].eq(False).sum(),
         )
     near = dets[in_sea & dets["in_region"]]
-    inside = near.merge(passes[[*_DAY, "hour"]], on=[*_DAY, "hour"])
+    # once each, also where two passes of the same hour overlap (#641)
+    inside = near.merge(passes[[*_DAY, "hour"]].drop_duplicates(), on=[*_DAY, "hour"])
     _log_lost(len(inside), len(near))
     return passes, inside[_DET]
 

@@ -101,6 +101,49 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 - **Boats in cells that are nearly all land are left out.** `reference/cells` drops cells with less than `reference.min_sea_frac` sea, so a boat GFW places there is in no look. The run warns how many: 10 on West Cork, 3 without AIS, on the rough coastline (#643).
 - **Boats beyond the region's edge count nowhere** (#643). A cell the edge cuts has only the sea share of its inner part, but used to count the boats of the whole cell: 32 boats in 158 cells. One such cell, 51.95N 10.41W, was flagged as a cluster in both views on 5 boats, 4 of them outside. Without them West Cork has 15 flags instead of 18: those two, and a burst in r33 that sat on its bar (13.1 against 13.0) and went when the thresholds were redrawn.
 - **Where GFW's satellite looked** is recovered, not given. Sentinel-1 repeats its ground track every 12 days, so detections stacked by (day in the cycle, hour) fill in each swath (`engine/gfw.py`). Passes that together are wider than one swath belong to different tracks. This needs detections from a much wider area than the region.
+- **Two passes in one hour** (#641): since July 2026 two satellites can pass in the same hour. Together they are 770 to 850 km wide over the Netherlands and up to 408 km around Gibraltar; near Ireland it never happens. The recovery used to claim the sea between them as looked at. It now cuts along the widest empty strip that leaves two swaths, and raises if there is none.
+
+## Other coasts (#641)
+
+`make area AREA=holland CUTOFF=2026-11-26` runs the engine on another box of config `areas`. `NARCO_AREA=<name>` does the same for any command; unset is West Cork, whose looks and evidence are unchanged to the last digit.
+
+- **An area is only a box.** Its UTM zone, `epsg`, `x0` and `y0` follow from it, by the rule that gives West Cork's own values. Every other setting is shared.
+- **Rough stages.** `python -m reference.rough` builds cells and AIS hours from `raw/gfw_presence.parquet` and `raw/land-10m.json` (`npm pack world-atlas@2.0.2`, unpack, `package/land-10m.json`). The coast is about 1 km off.
+- **Keep areas apart:** give each its own `NARCO_DATA`, as the make target does. Reading another area's stage raises as stale.
+- **Only the `gfw` source.** The `s1` chain still assumes UTM 29N; `detect` refuses scenes in another zone.
+
+Boxes were fixed before any result, about West Cork's sea area each. Same settings, 727 days or slightly fewer, 40 regions, 320 tests each:
+
+| | West Cork | Rias Baixas | Gibraltar | Donegal | Holland |
+| --- | --- | --- | --- | --- | --- |
+| Box, lon and lat | -10.6 to -7.9, 51.1 to 51.95 | -10.1 to -8.6, 41.85 to 42.95 | -6.9 to -5.0, 35.75 to 36.75 | -9.7 to -7.6, 54.3 to 55.5 | 3.0 to 4.8, 51.7 to 52.8 |
+| UTM zone, sea km² | 29, 12,369 | 29, 11,966 | 30, 11,460 | 29, 12,517 | 31, 11,251 |
+| Looked days per cell, median (5th percentile) | 282 (140) | 196 (190) | 189 (187) | 280 (208) | 282 (144) |
+| Boats radar saw | 2,799 | 9,259 | 23,516 | 1,063 | 38,824 |
+| Matched to AIS | 69% | 83% | 89% | 42% | 88% |
+| Explained by cargo hours | 12% | 15% | 23% | 4% | 26% |
+| Flags, `all` + `no_ais` | 11 + 7 | 32 + 21 | 30 + 18 | 8 + 5 | 41 + 26 |
+| excess | 2 + 2 | 8 + 9 | 6 + 6 | 3 + 2 | 7 + 5 |
+| cluster | 8 + 5 | 18 + 12 | 20 + 10 | 5 + 3 | 25 + 15 |
+| burst | 1 + 0 | 3 + 0 | 3 + 2 | 0 + 0 | 8 + 5 |
+| recurrence | 0 + 0 | 3 + 0 | 1 + 0 | 0 + 0 | 1 + 1 |
+
+Held-out gain over the engine (first year predicts the second, 90% by weeks):
+
+| Model, view | West Cork | Rias Baixas | Gibraltar | Donegal | Holland |
+| --- | --- | --- | --- | --- | --- |
+| rate per cell, `all` | +144 (29 to 254) | +759 (589 to 936) | +2374 (2074 to 2711) | +40 (-16 to 95) | +4959 (4315 to 5660) |
+| cell map, `all` | +80 (19 to 144) | +492 (384 to 603) | +1628 (1353 to 1915) | +49 (7 to 91) | +4260 (3732 to 4843) |
+| cells from region, `all` | +206 (146 to 272) | +798 (672 to 927) | +2184 (1896 to 2514) | +73 (30 to 118) | +4504 (3978 to 5083) |
+| cell map, `no_ais` | +29 (11 to 47) | +36 (-37 to 100) | **-148** (-225 to -70) | +20 (-19 to 54) | +448 (320 to 570) |
+| cells from region, `no_ais` | +19 (10 to 27) | +206 (159 to 252) | +138 (91 to 190) | +24 (-10 to 59) | +518 (388 to 644) |
+
+NOISE
+
+- **West Cork-only settings that go wrong elsewhere.** No listed objects outside Ireland, so wind farms, mussel rafts and platforms stay unexplained. Cargo hours as the only known layer explain 4% to 26% of boats, so ordinary traffic is flagged on busy coasts. One learned prior for all cells is too tight where a few places are very busy: around Gibraltar the cell map predicts boats without AIS worse than the regions do.
+- **Holland:** five regions over known or planned wind farms hold 42% of all boats without AIS, and most of the no-AIS bursts. Positions fit turbines and the vessels that build them; nobody has checked each one against a chart.
+- **Donegal:** only 42% of boats match AIS, 30% beyond 50 km. That may be poor AIS reception, false detections or boats without AIS; this data can't tell. Read its `no_ais` view with care.
+- **Flags on a busy coast are not a work list.** Fix the known layers and objects of a coast before anyone acts on its map.
 
 ## The sighting record
 

@@ -5,6 +5,15 @@ region_bbox: {lon_min: -10.6, lon_max: -7.9, lat_min: 51.1, lat_max: 51.95}  # T
 # Grid origin: bbox min UTM x and y rounded down to a multiple of 10 000 m (2 km cells nest in 10 km cells)
 x0: 380000
 y0: 5660000
+epsg: 32629   # UTM zone 29N, metres: the projection of every x and y
+
+# #641: other study areas, chosen with NARCO_AREA=<name>; unset is West Cork, above. The box replaces region_bbox;
+# epsg (UTM zone of its middle), x0 and y0 follow from it by the rule above. About as much sea as West Cork each.
+areas:
+  rias_baixas: {lon_min: -10.1, lon_max: -8.6, lat_min: 41.85, lat_max: 42.95}
+  gibraltar: {lon_min: -6.9, lon_max: -5.0, lat_min: 35.75, lat_max: 36.75}
+  donegal: {lon_min: -9.7, lon_max: -7.6, lat_min: 54.3, lat_max: 55.5}
+  holland: {lon_min: 3.0, lon_max: 4.8, lat_min: 51.7, lat_max: 52.8}
 
 split:
   embargo_days: 7
