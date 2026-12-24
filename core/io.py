@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import pyogrio
 
 from core.config import Config, latest_dates, load, snapshot_date
+from core.crs import EPSG
 from core.schemas import JSON_CHECKS, SCHEMAS, check, check_json
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -196,7 +197,7 @@ def write_stage(name: str, frame: pd.DataFrame, provenance: Literal["simulated",
     path = stage_path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     if name in _GPKG:
-        gpd.GeoDataFrame(frame, crs=32629).to_file(path, layer=_GPKG[name], driver="GPKG")
+        gpd.GeoDataFrame(frame, crs=EPSG).to_file(path, layer=_GPKG[name], driver="GPKG")
         _sidecar(name).write_text(json.dumps(stamp))
         return path
     if "date" in frame.columns:  # one stored type, timestamp[ns], whatever the writer passed (#171)
