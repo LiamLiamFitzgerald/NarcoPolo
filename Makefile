@@ -1,4 +1,4 @@
-.PHONY: fetch sim all validate validate-quick engine score demo test test-slow data-push data-pull real-smoke
+.PHONY: fetch sim all validate validate-quick engine area score demo test test-slow data-push data-pull real-smoke
 
 fetch:  ## the only command that uses the network
 	uv run python -c "from core.config import load; from ingest import fetch_all; fetch_all(load()[0])"
@@ -11,6 +11,11 @@ all:  ## reference -> coverage -> validate.injection (p_boat training) -> detect
 
 engine:  ## engine v2 on everything up to the snapshot date: engine/looks, regions, maps, evidence (docs/specs/engine.md)
 	uv run python -m engine
+
+area:  ## the engine on another coast of config areas, with a rough coastline: make area AREA=holland CUTOFF=2026-11-26 (#641)
+	@test -n "$(AREA)" -a -n "$(CUTOFF)" || (echo "make area AREA=<name in config areas> CUTOFF=<YYYY-MM-DD>"; exit 1)
+	NARCO_AREA=$(AREA) NARCO_DATA=data/areas/$(AREA) uv run python -m reference.rough
+	NARCO_AREA=$(AREA) NARCO_DATA=data/areas/$(AREA) uv run python -m engine $(CUTOFF)
 
 validate:  ## reports/validation.json (~35 min on the simulator)
 	uv run python -m validate

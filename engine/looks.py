@@ -182,7 +182,8 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         hour=dets["time_utc"].dt.hour,
     )
     near = dets[dets["cell_id"].isin(set(cells["cell_id"]))]
-    inside = near.merge(passes[[*_DAY, "hour"]], on=[*_DAY, "hour"])
+    # once each, also where two passes of the same hour overlap (#641)
+    inside = near.merge(passes[[*_DAY, "hour"]].drop_duplicates(), on=[*_DAY, "hour"])
     _log_lost(len(inside), len(near))
     return passes, inside[_DET]
 

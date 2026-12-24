@@ -28,6 +28,7 @@ from shapely.geometry import shape
 from shapely.ops import unary_union
 
 from core.config import section
+from core.crs import EPSG
 from core.io import raw_root
 from ingest import _stub
 from ingest.cache import cached, record, request_key
@@ -41,7 +42,7 @@ LICENCE = (  # TODO(P2): #261
 )
 _NODATA = -32768  # int16 minimum: no backscatter (no pass, or outside the swath)
 _PX = float(section(_stub.config(), "p4")["pixel_m"])  # m, the fixed region grid (issue 5)
-_EPSG = 32629
+_EPSG = EPSG  # another zone (NARCO_AREA) is then refused by detect.scene, which reads UTM 29N only (#641)
 _conn: Any = None
 _conn_lock = threading.Lock()  # ingest/run fetches passes in parallel (#33): one login, not N
 
@@ -271,7 +272,7 @@ def _write_passes(out: pd.DataFrame, reasons: list[str | None]) -> None:
 
 
 def _extent(bbox: _stub.Bbox, x0: float, y0: float) -> list[float]:
-    """bbox's EPSG:32629 envelope, snapped outward onto the 10 m grid from (x0, y0)."""
+    """bbox's envelope in the run's projection, snapped outward onto the 10 m grid from (x0, y0)."""
     w, s, e, n = Transformer.from_crs(4326, _EPSG, always_xy=True).transform_bounds(*bbox)
     snap = lambda v, o, f: o + f((v - o) / _PX) * _PX
     return [
