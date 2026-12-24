@@ -20,7 +20,7 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_utm
-from reference.cells import build_cells, dist_coast, regrid_presence
+from reference.cells import build_cells, dist_coast, gfw_spots, regrid_presence
 
 log = logging.getLogger(__name__)
 
@@ -51,9 +51,10 @@ def _utm(degrees: BaseGeometry, step: float) -> BaseGeometry:
     return shapely.transform(degrees.segmentize(step), lambda c: np.c_[to_utm(c[:, 0], c[:, 1])])
 
 
-def build() -> tuple[gpd.GeoDataFrame, pd.DataFrame]:
-    """(reference/cells, reference/presence_2km) of config region_bbox. Known-answer test: test_rough.py."""
-    b = load(io.CONFIG_PATH)[0]["region_bbox"]
+def build() -> tuple[gpd.GeoDataFrame, pd.DataFrame, pd.DataFrame]:
+    """(reference/cells, reference/presence_2km, reference/gfw_spots) of config region_bbox. Known-answer test: test_rough.py."""
+    cfg = load(io.CONFIG_PATH)[0]
+    b = cfg["region_bbox"]
     lo, hi = np.array([b["lon_min"], b["lat_min"]]), np.array([b["lon_max"], b["lat_max"]])
     # a degree more land than the box, so the distance to the coast is right at its edges
     coast = _utm(land(io.raw_root() / "land-10m.json", box(*(lo - 1), *(hi + 1))), 0.02)
@@ -72,14 +73,16 @@ def build() -> tuple[gpd.GeoDataFrame, pd.DataFrame]:
     if presence.empty:
         raise ValueError("raw/gfw_presence.parquet has no AIS hours in the study area")
     presence = regrid_presence(presence.astype({"speed_bin": str, "vessel_type": str}))
-    return cells, presence[presence["cell_id"].isin(set(cells["cell_id"]))]
+    spots = gfw_spots(cells, coast, b, cfg["engine"]["gfw_grid_deg"])
+    return cells, presence[presence["cell_id"].isin(set(cells["cell_id"]))], spots
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    cells, presence = build()
+    cells, presence, spots = build()
     io.write_stage("reference/cells", cells, "real")
     io.write_stage("reference/presence_2km", presence, "real")
+    io.write_stage("reference/gfw_spots", spots, "real")
     log.info(
         "%d cells, %.0f km2 of sea, %.0f AIS hours",
         len(cells), cells["sea_frac"].sum() * 4, presence["hours"].sum(),

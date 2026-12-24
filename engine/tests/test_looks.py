@@ -18,7 +18,7 @@ from core.schemas import check
 from core.split import Split
 from core.tests.test_schemas import frame
 from engine.looks import build, views, with_detections
-from engine.tests.conftest import CURVE, region_holds_the_cells
+from engine.tests.conftest import CURVE, open_sea_spots, region_holds_the_cells
 from sim.worlds import START, orbit
 
 DAY = date(2026, 11, 10)
@@ -221,6 +221,7 @@ def test_gfw_looks_include_the_empty_ones(roots):
         [frame("reference/cells", cell_id=c, geometry=box(0, 0, 1, 1)) for c in (A, B)]
     )
     io.write_stage("reference/cells", cells, "simulated")
+    spots = open_sea_spots(cells)
     days = [START, START + timedelta(days=719)]
     ais = pd.DataFrame(
         {"cell_id": A, "date": days, "vessel_type": "cargo", "speed_bin": "<2", "hours": [0.0, 2.0]}
@@ -232,14 +233,15 @@ def test_gfw_looks_include_the_empty_ones(roots):
     assert set(a.index) <= want and len(a) > 0.95 * len(want)
     assert a["y"].sum() == 3 and a["y"].to_dict()[hit] == 3
     assert (looks.loc[looks["cell_id"] == B, "y"] == 0).all()
-    assert (looks["p_detect"] == 1).all() and a["exposure"].min() == pytest.approx(
-        0.9
-    )  # its sea share
+    assert (
+        looks["p_detect"] == 1
+    ).all()  # and one pass sees what GFW's grid spots in the cell cover (#649)
+    assert a["exposure"].min() == pytest.approx(spots.loc[spots["cell_id"] == A, "share"].sum())
 
 
-def _gfw_boats(roots, matched, at=A, off_m=(0, 0)):
-    """One boat per entry of `matched` at the cell `at` (off_m from its centre) in one simulated pass, and nothing else near the region. Only A
-    is a sea cell."""
+def _gfw_boats(roots, matched, at=A, off_m=(0, 0), land=None):
+    """One boat per entry of `matched` at the cell `at` (off_m from its centre) in one simulated pass, and nothing else
+    near the region. Only A is a sea cell; land is far away unless given."""
     text = io.CONFIG_PATH.read_text()
     io.CONFIG_PATH.write_text(text.replace("radar_source: s1", "radar_source: gfw"))
     region_holds_the_cells()
@@ -257,6 +259,7 @@ def _gfw_boats(roots, matched, at=A, off_m=(0, 0)):
     pd.DataFrame(raw).to_parquet(roots / "raw" / "gfw_sar.parquet")
     cells = frame("reference/cells", cell_id=A, geometry=box(0, 0, 1, 1))
     io.write_stage("reference/cells", cells, "simulated")
+    open_sea_spots(cells, land)
     days = [START, START + timedelta(days=719)]
     ais = pd.DataFrame({"cell_id": A, "date": days, "vessel_type": "cargo", "speed_bin": "<2", "hours": [0.0, 2.0]})  # fmt: skip
     io.write_stage("reference/presence_2km", ais, "simulated")
@@ -290,7 +293,7 @@ def test_boats_in_cells_that_are_nearly_all_land_are_reported(roots, caplog):
     looks, _ = _gfw_boats(roots, [True, False, False], at="2000_6_4")
     assert looks["y"].sum() == 0
     # the rest of the simulated sea has AIS and lies in no sea cell either
-    assert "(2 without an AIS match) are in the region but in no sea cell" in caplog.text
+    assert "(2 without an AIS match) are in the region but on land" in caplog.text
 
 
 def test_boats_outside_the_region_do_not_count_in_a_cell_its_edge_cuts(roots):
@@ -301,6 +304,26 @@ def test_boats_outside_the_region_do_not_count_in_a_cell_its_edge_cuts(roots):
     io.CONFIG_PATH.write_text(text.replace("lon_min: -10.6,", f"lon_min: {float(lon):.6f},"))
     looks, _ = _gfw_boats(roots, [True, False], off_m=(-500, 0))
     assert looks["y"].sum() == 0
+
+
+def test_the_strip_by_the_shore_is_never_looked_at(roots):
+    """GFW reports nothing within 1 km of land (#646). A shore through the middle of A: its sea there is no look, and
+    the rest of A counts only as much as the grid spots it has left."""
+    x, y = centroid(A)
+    looks, _ = _gfw_boats(
+        roots, [False], off_m=(-400, 0), land=box(x - 5e4, y - 5e4, x - 900, y + 5e4)
+    )
+    assert len(looks) > 0 and looks["y"].sum() == 0  # the boat is about 500 m from land
+    spots = io.read_stage("reference/gfw_spots")
+    left = spots[spots["dist_m"] >= 1000]
+    assert 0 < len(left) < len(spots)
+    assert looks["exposure"].to_numpy() == pytest.approx(left["share"].sum())
+
+
+def test_a_cell_all_within_the_strip_has_no_look(roots):
+    x, y = centroid(A)
+    with pytest.raises(ValueError, match="gfw_spots"):
+        _gfw_boats(roots, [False], land=box(x - 5e4, y - 5e4, x + 900, y + 5e4))
 
 
 def test_a_source_without_a_match_flag_has_only_the_full_view(stages, caplog):

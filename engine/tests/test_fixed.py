@@ -16,6 +16,7 @@ from core.schemas import check
 from core.split import Split
 from core.tests.test_schemas import frame
 from engine import evidence, fixed, layers, looks, sightings
+from engine.tests.conftest import open_sea_spots
 from sim.worlds import START, listed_object, orbit
 
 SPLIT = Split(cutoff=date(2027, 6, 1))
@@ -96,6 +97,7 @@ def sea(roots):
     ids = sorted(set(cell_ids(x_all, y_all, FINE)))
     cells = [frame("reference/cells", cell_id=c, geometry=box(0, 0, 1, 1)) for c in ids]
     io.write_stage("reference/cells", pd.concat(cells), "simulated")
+    open_sea_spots(pd.concat(cells))
     days = [START + timedelta(days=d) for d in range(720)]
     ais = pd.DataFrame(
         {"cell_id": ids[0], "date": days, "vessel_type": "cargo", "speed_bin": "<2", "hours": 1.0}

@@ -32,6 +32,7 @@ class Reference(NamedTuple):
     presence: (
         pd.DataFrame
     )  # reference/presence_2km (#208): regrid_presence on the 2 km cells of the cells layer
+    gfw_spots: pd.DataFrame  # reference/gfw_spots (#649): the positions GFW's radar data can name
     rasters: dict[
         str, tuple[NDArray[np.uint8], int]
     ]  # name to (array, pixel_m); rows south to north
@@ -138,7 +139,11 @@ def build(
     # region) have no row there, as no other stage file has
     fine = set(cells.loc[cells["level"] == 2000, "cell_id"])
     presence = p2[p2["cell_id"].isin(fine)].reset_index(drop=True)
-    return Reference(cells, land_gdf, piers, travel, presence, rasters)
+    c = load(io.CONFIG_PATH)[0]
+    spots = rc.gfw_spots(
+        cells[cells["level"] == 2000], land_poly, c["region_bbox"], c["engine"]["gfw_grid_deg"]
+    )
+    return Reference(cells, land_gdf, piers, travel, presence, spots, rasters)
 
 
 def write_raster(name: str, array: NDArray[np.uint8], pixel_m: int) -> Path:

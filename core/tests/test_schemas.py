@@ -240,6 +240,7 @@ VALID = {
     "reference/presence_2km": row(
         cell_id="2000_0_0", date="2026-11-27", vessel_type="cargo", speed_bin="0-2", hours=1.5
     ),
+    "reference/gfw_spots": row(lon=-9.0, lat=51.4, cell_id="2000_0_0", share=0.19, dist_m=5000.0),
     "coverage/weather_daily": row(
         cell_id="2000_0_0", date="2026-11-27", wind_max_ms=7.0, hs_max_m=1.2
     ),
