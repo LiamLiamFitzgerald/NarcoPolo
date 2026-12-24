@@ -49,10 +49,9 @@ def suspects(
     if sightings["matched"].isna().all():
         raise ValueError("this radar source does not say which detections match AIS")
     lon, lat = to_wgs84(sightings["x_m"].to_numpy(), sightings["y_m"].to_numpy())
-    # sightings hold the reported spot plus half a step (engine.looks)
     s = sightings.assign(
-        lon=np.round(np.round(lon / step - 0.5) * step, 6),
-        lat=np.round(np.round(lat / step - 0.5) * step, 6),
+        lon=np.round(np.round(lon / step) * step, 6),
+        lat=np.round(np.round(lat / step) * step, 6),
         dark=sightings["matched"].eq(False).fillna(False).astype(bool),
     )
     out = s.groupby(["lon", "lat"], as_index=False).agg(

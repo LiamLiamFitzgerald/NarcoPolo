@@ -1,7 +1,7 @@
 """reference/cells (#34) against the simulator's planted map: lane rows, the anchorage, the port and inshore grounds.
 
-Until the simulator writes raw/gfw_presence.parquet (#93), the presence here is built in GFW's raw shape (lon, lat of a
-0.01 degree cell's south-west corner) from the simulator's planted layers, then run through regrid_presence."""
+Until the simulator writes raw/gfw_presence.parquet (#93), the presence here is built in GFW's raw shape (lon, lat rounded
+to the nearest 0.01 degree) from the simulator's planted layers, then run through regrid_presence."""
 
 import geopandas as gpd
 import numpy as np
@@ -11,8 +11,8 @@ from shapely.geometry import Point, box
 
 from core import io
 from core.config import load
-from core.crs import to_wgs84
-from core.grid import FINE, origin
+from core.crs import to_utm, to_wgs84
+from core.grid import FINE, cell_id, cell_index, centroid, origin
 from reference import cells as rc
 from sim.tests.season import simulate
 
@@ -51,8 +51,8 @@ def _raw_presence(truth: gpd.GeoDataFrame, days: int = 30) -> pd.DataFrame:
     lon, lat = to_wgs84(df["x"].to_numpy(), df["y"].to_numpy())
     return pd.DataFrame(
         {
-            "lon": np.round(np.floor(lon / 0.01) * 0.01, 2),
-            "lat": np.round(np.floor(lat / 0.01) * 0.01, 2),
+            "lon": np.round(lon, 2),
+            "lat": np.round(lat, 2),
             "date": pd.Timestamp("2026-08-01") + pd.to_timedelta(df["day"], unit="D"),
             "speed_bin": df["speed_bin"],
             "vessel_type": df["vessel_type"],
@@ -68,6 +68,28 @@ def test_regrid_keeps_every_hour(truth):
     # area weights of each presence cell sum to 1 over the 2 km cells it overlaps
     assert out["hours"].sum() == pytest.approx(raw["hours"].sum(), rel=1e-6)
     assert out["cell_id"].str.startswith("2000_").all()
+
+
+def test_a_spot_is_the_middle_of_its_grid_cell():
+    """#636: GFW rounds to the nearest 0.01 degree. A grid cell of 0.7 x 1.1 km around the middle of a 2 km cell stays
+    inside it; read as a corner it would spill over the edge."""
+    lon, lat = -9.0, 51.5
+    x, y = (float(v[0]) for v in to_utm([lon], [lat]))
+    ix, iy = cell_index(np.array([x]), np.array([y]), FINE)
+    middle = cell_id(int(ix[0]), int(iy[0]), FINE)
+    spots = [
+        (round(lon + i / 100, 2), round(lat + j / 100, 2))
+        for i in range(-9, 10)
+        for j in range(-9, 10)
+    ]
+    raw = pd.DataFrame(spots, columns=["lon", "lat"]).assign(
+        date=pd.Timestamp("2026-08-01"), speed_bin="<2", vessel_type="cargo", hours=1.0
+    )
+    out = rc.regrid_presence(raw)
+    # hours are balanced about the spots: their centre of mass is the spots' own middle, not 650 m north-east of it
+    centre = np.array([centroid(c) for c in out["cell_id"]])
+    assert np.average(centre, axis=0, weights=out["hours"]) == pytest.approx([x, y], abs=150)
+    assert middle in set(out["cell_id"])
 
 
 def test_planted_lane_and_anchorage_recovered(truth):
