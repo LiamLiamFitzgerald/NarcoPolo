@@ -138,12 +138,21 @@ Held-out gain over the engine (first year predicts the second, 90% by weeks):
 | cell map, `no_ais` | +29 (11 to 47) | +36 (-37 to 100) | **-148** (-225 to -70) | +20 (-19 to 54) | +448 (320 to 570) |
 | cells from region, `no_ais` | +19 (10 to 27) | +206 (159 to 252) | +138 (91 to 190) | +24 (-10 to 59) | +518 (388 to 644) |
 
-NOISE
+False flags on scrambled seas, all kinds and both views together (`--runs 2 --seed 1 --per-region-year 0.1005 --shuffles 199`):
 
-- **West Cork-only settings that go wrong elsewhere.** No listed objects outside Ireland, so wind farms, mussel rafts and platforms stay unexplained. Cargo hours as the only known layer explain 4% to 26% of boats, so ordinary traffic is flagged on busy coasts. One learned prior for all cells is too tight where a few places are very busy: around Gibraltar the cell map predicts boats without AIS worse than the regions do.
-- **Holland:** five regions over known or planned wind farms hold 42% of all boats without AIS, and most of the no-AIS bursts. Positions fit turbines and the vessels that build them; nobody has checked each one against a chart.
+| Scramble (allowed) | West Cork | Rias Baixas | Gibraltar | Donegal | Holland |
+| --- | --- | --- | --- | --- | --- |
+| `poisson` (16) | 2 | 8 | 7 | 4 | 8 |
+| `clumps` (16) | 10 | 13 | **47** | 6 | **71** |
+| `days` (8) | 6 | 8 | 5 | 4 | **19** |
+
+- **The false-alarm budget does not hold on busy coasts.** In Holland, *burst* in the full view flags 14% (8 to 23) of regions with `days`, where 2.5% are allowed. One clumpiness for the whole sea, and Poisson for *cluster*, do not fit crowded water.
+- **`clumps` itself breaks there.** It treats touching cells with boats on the same day as one group: at most 6 boats on West Cork, but up to 55 around Gibraltar and 128 in Holland. Moving such blobs makes seas clumpier than real, so 47 and 71 overstate the problem.
+
+- **West Cork-only settings that go wrong elsewhere.** No listed objects outside Ireland, so wind farms, mussel rafts and platforms stay unexplained. Cargo hours as the only known layer explain 4% to 26% of boats, so ordinary traffic is flagged on busy coasts. Around Gibraltar the cell map predicts boats without AIS worse than the regions do; one learned prior for all cells may not suit so uneven a sea (not tested).
+- **Holland:** five regions over known or planned wind farms hold 42% of all boats without AIS, and most of the no-AIS bursts. Which farm is where comes from general knowledge, except Hollandse Kust West's position ([GEM](https://gem.wiki/Hollandse_Kust_(West)_wind_farm)). Nobody has checked the spots against a chart.
 - **Donegal:** only 42% of boats match AIS, 30% beyond 50 km. That may be poor AIS reception, false detections or boats without AIS; this data can't tell. Read its `no_ais` view with care.
-- **Flags on a busy coast are not a work list.** Fix the known layers and objects of a coast before anyone acts on its map.
+- **Flags on a busy coast are not a work list.** Fix a coast's known layers, listed objects and noise budget before anyone acts on its map.
 
 ## The sighting record
 
