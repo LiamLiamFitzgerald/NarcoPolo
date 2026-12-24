@@ -20,7 +20,8 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_utm
-from reference.cells import build_cells, dist_coast, gfw_spots, regrid_presence
+from core.grid import gfw_spots
+from reference.cells import build_cells, dist_coast, regrid_presence
 
 log = logging.getLogger(__name__)
 

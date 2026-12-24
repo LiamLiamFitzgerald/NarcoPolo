@@ -12,7 +12,7 @@ from shapely.geometry import Point, box
 from core import io
 from core.config import load
 from core.crs import to_utm, to_wgs84
-from core.grid import FINE, cell_id, cell_ids, cell_index, centroid, origin
+from core.grid import FINE, cell_id, cell_ids, cell_index, centroid, gfw_spots, origin
 from reference import cells as rc
 from sim.tests.season import simulate
 
@@ -210,7 +210,7 @@ def test_an_even_sea_has_the_same_rate_in_every_cell_once_spots_are_counted():
     x, y = to_utm(np.round(lon, 2), np.round(lat, 2))
     boats = pd.Series(cell_ids(x, y, FINE)).value_counts()
     land = Point(0, 0).buffer(1)  # far away
-    spots = rc.gfw_spots(pd.DataFrame({"cell_id": boats.index}), land, bbox, 0.01)
+    spots = gfw_spots(pd.DataFrame({"cell_id": boats.index}), land, bbox, 0.01)
     # only cells well inside the box, whose spots are all filled
     edge = (
         (spots["lon"] < -9.55)

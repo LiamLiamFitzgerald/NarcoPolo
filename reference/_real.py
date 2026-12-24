@@ -17,7 +17,7 @@ from shapely.geometry.base import BaseGeometry
 from core import io
 from core.config import load
 from core.crs import to_utm
-from core.grid import origin
+from core.grid import gfw_spots, origin
 from reference import cells as rc
 from reference import masks
 from reference import piers as rp
@@ -140,7 +140,7 @@ def build(
     fine = set(cells.loc[cells["level"] == 2000, "cell_id"])
     presence = p2[p2["cell_id"].isin(fine)].reset_index(drop=True)
     c = load(io.CONFIG_PATH)[0]
-    spots = rc.gfw_spots(
+    spots = gfw_spots(
         cells[cells["level"] == 2000], land_poly, c["region_bbox"], c["engine"]["gfw_grid_deg"]
     )
     return Reference(cells, land_gdf, piers, travel, presence, spots, rasters)

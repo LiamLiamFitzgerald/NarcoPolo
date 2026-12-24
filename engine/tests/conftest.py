@@ -7,7 +7,7 @@ import shapely
 
 from core import io
 from core.config import load
-from reference.cells import gfw_spots
+from core.grid import gfw_spots
 
 CURVE = {  # p_detect falls with wind only, so the length mix cannot change the answer
     "cutoff": "2026-11-01",
