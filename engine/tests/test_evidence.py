@@ -9,6 +9,7 @@ from engine.evidence import (
     burst,
     burst_threshold,
     clumpiness,
+    excess_threshold,
     fold,
     null_threshold,
     residual_llr,
@@ -222,6 +223,21 @@ def _cells(seed, extra):
     g = w.looks.assign(mu=w.truth["mu"]).groupby("cell_id")[["y", "mu"]].sum()
     g = g.reindex(w.cells["cell_id"])
     return w, w.cells["x_m"], w.cells["y_m"], g["y"].to_numpy(), g["mu"].to_numpy()
+
+
+@pytest.mark.parametrize("clump", [0.0, 0.5])
+@pytest.mark.parametrize("mu", [3.0, 30.0, 300.0])
+def test_the_exact_excess_threshold_is_passed_as_often_as_asked(mu, clump):
+    """#651: 400,000 drawn seas pass it at the asked rate or, as counts are whole, at the next one below."""
+    rate, rng = 0.01, np.random.default_rng(4)
+    drawn = rng.poisson(rng.gamma(mu / clump, clump, 400_000) if clump else mu, 400_000)
+    bar = excess_threshold(mu, rate, clump)
+    llr = _excess(drawn.astype(float), np.array(mu))
+    at_bar = np.isclose(llr, bar) & (drawn > mu)
+    assert (llr > bar + 1e-9).mean() <= rate * 1.1  # 1.1: three standard errors
+    assert (
+        (llr > bar) | at_bar
+    ).mean() > rate * 0.9  # one boat lower would let through more than asked
 
 
 def test_scan_finds_a_small_hotspot_the_whole_region_hides():
