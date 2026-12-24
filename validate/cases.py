@@ -94,15 +94,16 @@ def day(looks: pd.DataFrame, first: pd.Timestamp, last: pd.Timestamp) -> dict:
         pd.date_range(min(daily.index.min(), start), max(daily.index.max(), last)), fill_value=0
     )
     runs = daily.rolling(n).sum().dropna()  # labelled by its last day
-    own = runs.loc[last]
-    if own["size"] == 0:
+    boats, seen = runs["sum"].to_numpy(), runs["size"].to_numpy()
+    offset = (pd.DatetimeIndex(runs.index) - last).days.to_numpy()
+    own = int(np.flatnonzero(offset == 0)[0])
+    if seen[own] == 0:
         return {"day_looks": 0}
-    apart = np.abs((runs.index - last).days) >= n
-    other = runs[apart & (runs["size"] > 0)]
+    other = (np.abs(offset) >= n) & (seen > 0)
     return {
-        "day_looks": int(own["size"]),
-        "day_boats": own["sum"],
-        "day": percentile(own["sum"] / own["size"], (other["sum"] / other["size"]).to_numpy()),
+        "day_looks": int(seen[own]),
+        "day_boats": float(boats[own]),
+        "day": percentile(float(boats[own] / seen[own]), boats[other] / seen[other]),
     }
 
 

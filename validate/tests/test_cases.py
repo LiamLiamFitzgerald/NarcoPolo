@@ -47,7 +47,7 @@ def test_planted_places_score_high_and_random_ones_average_fifty():
 
 def test_distance_to_coast_says_nothing_among_alike_places_and_everything_in_the_whole_area():
     _, _, sea = _world(0)
-    shore = sea["x_m"].idxmin()
+    shore = min(sea.index, key=lambda c: centroid(c)[0])
     got = place(*centroid(shore), 3000, sea, CONTROLS)
     assert got["near_coast_any"] > 90
     x = sea["x_m"]
