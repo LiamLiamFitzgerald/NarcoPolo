@@ -97,7 +97,7 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 `engine.radar_source` picks one; they are never mixed, because they see different boats.
 
 - **`s1`**: our own Sentinel-1 processing. Activity is in boats. Needs downloaded scenes and the length mix.
-- **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look.
+- **`gfw`** (default, #562): two years of Global Fishing Watch detections, the only real radar we have. Activity is in *boats GFW can see*, so `p_detect` is 1 by definition. Most small inshore boats are missing, and there is no wind: a windy pass counts as a full look. **GFW reports nothing within 1 km of shore** ([its data caveats](https://globalfishingwatch.org/our-apis/documentation/docs/v3/general-api-doc/data-caveats)), yet `exposure` still counts that strip as looked at (#646): the 165 cells with at least three quarters of their sea in it hold 10 detections, where the open sea's rate gives 82.
 - **Boats in cells that are nearly all land are left out.** `reference/cells` drops cells with less than `reference.min_sea_frac` sea, so a boat GFW places there is in no look. The run warns how many: 10 on West Cork, 3 without AIS, on the rough coastline (#643).
 - **Boats beyond the region's edge count nowhere** (#643). A cell the edge cuts has only the sea share of its inner part, but used to count the boats of the whole cell: 32 boats in 158 cells. One such cell, 51.95N 10.41W, was flagged as a cluster in both views on 5 boats, 4 of them outside. Without them West Cork has 15 flags instead of 18: those two, and a burst in r33 that sat on its bar (13.1 against 13.0) and went when the thresholds were redrawn.
 - **Where GFW's satellite looked** is recovered, not given. Sentinel-1 repeats its ground track every 12 days, so detections stacked by (day in the cycle, hour) fill in each swath (`engine/gfw.py`). Passes that together are wider than one swath belong to different tracks. This needs detections from a much wider area than the region.
@@ -224,34 +224,34 @@ What boats do and where, from AIS alone (#603). A map, and an input for regions 
 - **Two intervals.** `gain_lo`/`gain_hi` redraw whole weeks, `cells_lo`/`cells_hi` redraw cells. A gain should be above 0 in both: the second is wide when a few cells make all of it.
 - **`where_gain`** sets every model's total to the actual one in each week, so more satellites or a busier year can't produce it. Scores are also shown before and after the tracks moved (30 June 2026).
 
-West Cork, fitted before 27 Nov 2025, 1700 boats in 459,550 later looks:
+West Cork, fitted before 27 Nov 2025, 1676 boats in 460,314 later looks, with positions corrected by #636 and boats beyond the region's edge left out (#643) (re-run in #644, which also got the *one rate* and *engine* rows from separate code, before #643):
 
 | Model | Expected boats | Gain over the engine | by weeks (90%) | by cells (90%) |
 | --- | --- | --- | --- | --- |
-| one rate everywhere | 1496 | -556 | -674 to -449 | -968 to -243 |
-| rate per region | 1498 | -218 | -309 to -139 | -430 to -38 |
-| **rate per cell, shrunk to its region** | 1512 | **+269** | 148 to 388 | 66 to 551 |
-| EWMA, frozen at the cutoff (made for a week ahead) | 1325 | -1916 | -2283 to -1595 | -2237 to -1565 |
-| engine | 1549 | 0 | | |
-| engine, cell map (#629) | 1537 | +202 | 129 to 279 | 41 to 433 |
-| **engine, cells from region (#629)** | 1565 | **+290** | 217 to 369 | 119 to 540 |
+| one rate everywhere | 1478 | -619 | -742 to -509 | -930 to -352 |
+| rate per region | 1477 | -220 | -308 to -142 | -357 to -90 |
+| rate per cell, shrunk to its region | 1488 | +144 | 30 to 255 | -20 to 333 |
+| EWMA, frozen at the cutoff (made for a week ahead) | 1297 | -2069 | -2467 to -1708 | -2385 to -1767 |
+| engine | 1529 | 0 | | |
+| engine, cell map (#629) | 1505 | +77 | 17 to 137 | -58 to 237 |
+| **engine, cells from region (#629)** | 1543 | **+205** | 146 to 272 | 66 to 379 |
 
-The boats without AIS alone (548 in the same looks, each model against the engine's own fit of that view):
+The boats without AIS alone (537 in the same looks, each model against the engine's own fit of that view):
 
 | Model | Expected boats | Gain over the engine | by weeks (90%) | by cells (90%) |
 | --- | --- | --- | --- | --- |
-| one rate everywhere | 429 | +12 | -8 to 32 | -14 to 37 |
-| rate per region | 428 | +11 | -4 to 25 | -10 to 31 |
-| rate per cell, shrunk to its region | 430 | +35 | 16 to 53 | 10 to 62 |
-| EWMA | 455 | -1353 | -1582 to -1118 | -1530 to -1185 |
-| engine | 485 | 0 | | |
-| **engine, cell map** | 431 | **+47** | 24 to 70 | 19 to 79 |
-| engine, cells from region | 477 | +22 | 12 to 32 | 10 to 36 |
+| one rate everywhere | 418 | -16 | -46 to 12 | -69 to 23 |
+| rate per region | 419 | -17 | -46 to 10 | -69 to 22 |
+| rate per cell, shrunk to its region | 420 | +5 | -21 to 29 | -35 to 40 |
+| EWMA | 430 | -1422 | -1680 to -1148 | -1613 to -1233 |
+| engine | 474 | 0 | | |
+| **engine, cell map** | 416 | **+27** | 8 to 45 | 7 to 45 |
+| engine, cells from region | 467 | +16 | 8 to 24 | 6 to 28 |
 
-- **Boats without AIS are spread far more evenly** (#582): one rate for the whole sea does as well as the engine's regions. The cell map predicts them best.
-- **One residual per region is too coarse to predict with**: the plain engine loses to each cell's own average. That gain is concentrated: one cell gives 122 of the 269.
+- **Boats without AIS are spread far more evenly** (#582): one rate for the whole sea does about as well as the engine's regions (every interval includes 0). The cell map predicts them best.
+- **One residual per region is too coarse to predict with**: the plain engine loses to each cell's own average, though since #636 that gain no longer holds when cells are redrawn. One cell gives 81 of the 144. Redrawing 10 km blocks instead of cells gives nearly the same intervals (48 to 408 for *cells from region*), so the last row's win is not neighbouring cells counted twice.
 - **Each cell gets its own residual, from one learned prior** (`layers.learn_prior`, #629): a gamma whose mean and shape come from all cells at once, the same everywhere, so no cell gets a normal to hide in. The map uses this. With the old set value of 0.5, over 100 times the real average, it predicted 5965 boats.
-- **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (290, 272 and 226 against 269, 244 and 212). Never use it for the map or the evidence: a busy region would explain its own hotspot.
+- **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (28 Aug 2025: 268 against 205; 27 Nov: 205 against 144; 26 Feb 2026: 210 against 177). The three tests share most of their days, so they are not three separate confirmations. Never use it for the map or the evidence: a busy region would explain its own hotspot.
 - **Splitting cargo hours into stopped, slow and under way does not help**: gain -0.1 (-3.1 to 3.0).
 
 ## Which regions? (#595)
@@ -288,7 +288,7 @@ Held-out intervals redraw weeks; redrawing cells, all of them include 0.
 
 `uv run python -m validate.power --seed 574` plants boats in the real looks, in every view, and counts how often `engine.judge` flags the spot when it did not before. Each plant has a place, arrival times and a length of stay; it becomes a detection only if a recovered pass (06:30 or 18:30 UTC, the middle of GFW's hour) falls inside the stay. The questions are in config `validate.plants`. It keeps every finished scenario, so stop and restart it freely, or split it with `--part 1/4`; results land in `reports/power/<stamp>/power.csv`, a new stamp per engine, config and looks.
 
-**These are upper bounds.** Every boat present during a pass counts as detected; in reality small boats are often missed. Nobody has measured here how often, least of all close to the rocks, where most coves are. The last row shows what missing half does.
+**These are upper bounds, and the cove columns are not about coves.** Every boat present during a pass counts as detected; in reality small boats are often missed, and nobody has measured here how often. The last row shows what missing half does. Within 1 km of shore GFW reports nothing at all (#646): 74% of the 294 quiet-cove cells have their centre in that strip, and 71% of their sea lies in it, so real visits there would not be found at any length of stay. Read "quiet cove" as "quiet cell near land, if radar could see it"; `radar_blind` in the table gives the share of such plants.
 
 One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 95% interval:
 
@@ -309,7 +309,7 @@ One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 
 - **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds the period for a third of 24 h visits and hardly any shorter ones. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
 - **Places that already have boats are harder**, measured only on the engine with one view: weekly 12 h visits were found 87% of the time in ordinary places (1 or 2 boats seen in two years) and 71% in busy ones (3 or more), against 89% in quiet coves. Re-run `--part 3/4` and `--part 4/4` for today's figures.
 - **Chance.** With nothing planted, none of 200 plants in quiet places counted as found.
-- **The fast path** re-tests only the planted region. On the simulator it must agree with a full run in at least 80% of 12 middling plants (`test_power.py`); how often it agrees on real looks was never written down here. It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
+- **The fast path** re-tests only the planted region. On the simulator it must agree with a full run in at least 80% of 12 middling plants (`test_power.py`); on real looks it did for 30 of 30 weekly plants in quiet coves, planted by separate code (#644). It refuses to run if it no longer repeats judge's scores. One draw of the *excess* threshold with 999 redraws is off by up to a fifth, so places near the bar can change with the seed.
 
 **Rerun on the engine of 24 Dec** (two views, listed objects, positions corrected by #636), 68 scenarios of 100 plants, today's regions against plain blocks of nearby cells (#595):
 
