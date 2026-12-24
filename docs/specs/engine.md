@@ -57,7 +57,7 @@ A buoy looks unusual forever (#581). But a boat without AIS that visits one spot
 - **Suspects stay unexplained.** `python -m engine.fixed` lists spots seen on `engine.fixed.suspect_min_days` separate days, never with AIS and not listed, for a person to check on a chart. The value is `null` until Liam decides, and only that command raises.
 - **`engine/sightings`** names the listed object a sighting sits at (`object`), with or without AIS.
 - **On West Cork** 27 of 2805 detections sit at 7 of the 15 objects. M3 is no longer flagged, and the engine's held-out log-likelihood is 13 higher (-10,634 to -10,621, fitted before 27 Nov 2025).
-- **GFW rounds positions to the nearest 0.01 degree, it seems.** At the 15 listed objects' published places, the nearest spot holds 27 detections without AIS and the spot by the south-west corner rule 4. Objects are matched by the nearest spot. `looks._from_gfw` still adds half a step to every position, which would put boats about 650 m too far north-east; that is not changed here.
+- **GFW rounds positions to the nearest 0.01 degree** (#636). At the 15 listed objects' published places, the nearest spot holds 27 detections without AIS and the spot by a south-west corner rule 4. Radar and AIS positions of anchored ships follow the same rule. Until #636 both were read as corners, so everything sat about 650 m too far north-east.
 
 ## Two views: every boat, and boats without AIS
 
@@ -199,6 +199,36 @@ The boats without AIS alone (548 in the same looks, each model against the engin
 - **Each cell gets its own residual, from one learned prior** (`layers.learn_prior`, #629): a gamma whose mean and shape come from all cells at once, the same everywhere, so no cell gets a normal to hide in. The map uses this. With the old set value of 0.5, over 100 times the real average, it predicted 5965 boats.
 - **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (290, 272 and 226 against 269, 244 and 212). Never use it for the map or the evidence: a busy region would explain its own hotspot.
 - **Splitting cargo hours into stopped, slow and under way does not help**: gain -0.1 (-3.1 to 3.0).
+
+## Which regions? (#595)
+
+**Nothing changed yet; this is a proposal for Liam.** Regions drawn from behaviours and distance to coast find planted activity more often than today's, but plain blocks of nearby cells beat them at that and cost one line. No variant uses a detection.
+
+- **Variants**, 40 regions each. *Today*: cargo hours. *Behaviours + coast*: hours stopped, slow and under way (cuts at 2 and 6 knots, a proposal) and distance to coast. *Blocks*: cell position only. *Coast*: distance to coast only. Also tried: behaviours alone, cargo hours + coast, and a size term in the merge for three of them.
+- **Rule, written before any result.** Rank all nine on one cutoff and one set of planted places, then confirm the best against today and the two simple baselines on later days and new places. A change must be clearly better than today (90% interval above 0), clearly worse on nothing, and not lose to a simple baseline.
+- **Planted:** 3 touching cells at a random place, holding 17 extra boats over two years (hotspot) or 15 within 14 days (burst). Set once so that today's regions find about half.
+- **Equal false alarms:** cluster and burst thresholds are rescaled per variant until each raises 0.2 flags per empty simulated sea. Those seas hold real groups of boats dropped on the cargo layer plus a residual smoothed over 10 km. *Excess* is not rescaled, but counting cluster flags alone gives the same order.
+
+Confirmation (400 places per cell; differences from today, 90% interval; fitted before 26 Feb 2026, 1492 later boats):
+
+| | Today | Behaviours + coast | Blocks | Coast |
+| --- | --- | --- | --- | --- |
+| Hotspot found, real looks | 45% | 59% (+14 ± 5) | **68%** (+23 ± 5) | 21% |
+| Hotspot found, simulated | 31% | 61% (+30 ± 4) | **71%** (+40 ± 4) | 21% |
+| Burst found, real looks | 58% | 70% (+12 ± 5) | **81%** (+23 ± 4) | 66% |
+| Burst found, simulated | 54% | 66% (+13 ± 5) | **75%** (+21 ± 4) | 60% |
+| Held-out gain, `engine` | 0 | +20 (-8 to 47) | 0 (-35 to 35) | -16 (-61 to 31) |
+| Held-out gain, `engine, cells from region` | 0 | +19 (1 to 36) | +6 (-16 to 29) | -2 (-32 to 27) |
+
+Held-out intervals redraw weeks; redrawing cells, all of them include 0.
+
+- **Even sizes do the work.** Today's largest region has 638 cells and 11 have 4 or fewer; blocks' largest has 142 and one has fewer than 25 (a cell with no neighbours). A burst drowns in a region of 600 cells.
+- **Blocks beat behaviours + coast** by 9 to 11 points on every planted test (± 4), and are level on the held-out score.
+- **At the engine's own thresholds the hotspot gain mostly goes** (76%, 80% and 80% on real looks): today's regions then raise 2.5 cluster flags per empty simulated sea, blocks 1.5. The burst gain stays (56%, 77%, 87%).
+- **Blocks cost burst false alarms.** Per empty simulated sea they raise about 0.8 burst flags, where 0.2 are allowed and today's raise 0.13 to 0.25. In the noise test (loose budget, 5% allowed) burst flags 6.1% with `clumps` (17 of 280, 7 seas) against 3.3% today (4 of 120, 3 seas), and 5.7% against 5.8% with `days`. Every interval includes 5%, too few seas to rule out a small excess.
+- **The number of regions matters as much as the shape** (exploratory, 250 new places, not confirmed). Hotspots found on real looks with 20, 40, 80 and 160 regions: blocks 18%, 69%, 85%, 86%; today 32%, 48%, 40%, 40%. With 160 regions, behaviours + coast predict best (`engine` +129, 81 to 178), blocks less (+71, 29 to 111).
+
+**Proposed:** draw regions from cell position instead of cargo hours, re-running the noise test with more seas first; then test 80 regions on fresh data before moving `n_regions` from 40. Behaviour regions stay worth another look for forecasting with many regions.
 
 ## What it would catch (#574)
 

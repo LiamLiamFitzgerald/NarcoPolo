@@ -141,12 +141,8 @@ def _power_block() -> dict[str, Any]:
 
 # --- #574: plant boats in engine/looks and see what engine.judge finds -------------------------------------------------
 
-KINDS = (
-    "excess",
-    "cluster",
-    "burst",
-    "recurrence",
-)  # what Sea.test repeats; Sea checks it against judge
+# what Sea.test repeats; Sea checks it against judge
+KINDS = ("excess", "cluster", "burst", "recurrence")
 PLACES = ("quiet cove", "quiet open sea", "ordinary", "busy")
 
 
@@ -159,8 +155,7 @@ def pass_times(lk: pd.DataFrame, split: Split, cfg: Config) -> pd.DataFrame:
     if e["radar_source"] != "gfw":
         raise ValueError("pass hours are only recovered for engine.radar_source gfw")
     sar = pd.read_parquet(io.raw_root() / "gfw_sar.parquet", columns=["lon", "lat", "timestamp"])
-    half = e["gfw_grid_deg"] / 2
-    x, y = to_utm(sar["lon"].to_numpy() + half, sar["lat"].to_numpy() + half)
+    x, y = to_utm(sar["lon"].to_numpy(), sar["lat"].to_numpy())
     when = pd.to_datetime(sar["timestamp"], utc=True)
     dets = split.train(pd.DataFrame({"x_m": x, "y_m": y, "time_utc": when, "date": when.dt.date}))
     cells = io.read_stage("reference/cells")
@@ -195,10 +190,7 @@ def scenarios(p: Mapping[str, Any]) -> list[dict[str, Any]]:
     more = [
         {**base, "every_days": d, "stay_h": s, "boats": b, "radar_sees": r}
         for b, r, d, s in product(p["boats"], p["radar_sees"], p["periods_days"], some)
-        if (b == 1)
-        != (
-            r == 1
-        )  # more boats, or one boat that radar misses at times; one boat, all seen is above
+        if (b == 1) != (r == 1)  # one boat that is always seen is in `regular`
     ]
     gathering = [
         {**base, "shape": "gathering", "every_days": np.nan, "stay_h": s, "boats": b, "weeks": 0}
