@@ -1,4 +1,4 @@
-"""Planted worlds with a known answer for engine v2's known-answer tests (docs/specs/engine.md, "Testing").
+"""Planted worlds with a known answer for engine v2's known-answer tests (docs/specs/engine.md).
 
 Each world returns looks in the engine/looks shape (cell_id, date, exposure, p_detect, y, ais_hours) plus
 the truth it planted. Looks are sparse (a pass every 6-12 days per cell), many are empty, and p_detect varies.
