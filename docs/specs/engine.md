@@ -269,6 +269,19 @@ One boat, West Cork, 727 days, both views (#582). Share found, 100 plants each, 
 - **Blocks find 8.3 points more** (90% interval 7.6 to 9.0) over all plants, most in busy places (+16).
 - **Part of that is a looser bar.** On scrambled seas (`validate.noise --runs 6 --per-region-year 0.201 --shuffles 199`, 5% allowed, 240 tests each) today's regions stay at 0.4 to 4.6% on every test. With blocks, *excess* in `no_ais` fires 8.8% (5.8 to 13.0) of the time. Settle that before switching. With nothing planted, 0.5% of plants count as found today and 1.3% with blocks.
 
+## Reported cases (#642)
+
+Do the places where police reported a case rank higher on the engine's map than comparable places? `python -m validate.cases` scores one area; with the areas' `case_scores.csv` files as arguments it pools them. **The rule below was written before any score was computed.**
+
+- **The list** is `validate/reported_cases.csv`: 13 drug cases and 1 of illegal fishing gear, 28 Nov 2024 to 26 Nov 2026, from public sources, police and government first. Each row holds the place as reported, how its position was derived, an uncertainty radius and the link. No vessel, person or nationality.
+- **Left out:** 11 events whose report names no usable place ("in the Strait", "off Huelva") and 10 outside the dates. One of the 11 is the boat stopped 12 km off Cork on 1 July 2025: no direction was given, and it belongs to the Broad Strand case anyway. No Irish fishing detention of these two years turned up.
+- **Is the place unusual?** The score of a place is the mean over its disc of the map's residual rate, view `no_ais`, all seasons, trusted cells only. It is ranked among the 200 discs of the same radius most alike in distance to coast and number of looks (`validate.case_controls`). 50 is chance.
+- **Was the day unusual there?** Boats without AIS per look in the reported days and the day before, against every other stretch as long at the same place. If radar did not look, there is no answer.
+- **One test over all cases.** Cases whose discs touch count as one place, their percentiles averaged. The mean over places is compared with uniform draws, one-sided. Drugs and fishing apart.
+- **The simplest rivals:** boats without AIS per look, and closeness to the coast. Closeness means nothing among places matched on it, so all three scores are also ranked among every place in the area (`_any`).
+- **How many cases are needed:** about 12 separate places if reported places really average the 70th percentile, about 50 if they average the 60th (one-sided 5%, found 80% of the time). The list has 9 separate places in all of Europe, and only 5 lie in areas the engine has been set up for.
+- **Bias, whatever comes out.** Cases are reported where police already look, near ports and named beaches. A high score can mean "busy", not "smuggling route"; a low one says little, because radar misses most small boats and night landings fall between passes.
+
 ## Toy evidence (scratch simulation, 8 Dec)
 
 The toy had 190 busy regions and a look every 6–12 days. The old-style rank scoring never found a planted recurring burst. A blind phase-folding search with a null-calibrated threshold (1% false alarms, confirmed at 0.9%) found 40% of bursts at 5× normal and 87% at 10× normal. `test_evidence.py` encodes a looser version of the second result.
