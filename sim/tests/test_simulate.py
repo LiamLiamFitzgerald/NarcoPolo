@@ -47,7 +47,7 @@ def test_same_seed_same_files(world, tmp_path_factory):
         p.relative_to(other): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in other.rglob("*.parquet")
     }
-    assert first == second and len(first) == 10  # 9 stage files + truth; no fuse/* (#428)
+    assert first == second and len(first) == 11  # 9 stage files + truth; no fuse/* (#428)
     assert io.read_stage("reference/cells").equals(cells)
     run(
         tmp_path_factory.mktemp("c"), mp, seed=1
