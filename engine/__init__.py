@@ -32,49 +32,69 @@ def run(split: Split) -> None:
 
     lk, dets = looks.with_detections(split)
     io.write_stage("engine/looks", lk, provenance)
-    region, model, found = judge(lk, split, cfg)
-    log.info("known layers: %s detections per unit", model.beta)
-    for group in model.tied:
-        log.warning(
-            "known layers %s cannot be told apart: only their sum means anything", " + ".join(group)
-        )
-    mu = layers.expected(model, lk, region)
-    seen = sightings.build(dets, lk, region, mu)
-    io.write_stage("engine/sightings", seen, provenance)
+    region, models, found = judge(lk, split, cfg)
     at = pd.Series(range(len(region)), index=region.index)
-    lit = lk["exposure"] * lk["p_detect"]
-    shape, mean = layers.learn_prior(
-        lk["cell_id"].map(at), lk["y"], layers.known_rate(model, lk), lit, len(at)
-    )
-    log.info("residual prior per cell: mean %.2g, shape %.2g", mean, shape)
-    grid = maps.build(model, lk, region, e["min_looks_trusted"], cfg["interval"], mean, shape)
+    grids = []
+    for view, seen in looks.views(lk).items():
+        model = models[view]
+        log.info("%s, known layers: %s detections per unit", view, model.beta)
+        for group in model.tied:
+            log.warning(
+                "%s: known layers %s cannot be told apart: only their sum means anything",
+                view,
+                " + ".join(group),
+            )
+        lit = seen["exposure"] * seen["p_detect"]
+        shape, mean = layers.learn_prior(
+            seen["cell_id"].map(at), seen["y"], layers.known_rate(model, seen), lit, len(at)
+        )
+        log.info("%s, residual prior per cell: mean %.2g, shape %.2g", view, mean, shape)
+        grids.append(
+            maps.build(
+                model, seen, region, e["min_looks_trusted"], cfg["interval"], mean, shape, view
+            )
+        )
+    grid = pd.concat(grids, ignore_index=True)
+    # one row per boat, so one expectation: the full view's
+    record = sightings.build(dets, lk, region, layers.expected(models["all"], lk, region))
+    io.write_stage("engine/sightings", record, provenance)
     io.write_stage("engine/regions", region.reset_index(), provenance)
     io.write_stage("engine/maps", grid, provenance)
     io.write_stage("engine/evidence", found, provenance)
-    log.info("%d of %d tests are unusual: worth checking", found["flag"].sum(), len(found))
+    for view, rows in found.groupby("view"):
+        log.info("%s: %d of %d tests unusual: worth checking", view, rows["flag"].sum(), len(rows))
 
 
 def judge(
     lk: pd.DataFrame, split: Split, cfg: Config
-) -> tuple[pd.Series, layers.Fit, pd.DataFrame]:
-    """Regions, fit and evidence for a looks table: every step that can raise a false flag, so the noise test
-    (validate/noise.py) runs the same chain as the engine."""
+) -> tuple[pd.Series, dict[str, layers.Fit], pd.DataFrame]:
+    """Regions, fit per view and evidence for a looks table: every step that can raise a false flag, so the noise test
+    (validate/noise.py) runs the same chain as the engine.
+
+    Each view (looks.views, #582) has its own fit, sea average, clumpiness and nulls, on the same regions. All tests of
+    all views share one yearly budget, so a second view adds no false flags."""
     e = cfg["engine"]
     region = _regions(lk, e["n_regions"], cfg["seed"])
-    model = layers.fit(
-        lk, region, split, cfg["interval"], e["residual_prior_rate"], list(e["known_layers"])
-    )
-    found = evidence.table(
-        lk,
-        region,
-        layers.expected(model, lk, region),
-        e["periods_days"],
-        e["fold_windows_days"],
-        e["false_alarms_per_region_year"],
-        e["null_shuffles"],
-        np.random.default_rng(cfg["seed"]),
-    )
-    return region, model, found
+    rng = np.random.default_rng(cfg["seed"])
+    views, models, found = looks.views(lk), {}, []
+    for view, seen in views.items():
+        models[view] = layers.fit(
+            seen, region, split, cfg["interval"], e["residual_prior_rate"], list(e["known_layers"])
+        )
+        found.append(
+            evidence.table(
+                seen,
+                region,
+                layers.expected(models[view], seen, region),
+                e["periods_days"],
+                e["fold_windows_days"],
+                e["false_alarms_per_region_year"] / len(views),
+                e["null_shuffles"],
+                rng,
+                view,
+            )
+        )
+    return region, models, pd.concat(found, ignore_index=True)
 
 
 def _regions(lk: pd.DataFrame, n_regions: int, seed: int) -> pd.Series:
