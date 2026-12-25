@@ -113,7 +113,7 @@ def test_fold_finds_the_planted_window_and_uses_the_looks_not_the_days():
     y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
     f = fold(days, y, np.full(100, 0.5), [7.0, 10.0, 13.0], WINDOWS)
     assert (f.period_days, f.phase_days, f.window_days) == (10.0, 3.0, 3.0)
-    assert f.llr == pytest.approx(150 * np.log(150 / 15) - 135)
+    assert f.llr == pytest.approx(150 * np.log(100 / 30))  # all 150 on 30 of 100 even days
     with pytest.raises(ValueError, match="no looks"):
         fold([], [], [], [7.0], WINDOWS)
 
@@ -157,12 +157,27 @@ def test_a_real_rhythm_survives_without_its_best_cycle():
     assert found >= 14
 
 
+def test_a_weekly_rhythm_of_single_boats_is_found():
+    """#568: 1 boat a week on the same weekday over two years, 20 of them seen, on top of 20 scattered ones. Judged
+    against a normal that holds the rhythm itself, such weeks were missed almost every time."""
+    rng, found = np.random.default_rng(7), 0
+    d, mu = np.arange(0.0, 700.0, 2), np.full(350, 20 / 350)
+    for _ in range(20):
+        on = d % 7 == rng.integers(7)
+        y = np.bincount(
+            np.r_[rng.integers(350, size=20), rng.choice(np.flatnonzero(on), 20)], minlength=350
+        )
+        f = fold(d, y, mu, PERIODS, WINDOWS, drop_best=True)
+        found += f.llr > null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng, drop_best=True)
+    assert found >= 14
+
+
 def test_dropping_the_best_cycle_has_a_known_answer():
     """5 extra boats on days 3-5 of every 10, ten cycles: nine are left. One cycle alone scores nothing."""
     days = np.arange(100.0)
     y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
     f = fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True)
-    assert f.llr == pytest.approx(135 * np.log(10) - 121.5) and f.cycles == 10
+    assert f.llr == pytest.approx(135 * np.log(97 / 27)) and f.cycles == 10  # on 27 of 97 days
     y = np.where(days == 50, 9.0, 0.0)
     assert fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True).llr == 0
 
@@ -181,11 +196,28 @@ def test_bursts_of_any_length_are_found_and_dated():
 
 
 def test_a_burst_window_covers_exactly_its_length():
-    """5 boats a day on days 10 to 13, 0.5 expected: the window of 4 days holds all 20 against 2, and nothing more."""
+    """5 boats a day on days 10 to 13: the window of 4 days holds all 20, where a 25th of them belong, and nothing more.
+    Only the shape of mu counts (#568): a burst that doubles its region's normal scores the same."""
     days = np.arange(100.0)
     b = burst(days, np.where((days >= 10) & (days < 14), 5.0, 0.0), np.full(100, 0.5))
     assert (b.start_day, b.length_days) == (10.0, 4.0)
-    assert b.llr == pytest.approx(20 * np.log(10) - 18)
+    assert b.llr == pytest.approx(20 * np.log(25))
+    assert burst(days, np.where((days >= 10) & (days < 14), 5.0, 0.0), np.ones(100)) == b
+
+
+def test_burst_score_against_the_rest_of_the_region():
+    """12 of 20 boats in 4 of 100 even days, where 0.8 belong, and 8 in the others, where 19.2 do."""
+    days = np.arange(100.0)
+    y = np.zeros(100)
+    y[[20, 21, 22, 23]] = 3
+    y[[50, 60, 70, 80, 90, 95, 97, 99]] = 1
+    b = burst(days, y, np.ones(100))
+    assert (b.start_day, b.length_days) == (20.0, 4.0)
+    assert b.llr == pytest.approx(12 * np.log(12 / 0.8) + 8 * np.log(8 / 19.2))
+    assert burst(days, np.zeros(100), np.ones(100)).llr == 0
+    assert (
+        burst_threshold(days, np.zeros(100), np.ones(100), 0.05, 99, np.random.default_rng(0)) == 0
+    )
 
 
 def test_burst_threshold_holds_its_false_alarm_rate():

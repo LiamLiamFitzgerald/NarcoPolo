@@ -44,11 +44,13 @@ def run(split: Split) -> None:
                 view,
                 " + ".join(group),
             )
-        lit = seen["exposure"] * seen["p_detect"]
+        wave = layers.season(model, seen)
+        lit = seen["exposure"] * seen["p_detect"] * wave
         shape, mean = layers.learn_prior(
-            seen["cell_id"].map(at), seen["y"], layers.known_rate(model, seen), lit, len(at)
+            seen["cell_id"].map(at), seen["y"], layers.known_rate(model, seen) / wave, lit, len(at)
         )
         log.info("%s, residual prior per cell: mean %.2g, shape %.2g", view, mean, shape)
+        log.info("%s, season: %.2f to %.2f times the usual", view, wave.min(), wave.max())
         grids.append(
             maps.build(
                 model, seen, region, e["min_looks_trusted"], cfg["interval"], mean, shape, view
@@ -92,6 +94,7 @@ def judge(
                 e["null_shuffles"],
                 rng,
                 view,
+                layers.season(models[view], seen),
             )
         )
     return region, models, pd.concat(found, ignore_index=True)

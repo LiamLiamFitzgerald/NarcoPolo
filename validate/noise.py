@@ -41,7 +41,7 @@ NULLS = {
 
 def flat_expectation(lk: pd.DataFrame, split: Split, cfg: Config) -> np.ndarray:
     """Expected detections per look if nothing is unusual anywhere: the fitted known layer plus one rate for the whole
-    sea. Not the fitted regional rates: a region above the sea's average is what `excess` looks for."""
+    sea, with the sea's season. Not the fitted regional rates: a region above the sea's average is what `excess` looks for."""
     everywhere = pd.Series("sea", index=pd.unique(lk["cell_id"]))
     e = cfg["engine"]
     model = layers.fit(

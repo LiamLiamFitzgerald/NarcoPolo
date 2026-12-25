@@ -77,7 +77,10 @@ def test_a_layer_with_no_data_fails_loudly():
 
 def test_one_layer_gives_the_answer_of_the_exact_grid_it_replaced():
     """Numbers from the one-beta grid used before #584. Sampling the beta moves them by well under 1% of an interval."""
-    m = _fit(known_plus_residual(0, n_days=730, beta=0.05, hotspot_rate=0.5), known=["ais_hours"])
+    w = known_plus_residual(0, n_days=730, beta=0.05, hotspot_rate=0.5)
+    m = fit(
+        w.looks, w.truth["regions"], SPLIT, 0.9, prior_rate=0.5, yearly=False
+    )  # as that grid was
     assert m.beta["ais_hours"] == pytest.approx(0.049523, rel=0.001)
     r = m.residual.set_index("region_id")
     for name, old in {

@@ -1,10 +1,11 @@
 """Layer 4 (static, no movement): known layers + residual, fitted jointly (spec "Core idea").
 
-    E[y] = (beta . known_covariates + residual[region]) x exposure x p_detect,   beta >= 0, residual >= 0
+    E[y] = (beta . known_covariates + residual[region] x season) x exposure x p_detect,   beta >= 0, residual >= 0
 
 The residual has the same prior everywhere (config engine.residual_prior_rate). Fitting jointly means the result
 does not depend on the order layers are removed; fitting the betas on labelled covariates keeps the known
-layers from soaking up unexplained activity next to it.
+layers from soaking up unexplained activity next to it. The season is one yearly wave shared by the whole sea (#591), so
+no place can hide a busy month of its own in it.
 """
 
 from collections.abc import Sequence
@@ -14,7 +15,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize, minimize_scalar
-from scipy.special import gammaln, logsumexp
+from scipy.special import gammaln, logsumexp, xlogy
 from scipy.stats import chi2, gamma, norm, qmc
 
 from core.split import Split
@@ -34,6 +35,8 @@ class Fit:
     tied: tuple[tuple[str, ...], ...] = ()
     # detections per unit of exposure x p_detect at the listed fixed objects of each cell that has any (#581)
     fixed: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))
+    # (level, sine, cosine) of the log of the yearly wave on every residual; its average over the looks is 1 (#591)
+    season: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 def fit(
@@ -43,12 +46,14 @@ def fit(
     interval: float,
     prior_rate: float,
     known: Sequence[str] = ("ais_hours",),
+    yearly: bool = True,
 ) -> Fit:
     """Joint non-negative Poisson fit. Raises on looks at or after split.cutoff (split.assert_train first): callers pass
     split.train(looks). Every residual has the same exponential prior with mean prior_rate (engine.residual_prior_rate).
 
     looks: engine/looks rows. regions: region_id per cell_id. known: the looks columns that are known layers (the keys
-    of config engine.known_layers); a missing or all-zero one raises.
+    of config engine.known_layers); a missing or all-zero one raises. yearly: learn the sea's season too, from looks that
+    fall in all twelve months (test_season.py).
     Known-answer tests: test_layers.py (residual recovered and not absorbed by the known layers next to it) and
     test_several_layers.py (each of two layers recovered; two copies of one layer reported as tied).
     """
@@ -79,16 +84,41 @@ def fit(
     # Work in shares: the detections a layer would explain, over all detections. Puts every beta on one scale.
     unit = max(y.sum(), 1) / total
 
-    # Given the betas the regions are independent, so each residual is integrated out exactly on its own grid.
-    # Empty looks enter through `total` and `weight`; only looks with detections need the log term.
-    weights = np.bincount(region.codes, seen, len(region.categories)) + 1 / prior_rate
-    parts = []
-    for code, weight in enumerate(weights):
-        hit = (region.codes == code) & (y > 0)
-        rows, which = np.unique(x[hit] * unit, axis=0, return_inverse=True)
-        n = np.bincount(which.ravel(), y[hit], len(rows))
-        parts.append((n, rows, weight, _rates(n.sum(), weight)))
-    model = _Marginal(parts, unit * total)
+    def given(wave: np.ndarray) -> tuple[list, _Marginal]:
+        """The model once each look's season is known: it scales the residual, so divide it out of everything else."""
+        # Given the betas the regions are independent, so each residual is integrated out exactly on its own grid.
+        # Empty looks enter through `total` and `weight`; only looks with detections need the log term.
+        weights = np.bincount(region.codes, seen * wave, len(region.categories)) + 1 / prior_rate
+        parts = []
+        for code, weight in enumerate(weights):
+            hit = (region.codes == code) & (y > 0)
+            rows, which = np.unique(x[hit] / wave[hit, None] * unit, axis=0, return_inverse=True)
+            n = np.bincount(which.ravel(), y[hit], len(rows))
+            parts.append((n, rows, weight, _rates(n.sum(), weight)))
+        return parts, _Marginal(parts, unit * total)
+
+    curve = (0.0, 0.0, 0.0)
+    wave = np.ones(len(looks))
+    days = pd.to_datetime(looks["date"])
+    if yearly and days.dt.month.nunique() == 12:  # nobody can guess a season they have not seen
+        for _ in range(20):
+            b = given(wave)[1].peak()[0] * unit
+            rate = residual_rates(
+                region.codes,
+                y,
+                x @ b / wave,
+                seen * wave,
+                len(region.categories),
+                interval,
+                prior_rate,
+            )[0]
+            old, curve = curve, _wave(days, y, x @ b, rate[region.codes], seen)
+            wave = _season(curve, days)
+            if np.allclose(old, curve, atol=1e-3):
+                break
+        else:
+            raise RuntimeError("the season did not settle")
+    parts, model = given(wave)
 
     best, top = model.peak()
     points, w, logs = _sample(model, best)
@@ -99,7 +129,7 @@ def fit(
         rows.append((name, *_summary(density, r, interval), int((region.codes == i).sum())))
     residual = pd.DataFrame(rows, columns=["region_id", "rate", "lo", "hi", "looks"])
     beta = dict(zip(known, (w @ points * unit).tolist(), strict=True))
-    return Fit(beta, residual, _tied(model, top, known, interval), fixed)
+    return Fit(beta, residual, _tied(model, top, known, interval), fixed, curve)
 
 
 class _Marginal:
@@ -186,6 +216,36 @@ def _tied(
             if top - model.peak(group)[1] - sum(alone[i] for i in group) > noticeable:
                 groups.append(group)
     return tuple(tuple(known[i] for i in g) for g in groups)
+
+
+def _season(curve: tuple[float, float, float], days: pd.Series) -> np.ndarray:
+    level, sine, cosine = curve
+    angle = 2 * np.pi * days.dt.day_of_year.to_numpy() / 365.25
+    return np.exp(level + sine * np.sin(angle) + cosine * np.cos(angle))
+
+
+def _wave(days, y, known, rate, seen) -> tuple[float, float, float]:
+    """The yearly wave that best explains the looks, given what each expects from the known layers and its residual."""
+    angle = 2 * np.pi * days.dt.day_of_year.to_numpy() / 365.25
+    x = np.c_[np.sin(angle), np.cos(angle)]
+
+    def down(b: np.ndarray) -> tuple[float, np.ndarray]:
+        # a standard normal prior on both: a nudge towards no season where there is next to no data
+        f = np.exp(x @ b)
+        mu = (known + rate * f) * seen
+        with np.errstate(divide="ignore", invalid="ignore"):
+            loss = mu.sum() - xlogy(y, mu).sum() + (b**2).sum() / 2
+            pull = np.where(y > 0, 1 - y / mu, 1) * rate * f * seen
+        return float(loss), x.T @ pull + b
+
+    b = minimize(down, np.zeros(2), jac=True, method="L-BFGS-B", bounds=[(-5, 5)] * 2).x
+    f = np.exp(x @ b)
+    return float(np.log(seen.sum() / (f @ seen))), float(b[0]), float(b[1])
+
+
+def season(model: Fit, looks: pd.DataFrame) -> np.ndarray:
+    """Per look: how many times its usual residual a place has at that time of year."""
+    return _season(model.season, pd.to_datetime(looks["date"]))
 
 
 def known_rate(model: Fit, looks: pd.DataFrame) -> pd.Series:
@@ -282,7 +342,9 @@ def expected(model: Fit, looks: pd.DataFrame, regions: pd.Series) -> pd.DataFram
     return pd.DataFrame(
         {
             "mu_known": known_rate(model, looks) * seen,
-            "mu_residual": rate.reindex(_region_of(looks, regions)).to_numpy() * seen,
+            "mu_residual": rate.reindex(_region_of(looks, regions)).to_numpy()
+            * season(model, looks)
+            * seen,
         },
         index=looks.index,
     )

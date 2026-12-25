@@ -248,7 +248,7 @@ def boats_seen(
 class View:
     """One view of the looks (engine.looks.views) as judge fitted it, and evidence.table's tests of one region in it.
 
-    The AIS weight and the sea's clumpiness stay as fitted without the plant; the region's own average and the sea's
+    The AIS weight, the season and the sea's clumpiness stay as fitted without the plant; the region's own average and the sea's
     average move with it. at: position in the full looks of each look of this view."""
 
     def __init__(
@@ -269,6 +269,7 @@ class View:
         # detections at listed objects (#581)
         self.still = np.zeros(len(looks)) + np.asarray(looks.get("y_fixed", 0.0), float)
         self.seen = (looks["exposure"] * looks["p_detect"]).to_numpy(float)
+        self.wave = layers.season(model, looks)
         mu = layers.expected(model, looks, regions)
         self.known, own = mu["mu_known"].to_numpy(), mu.sum(axis=1).to_numpy()
         self.ais_rate = (looks[list(model.beta)] @ pd.Series(model.beta)).to_numpy(float)
@@ -290,15 +291,17 @@ class View:
 
         def rate(y: np.ndarray) -> float:
             place = np.zeros(len(at), int)
-            args = (self.ais_rate[at], self.seen[at], 1, self.cfg["interval"])
+            wave = self.wave[at]
+            args = (self.ais_rate[at] / wave, self.seen[at] * wave, 1, self.cfg["interval"])
             return float(layers.residual_rates(place, y, *args, e["residual_prior_rate"])[0][0])
 
         moved = rate(moving + add) / rate(moving) if add.any() else 1.0
-        return self.known[at] + self.model_rate[r] * moved * self.seen[at]
+        return self.known[at] + self.model_rate[r] * moved * self.seen[at] * self.wave[at]
 
     def _sea_mean(self, r: str, n: float) -> np.ndarray:
-        everywhere = max(0.0, (self.y.sum() + n - self.known.sum()) / self.seen.sum())
-        return everywhere * self.seen[self.rows[r]]
+        seen = self.seen * self.wave
+        everywhere = max(0.0, (self.y.sum() + n - self.known.sum()) / seen.sum())
+        return everywhere * seen[self.rows[r]]
 
     def _per_cell(self, r: str, values: np.ndarray) -> np.ndarray:
         """Sums per cell of region r without its listed objects, as evidence.table scans them."""
@@ -338,18 +341,18 @@ class View:
             at, e = self.rows[r], self.cfg["engine"]
             add = np.zeros(len(at))
             add[self.ais_rate[at].argmin()] = step
-            own, day, none = self._own(r, add), self.day[at], np.zeros(len(at))
+            own, day = self._own(r, add), self.day[at]
             which = [self.cfg["seed"], list(self.rows).index(r), KINDS.index(kind), step]
             draw = (self.rate, e["null_shuffles"], np.random.default_rng(which))
             if kind == "cluster":
                 x, y = self.cells[r][2]
                 bar = evidence.scan_threshold(x, y, self._per_cell(r, own), *draw)
             elif kind == "burst":
-                bar = evidence.burst_threshold(day, none, own, *draw, self.clump)
+                bar = evidence.burst_threshold(day, self.y[at] + add, own, *draw, self.clump)
             else:
                 fold = (e["periods_days"], e["fold_windows_days"])
                 bar = evidence.null_threshold(
-                    day, none, own, *fold, *draw, drop_best=True, clump=self.clump
+                    day, self.y[at] + add, own, *fold, *draw, drop_best=True, clump=self.clump
                 )
             self.store[key] = bar
         return self.store[key]
