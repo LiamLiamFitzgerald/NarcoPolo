@@ -38,7 +38,18 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 ```
 
 - **Joint fit.** All betas and every `r` are fitted together as a non-negative Poisson model. Layers are never removed one after another: the result would depend on the order. Each region's residual is integrated out exactly; the betas are averaged over their posterior by importance sampling around its single peak, with the same points every run (`test_layers.py`, `test_several_layers.py`).
-- **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS vessel types it adds up. The layer becomes one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer with no data raises, and looks outside any layer's own dates are dropped and logged.
+- **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS it adds up: `vessel_types`, and optionally `moving` (above `engine.stopped_below_kn`, or not) and `around` (how many grid steps from the look's own cell; 1 is the ring next to it, about 6 km across). A plain list of types still works. Each layer is one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer with no data raises, and looks outside any layer's own dates are dropped and logged.
+- **Cargo ships under way are looked for around their AIS position too** (#671). AIS is hourly here, and a ship at 12 knots crosses about 20 km in that hour, so radar rarely sees it in the cell AIS put it in: about 0.39 boats matched per ship expected in 2 km cells against 0.93 (0.71 to 1.16) in 20 km blocks off West Cork. That second number is for cargo ships only and says nothing about how often radar misses small boats (#585). Stopped hours, moving hours here and moving hours next door are therefore three layers. Gain over one cargo layer on the unseen months, log-likelihood, 90% range from redrawing weeks:
+
+  | coast | all boats | boats without AIS |
+  |---|---|---|
+  | West Cork, two cut-offs | +39.5 (24 to 53) and +32 (18 to 45) | -1.4 and -1.6 (not clear) |
+  | Donegal | +30 | -4.5 (-8.4 to -0.9) |
+  | Rías Baixas | +164 | +12 |
+  | Gibraltar | +93 | +32 |
+  | Holland | +46 (not clear when cells are redrawn) | -14 (-26 to -1; not clear when cells are redrawn) |
+
+  It costs a little for boats without AIS off Donegal and Holland. The West Cork flags stay the same 16 places.
 - **Layers too alike to separate are reported.** `Fit.tied` lists the smallest groups where any one layer can go without a noticeable loss but not all together, noticeable meaning past the `interval` point of a likelihood ratio. The run logs a warning; only the group's sum means anything, not each beta.
 - **Betas run a little low** (about 6% in the two-layer test worlds, 11% with one layer), because the residual's prior is never exactly 0 and takes a share of what a layer explains.
 - **One season for the whole sea** (#591): the log of `season` is a yearly sine wave with two weights, averaging 1 over the looks, fitted together with the rest. Sea-wide on purpose: a wave per region could swallow that region's own busy month. Without all twelve months in the looks there is no season. On West Cork every boat runs 0.7 to 1.3 times the usual over the year.
@@ -473,6 +484,21 @@ Do the places where police reported a case rank higher on the engine's map than 
 - **The high Arousa scores may be fixed things.** Of the 128 detections without AIS around Vilanova, 71% sit at spots seen on 5 or more days; in the whole area it is 15%. Mussel rafts and moorings are a guess: none are in `reference/fixed_objects.csv`. The same goes for the fishing case (99.5, one case, a 15 km disc over most of the ría).
 - **The one busy day** (6 and 7 February 2025, Tarifa) is one of two places with an answer, in a 20 km disc, and proves nothing.
 - **Not scored:** Muxía (two cases), Faro, Vale do Lobo and Watchet lie outside the areas set up so far. With them there would be 8 places, still short of 12.
+
+## How much the starting values matter (#571)
+
+One value changed at a time on West Cork's two years, all data used. A flag "stays" when the same view and question flags a place sharing at least half its cells.
+
+| changed | flags | of today's 16, stay | new |
+|---|---|---|---|
+| another random draw (two tried) | 16, 15 | 16, 15 | 0 |
+| prior rate 5 times lower, higher | 15, 16 | 15, 16 | 0 |
+| rhythm windows 1 and 2 days, 5 and 8 days | 16, 16 | 16, 16 | 0 |
+| 30 regions | 14 | 13 | 1 |
+| 50 regions | 18 | 13 | 4 |
+| 80 regions | 24 | 13 | 8 |
+
+Only the number of regions matters. It sets the size of place the engine compares, so some flags near the bar come and go with it.
 
 ## Toy evidence (scratch simulation, 8 Dec)
 
