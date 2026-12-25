@@ -103,9 +103,29 @@ def test_every_flag_is_explained_in_words_that_match_the_numbers(sea):
     ]
     text = spot["text"].item()
     assert f"{spot['boats'].item()} boats without AIS on 365 days with a radar pass" in text
-    assert "worth checking" in text and "1 test in 401" in text
+    assert "worth checking" in text and "1 test in 501" in text
     party = out[(out["kind"] == "burst") & (out["view"] == "no_ais")]
     assert len(party) == 1 and " on 5 February 2026, of " in party["text"].item()
     assert party["boats"].item() >= 14
     assert not out["text"].str.contains("smuggl|suspicious|criminal", case=False).any()
     assert findings.explain(found.assign(flag=False), seen, lk, regions, rate).empty
+
+
+def test_a_spell_names_its_own_spot_and_days_and_marks_only_the_boats_seen_then(sea):
+    lk, regions, found, maps, seen, _ = sea
+    dark = seen[seen["matched"].eq(False) & (seen["cell_id"] == VISITOR)]
+    first = pd.to_datetime(dark["date"]).min()
+    days = pd.to_datetime(dark["date"])
+    inside = int((days < first + pd.Timedelta(days=16)).sum())
+    row = found.iloc[[0]].assign(
+        view="no_ais", kind="spell", region_id=regions[VISITOR], cells=VISITOR,
+        start_date=first.date(), window_days=16.0, llr=20.0, threshold=10.0, flag=True,
+    )  # fmt: skip
+    out = findings.explain(row, seen, lk, regions, 0.002).iloc[0]
+    assert out["boats"] == inside and 0 < inside < len(dark) and out["km2"] == 4
+    assert (
+        "One spot was busier than usual" in out["text"] and f"of {len(dark)} in the" in out["text"]
+    )
+    where = findings.places(row, maps, lk, regions)
+    odd = where[(where["view"] == "no_ais") & (where["category"] == "odd_day")]
+    assert list(odd["cell_id"]) == [VISITOR]

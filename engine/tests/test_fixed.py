@@ -163,4 +163,4 @@ def test_scrambled_seas_hold_no_listed_object():
     cfg = load(io.CONFIG_PATH)[0]
     small = {"n_regions": 2, "false_alarms_per_region_year": 0.2, "null_shuffles": 99}
     out = noise_test(w.looks, SPLIT, {**cfg, "engine": {**cfg["engine"], **small}}, "days", 1, 0)
-    assert set(out["kind"]) == {"burst", "recurrence"}
+    assert set(out["kind"]) == {"burst", "spell", "recurrence"}
