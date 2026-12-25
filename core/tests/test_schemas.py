@@ -66,6 +66,18 @@ VALID = {
         ais_hours=1.5,
     ),
     "engine/regions": row(cell_id="2000_0_0", region_id="r1"),
+    "engine/findings": row(
+        view="no_ais",
+        region_id="r3",
+        kind="cluster",
+        lon=-9.2,
+        lat=51.3,
+        km2=8.0,
+        boats=9,
+        times_bar=1.4,
+        text="One spot is busier than the rest of its area.",
+    ),
+    "engine/places": row(view="all", cell_id="2000_0_0", category="quiet", boats=0.0),
     "engine/forecast": row(
         view="no_ais",
         cell_id="2000_0_0",
@@ -323,6 +335,8 @@ def test_every_schema_has_a_valid_example():
         ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
         ("engine/maps", {"season": "winter"}),
         ("engine/forecast", {"residual_lo": 1.0}),  # above residual_hi
+        ("engine/places", {"category": "suspicious"}),
+        ("engine/findings", {"times_bar": 0.9}),  # not a flag
         ("engine/evidence", {"kind": "smuggling"}),
         ("engine/sightings", {"length_m": -1.0}),
         ("engine/sightings", {"moon_phase": 1.5}),
@@ -366,6 +380,8 @@ def test_learning_columns_are_optional_but_checked():
         "engine/looks",
         "engine/maps",
         "engine/forecast",
+        "engine/findings",
+        "engine/places",
         "engine/evidence",
         "engine/behaviours",
         "engine/shapes",

@@ -300,6 +300,8 @@ reads:
   engine/regions: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, engine]
   engine/maps: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]
   engine/forecast: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #612
+  engine/findings: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #598
+  engine/places: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #611
   engine/evidence: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]
   engine/behaviours: [x0, y0, region_bbox, engine]   # #603
   engine/shapes: [x0, y0, region_bbox, engine]

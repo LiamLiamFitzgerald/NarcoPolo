@@ -335,6 +335,13 @@ _COLUMNS = [
 ]
 
 
+def chance_rate(looks: pd.DataFrame, per_region_year: float) -> float:
+    """Share of tests of one kind that chance alone may flag: per_region_year false alarms per region, shared equally
+    by the kinds, over the years the looks span."""
+    days = pd.to_datetime(looks["date"])
+    return per_region_year * ((days.max() - days.min()).days + 1) / 365.25 / len(KINDS)
+
+
 def table(
     looks: pd.DataFrame,
     regions: pd.Series,
@@ -363,8 +370,7 @@ def table(
     per_region_year false alarms are shared equally by the four over the years the looks span.
     """
     days = pd.to_datetime(looks["date"])
-    years = ((days.max() - days.min()).days + 1) / 365.25
-    rate = per_region_year * years / len(KINDS)
+    rate = chance_rate(looks, per_region_year)
     if rate * n_shuffles < 1:
         raise ValueError(f"{n_shuffles} redraws cannot resolve a false-alarm rate of {rate:.2g}")
     seen = looks["exposure"] * looks["p_detect"] * season
