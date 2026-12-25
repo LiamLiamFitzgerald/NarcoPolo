@@ -105,6 +105,20 @@ def same_day(y, mu, centres, reach_km: float) -> np.ndarray:
     return factor(best.x)  # pyright: ignore[reportAttributeAccessIssue]
 
 
+def same_day_looks(
+    lk: pd.DataFrame, regions: pd.Series, reach_km: float
+) -> tuple[np.ndarray, float]:
+    """(own times its region's same_day factor, per look; clumpiness of the sea's days once that is known).
+    lk: columns region, day, y and own (expected from the known layers and the region's own average)."""
+    sea = lk.groupby(["day", "region"])[["y", "own"]].sum().unstack(fill_value=0.0)
+    names = sea["own"].columns
+    at = pd.DataFrame([centroid(str(c)) for c in regions.index], index=regions.index)
+    factor = same_day(sea["y"], sea["own"], at.groupby(regions).mean().loc[names], reach_km)
+    row = sea.index.get_indexer(pd.Index(lk["day"]))
+    own = lk["own"].to_numpy() * factor[row, names.get_indexer(pd.Index(lk["region"]))]
+    return own, clumpiness(sea["y"], sea["own"].to_numpy() * factor)
+
+
 def _redraw(mu, clump: float, size, rng: np.random.Generator) -> np.ndarray:
     """Counts with mean mu and variance (1 + clump) x mu: chance alone, with boats as clumpy as normal traffic."""
     return rng.poisson(rng.gamma(np.asarray(mu) / clump, clump, size) if clump else mu, size)
@@ -415,20 +429,7 @@ def table(
         still=looks.get("y_fixed", 0.0),
         own=expected["mu_known"] + expected["mu_residual"],
     )
-    sea = lk.groupby(["day", "region"])[["y", "own"]].sum().unstack(fill_value=0.0)
-    where = np.array([centroid(str(c)) for c in regions.index])
-    centres = pd.DataFrame(where, index=regions.index).groupby(regions).mean()
-    names = sea["own"].columns
-    factor = pd.DataFrame(
-        same_day(sea["y"], sea["own"], centres.loc[names], same_day_reach_km), sea.index, names
-    )
-    lk["on_day"] = (
-        lk["own"]
-        * factor.to_numpy()[
-            sea.index.get_indexer(pd.Index(lk["day"])), names.get_indexer(pd.Index(lk["region"]))
-        ]
-    )
-    clump = clumpiness(sea["y"], sea["own"] * factor)
+    lk["on_day"], clump = same_day_looks(lk, regions, same_day_reach_km)
     rows = []
     for name, g in lk.groupby("region"):
         cell = g.groupby("cell_id")[["y", "own", "still"]].sum()
