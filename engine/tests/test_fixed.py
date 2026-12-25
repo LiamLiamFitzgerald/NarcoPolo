@@ -27,7 +27,7 @@ def _cluster(w, lk):
     region = pd.Series("sea", index=w.cells["cell_id"], name="region_id")
     model = layers.fit(lk, region, SPLIT, 0.9, prior_rate=0.5)
     mu = layers.expected(model, lk, region)
-    out = evidence.table(lk, region, mu, [30.0], [3], 0.1, 199, np.random.default_rng(0))
+    out = evidence.table(lk, region, mu, [30.0], [3], 0.1, 199, np.random.default_rng(0), 20)
     return out.set_index("kind").loc["cluster"], mu
 
 

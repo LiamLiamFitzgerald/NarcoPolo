@@ -57,7 +57,8 @@ def test_a_busy_summer_everywhere_is_not_a_burst_but_one_regions_own_is():
         m = layers.fit(looks, regions, SPLIT, 0.9, 0.5, yearly=yearly)
         t = evidence.table(
             looks, regions, layers.expected(m, looks, regions), [29.53], [5], 0.1, 199,
-            np.random.default_rng(0), season=layers.season(m, looks),
+            np.random.default_rng(0), 1e-3,  # no neighbours (#673): this is about the season
+            season=layers.season(m, looks),
         )  # fmt: skip
         return t[t["kind"] == "burst"].set_index("region_id")["flag"]
 

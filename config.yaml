@@ -362,6 +362,7 @@ engine:                       # engine v2, minimum version (docs/specs/engine.md
   min_looks_trusted: 60       # TODO(P1): looked days over the whole period before a cell's residual is shown (design v2, "Maps to look at"); a season needs its share (#652)
   periods_days: [7, 14.77, 29.53, 30.44, 365.25]  # week, spring-neap, lunar month, mean calendar month, year
   fold_windows_days: [3, 5]   # #492 (Liam, 22 Dec): burst lengths tried when phase-folding; a starting value, as in the toys
+  same_day_reach_km: 20       # #673: how far a region's good or bad day reaches its neighbours when judging bursts and rhythm. Of 10, 20, 40 km and everywhere, 20 explained the training days best in 3 of 4 tries
   false_alarms_per_region_year: 0.01  # #492 (Liam, 22 Dec): a starting value until a patrol service names its budget; sets every threshold
   null_shuffles: 999          # redraws per region for each null threshold, as p6's permutation test
   fixed:                      # #581: things that never move
