@@ -248,6 +248,33 @@ What boats do and where, from AIS alone (#603). Nothing here enters the fit or t
 - **Sparse behaviours need longer periods.** On West Cork cargo, 30 days is enough for stopped ships (about 4 shapes). Ships under way break into about 130 pieces, 60% of them one cell; over a year the main lane is one shape with three quarters of the hours.
 - **The three config values are `null`** until Liam decides them, and only this stage raises.
 
+## Forecast (#612)
+
+`engine/forecast`: per view, cell and day, what a full radar look is expected to hold on each of the next `engine.forecast_days` days.
+
+- **Known layers** go forward by a cell's usual AIS hours, the residual by the cell's rate and the time of year.
+- **Neighbours lend evidence** (#609). A cell's rate starts halfway (geometric mean) between its region's rate and what the cells around it hold, its own count left out. How far "around" reaches is learned from the training days: 3 to 6 km on West Cork, 2 to 6 km elsewhere.
+- **For planning only.** Never use it for maps or evidence: a busy neighbourhood would explain part of its own hotspot.
+- **Held out, against the best forecaster before it** (`engine, cells from region` without a season), all days after the cutoff, 90% by weeks and by cells above 0 in every row but Donegal without AIS by cells (-0.3 to 15):
+
+  | | West Cork, Aug / Nov 2025 / Feb 2026 | Donegal | Rías Baixas | Gibraltar | Holland |
+  | --- | --- | --- | --- | --- | --- |
+  | All boats | +82 / +68 / +71 | +17 | +214 | +230 | +229 |
+  | Without AIS | +22 / +23 / +23 | +7 | +20 | +72 | +76 |
+
+  The form was chosen on West Cork; the other coasts were not looked at before.
+- **The next seven days**, 24 starts two weeks apart from 20 Dec 2025, refitted each time, no gap after the cutoff. Log-likelihood ahead of each rival (90% redrawing weeks):
+
+  | Rival | All boats (750 seen) | Without AIS (242 seen) |
+  | --- | --- | --- |
+  | same as last week, per region | +308 (239 to 382) | +78 (54 to 103) |
+  | same week last year, per region | +320 (241 to 401) | +169 (96 to 260) |
+  | the old pipeline's EWMA | +875 (695 to 1057) | +526 (385 to 686) |
+  | each cell's own average | +37 (20 to 56) | +26 (11 to 42) |
+
+  Knowing each day's real AIS hours would add 45 more for all boats and 3 without AIS.
+- **Do its ranges hold?** For one region over one week, yes: 87.5% of 320 region-weeks fall inside a 90% range in both views. **For the whole sea at once, no**: 3 of 8 weeks fell outside it (2 of 8 without AIS), because good and bad weeks hit everywhere together and nothing here knows the weather.
+
 ## Held-out scoreboard (#567)
 
 `make score` (`validate/score.py`) fits every model in `MODELS` on the first half of `engine/looks` and scores the second by Poisson log-likelihood. `uv run python -m validate.score 2025-08-28 2026-02-26` tries other cutoffs. **A change to the model must beat the `engine` row**; add the new model as one entry.

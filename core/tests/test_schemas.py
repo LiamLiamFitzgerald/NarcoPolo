@@ -66,6 +66,15 @@ VALID = {
         ais_hours=1.5,
     ),
     "engine/regions": row(cell_id="2000_0_0", region_id="r1"),
+    "engine/forecast": row(
+        view="no_ais",
+        cell_id="2000_0_0",
+        date=pd.Timestamp("2026-11-28").date(),
+        known=0.001,
+        residual=0.02,
+        residual_lo=0.01,
+        residual_hi=0.03,
+    ),
     "engine/maps": row(
         view="all",
         cell_id="2000_0_0",
@@ -313,6 +322,7 @@ def test_every_schema_has_a_valid_example():
         ("engine/maps", {"view": "ais"}),
         ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
         ("engine/maps", {"season": "winter"}),
+        ("engine/forecast", {"residual_lo": 1.0}),  # above residual_hi
         ("engine/evidence", {"kind": "smuggling"}),
         ("engine/sightings", {"length_m": -1.0}),
         ("engine/sightings", {"moon_phase": 1.5}),
@@ -355,6 +365,7 @@ def test_learning_columns_are_optional_but_checked():
         "coverage/weather_daily",
         "engine/looks",
         "engine/maps",
+        "engine/forecast",
         "engine/evidence",
         "engine/behaviours",
         "engine/shapes",
