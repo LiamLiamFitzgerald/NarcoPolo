@@ -220,6 +220,23 @@ def test_burst_score_against_the_rest_of_the_region():
     )
 
 
+def test_boats_counted_in_fractions_score_and_never_get_a_free_flag():
+    """Our own scenes weigh each detection by p_boat, so sums do not come out even: a window with every boat of the
+    region in it left a hair below 0 outside, and no score. A region with half a boat in all had a bar of 0."""
+    rng = np.random.default_rng(10)
+    days, even = np.arange(140.0), np.ones(140)
+    for _ in range(50):
+        y = np.where(days % 7 == 3, rng.uniform(0.05, 0.9, 140), 0.0)
+        for drop_best in (False, True):
+            f = fold(days, y, even, [7.0], WINDOWS, drop_best)
+            assert np.isfinite(f.llr) and f.llr > 0
+        y = np.where((days >= 30) & (days < 62), rng.uniform(0.05, 0.9, 140), 0.0)
+        assert np.isfinite(burst(days, y, even).llr)
+    y = np.where(days == 50, 0.4, 0.0)
+    assert 0 < burst(days, y, even).llr < burst_threshold(days, y, even, 0.05, 199, rng)
+    assert null_threshold(days, y, even, [7.0], WINDOWS, 0.05, 199, rng) > 0
+
+
 def test_burst_threshold_holds_its_false_alarm_rate():
     """On null worlds, regions above their own 5% threshold: 2-9% (200 regions)."""
     rng = np.random.default_rng(5)

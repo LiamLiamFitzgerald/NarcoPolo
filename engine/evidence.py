@@ -5,6 +5,7 @@ residual did, at a threshold set on worlds with nothing planted.
 """
 
 from dataclasses import dataclass
+from math import ceil
 
 import numpy as np
 import pandas as pd
@@ -88,7 +89,9 @@ def _share_excess(seen: np.ndarray, share: np.ndarray, total) -> np.ndarray:
     """Elementwise score of `seen` of the region's `total` detections falling where a `share` of them belongs, against
     all the rest (Kulldorff's conditional form): y log(y/m) + (Y - y) log((Y - y)/(Y - m)) with m = Y share, where
     y > m, else 0. The total is given, so a burst cannot raise the normal it is judged against (#568)."""
-    rest = total - seen
+    rest = np.maximum(
+        total - seen, 0
+    )  # s1 counts boats in fractions: adding up may leave a hair below 0
     if np.issubdtype(
         np.asarray(seen).dtype, np.integer
     ):  # whole counts, as redraws are: several times faster
@@ -197,13 +200,14 @@ def null_threshold(
 ) -> float:
     """The fold llr this region exceeds by chance at `rate`: the (1 - rate) quantile of fold().llr over
     n_shuffles redraws: its own number of detections dealt out again over its look days (_deal).
+    Detections counted in fractions (s1) are rounded up, so the last part of a boat never lowers the bar.
 
     Not a circular shift of (y, mu): sliding a series in time keeps its rhythm, and fold searches every phase, so a
     real burst scores as high in its own null (#490). This null is only as good as mu and clump: a normal set
     too low raises false alarms.
     """
     d, seen, want = _daily(days, y, mu)
-    total, share = round(seen.sum()), want / want.sum()
+    total, share = ceil(seen.sum()), want / want.sum()
     if not total:
         return 0.0
     grid, inside = _windows(d, periods, windows)
@@ -239,7 +243,7 @@ def burst_threshold(
     """The burst llr this region exceeds by chance at `rate`: its own number of detections, dealt out again over its
     look days in proportion to mu (_deal)."""
     d, seen, want = _daily(days, y, mu)
-    total, share = round(seen.sum()), want / want.sum()
+    total, share = ceil(seen.sum()), want / want.sum()
     if not total:
         return 0.0
     drawn = _deal(share, total, clump, n_shuffles, rng)
@@ -335,6 +339,13 @@ _COLUMNS = [
 ]
 
 
+def chance_rate(looks: pd.DataFrame, per_region_year: float) -> float:
+    """Share of tests of one kind that chance alone may flag: per_region_year false alarms per region, shared equally
+    by the kinds, over the years the looks span."""
+    days = pd.to_datetime(looks["date"])
+    return per_region_year * ((days.max() - days.min()).days + 1) / 365.25 / len(KINDS)
+
+
 def table(
     looks: pd.DataFrame,
     regions: pd.Series,
@@ -363,8 +374,7 @@ def table(
     per_region_year false alarms are shared equally by the four over the years the looks span.
     """
     days = pd.to_datetime(looks["date"])
-    years = ((days.max() - days.min()).days + 1) / 365.25
-    rate = per_region_year * years / len(KINDS)
+    rate = chance_rate(looks, per_region_year)
     if rate * n_shuffles < 1:
         raise ValueError(f"{n_shuffles} redraws cannot resolve a false-alarm rate of {rate:.2g}")
     seen = looks["exposure"] * looks["p_detect"] * season

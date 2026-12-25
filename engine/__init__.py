@@ -4,7 +4,8 @@ Expected detections in a look = (known layers + residual) x exposure x p_detect.
 AIS-labelled boats; the residual starts from one prior that is the same everywhere. Every stage passes on a
 likelihood or a probability, never a rank.
 
-Stages: looks -> regions -> layers (joint fit) -> sightings + maps + evidence + forecast. `python -m engine` runs them on everything up to the
+Stages: looks -> regions -> layers (joint fit) -> sightings + maps + evidence + forecast -> findings (flags in
+words, every place in one category). `python -m engine` runs them on everything up to the
 snapshot date.
 """
 
@@ -17,7 +18,7 @@ from core import io
 from core.config import Config, load
 from core.grid import centroid
 from core.split import Split
-from engine import evidence, forecast, layers, looks, maps, regions, sightings
+from engine import evidence, findings, forecast, layers, looks, maps, regions, sightings
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +66,12 @@ def run(split: Split) -> None:
     io.write_stage("engine/evidence", found, provenance)
     next_week = forecast.ahead(lk, region, models, split, cfg["interval"], e["forecast_days"])
     io.write_stage("engine/forecast", next_week, provenance)
+    share = e["false_alarms_per_region_year"] / found["view"].nunique()
+    said = findings.explain(found, record, lk, region, evidence.chance_rate(lk, share))
+    io.write_stage("engine/findings", said, provenance)
+    io.write_stage("engine/places", findings.places(found, grid, lk, region), provenance)
+    for line in said.itertuples():
+        log.info("%.2fN %.2fE: %s", line.lat, line.lon, line.text)
     for view, rows in found.groupby("view"):
         log.info("%s: %d of %d tests unusual: worth checking", view, rows["flag"].sum(), len(rows))
 

@@ -248,6 +248,23 @@ What boats do and where, from AIS alone (#603). Nothing here enters the fit or t
 - **Sparse behaviours need longer periods.** On West Cork cargo, 30 days is enough for stopped ships (about 4 shapes). Ships under way break into about 130 pieces, 60% of them one cell; over a year the main lane is one shape with three quarters of the hours.
 - **The three config values are `null`** until Liam decides them, and only this stage raises.
 
+## Flags in words, places in categories
+
+- **`engine/findings`** (#598): one row per flagged test, strongest first, with where, how many boats, how many without AIS, on how many days, the cargo hours there, how far over the bar, and how often chance alone would pass it. It always ends with "worth checking" and never says why the boats were there.
+- **`engine/places`** (#611): every looked-at cell gets exactly one category per view, over the whole period. The first that fits:
+
+  | Category | When | Goes to |
+  | --- | --- | --- |
+  | `unnamed_pattern` | in a flagged cluster, or a region flagged for excess or a rhythm | patrol |
+  | `odd_day` | a boat was seen there during its region's flagged burst | analyst |
+  | `not_enough_looks` | fewer looks than `min_looks_trusted` | request an image, never a patrol |
+  | `named_pattern` | boats seen, and known layers and listed objects explain more than the residual | nobody |
+  | `quiet` | looked at often enough, nothing stands out | nobody |
+
+- **A regular visitor can never become "named"**: only a known layer does that.
+- **`quiet` is not "empty".** On West Cork 1,511 of 2,748 boats lie in quiet cells: ordinary for their area, not explained. Only 31 are in cells their cargo traffic explains.
+- **Not done:** categories per season or month, and a watch list with its own bar. `times_bar` and the scores in `engine/evidence` say what came close.
+
 ## Forecast (#612)
 
 `engine/forecast`: per view, cell and day, what a full radar look is expected to hold on each of the next `engine.forecast_days` days.

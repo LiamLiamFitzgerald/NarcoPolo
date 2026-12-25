@@ -431,6 +431,31 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             lambda df: df["residual_lo"] <= df["residual_hi"], error="residual_lo > residual_hi"
         ),
     ),
+    "engine/findings": _schema(  # #598: one row per flagged test, in words
+        {
+            "view": _in("all", "no_ais"),
+            "region_id": pa.Column(str, nullable=False),
+            "kind": _in("excess", "cluster", "burst", "recurrence"),
+            "lon": _num(),
+            "lat": _num(),
+            "km2": _num(ge=0),  # of the squares the flag is about, land in them included
+            "boats": _num(int, ge=1),
+            "times_bar": _num(ge=1),  # score over threshold
+            "text": pa.Column(str, nullable=False),
+        },
+        _unique("view", "region_id", "kind"),
+    ),
+    "engine/places": _schema(  # #611: every looked-at cell in exactly one category per view
+        {
+            "view": _in("all", "no_ais"),
+            "cell_id": pa.Column(str, nullable=False),
+            "category": _in(
+                "unnamed_pattern", "odd_day", "not_enough_looks", "named_pattern", "quiet"
+            ),
+            "boats": _num(ge=0),
+        },
+        _unique("view", "cell_id"),
+    ),
     "engine/forecast": _schema(  # #612: what a full look at the cell is expected to hold on a coming day; for planning only
         {
             "view": _in("all", "no_ais"),
