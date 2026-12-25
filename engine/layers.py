@@ -303,6 +303,11 @@ def _posterior(place, y, known_rate, seen, n_places: int, mean, shape: float):
     return r, edge, log_density, logsumexp(log_density, axis=1) + step[0]
 
 
+def log_likelihood(place, y, known_rate, seen, n_places: int, mean, shape: float) -> float:
+    """How well a gamma prior (its mean per place, one shape) explains every place's looks, up to a constant."""
+    return float(_posterior(place, y, known_rate, seen, n_places, mean, shape)[3].sum())
+
+
 def learn_prior(place, y, known_rate, seen, n_places: int, mean=None) -> tuple[float, float]:
     """(shape, mean) of the gamma that best explains every place's looks at once: how often a place is quiet and how
     far the busy ones stand out (#629). One prior for all of them, so no place gets a normal of its own to hide in.

@@ -25,7 +25,7 @@ from core import io
 from core.config import load
 from core.grid import parent
 from core.split import Split
-from engine import layers
+from engine import forecast, layers
 from engine.looks import views
 from forecast import ewma
 
@@ -153,6 +153,16 @@ def engine_cells_by_region(
     return _engine_cells(train, test, regions, split, by_region=True)
 
 
+def engine_forecast(
+    train: pd.DataFrame, test: pd.DataFrame, regions: pd.Series, split: Split
+) -> np.ndarray:
+    """engine.forecast's cell rates (#609, #612): region and neighbours together, told each day's AIS as the others are."""
+    model = _engine_fit(train, regions, split)
+    cells = forecast.cell_rates(model, train, regions, load(io.CONFIG_PATH)[0]["interval"])
+    residual = test["cell_id"].map(cells["rate"]) * layers.season(model, test)
+    return ((layers.known_rate(model, test) + residual) * _seen(test)).to_numpy()
+
+
 MODELS: dict[str, Model] = {
     "one rate": flat,
     "rate per region": per_region,
@@ -161,6 +171,7 @@ MODELS: dict[str, Model] = {
     "engine": engine_regions,
     "engine, cell map": engine_cells,
     "engine, cells from region": engine_cells_by_region,
+    "engine, forecast": engine_forecast,
 }
 
 

@@ -431,6 +431,21 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             lambda df: df["residual_lo"] <= df["residual_hi"], error="residual_lo > residual_hi"
         ),
     ),
+    "engine/forecast": _schema(  # #612: what a full look at the cell is expected to hold on a coming day; for planning only
+        {
+            "view": _in("all", "no_ais"),
+            "cell_id": pa.Column(str, nullable=False),
+            "date": _date(),
+            "known": _num(ge=0),
+            "residual": _num(ge=0),
+            "residual_lo": _num(ge=0),
+            "residual_hi": _num(ge=0),
+        },
+        _unique("view", "cell_id", "date"),
+        pa.Check(
+            lambda df: df["residual_lo"] <= df["residual_hi"], error="residual_lo > residual_hi"
+        ),
+    ),
     "engine/sightings": _schema(  # #604: one row per detection counted in engine/looks; empty = no source for it
         {
             "cell_id": pa.Column(str, nullable=False),
