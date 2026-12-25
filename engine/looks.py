@@ -10,13 +10,14 @@ curve in reports/detect_prob.json averaged over the length mix; gfw: 1, by the u
 day, every size, matched to AIS or not), y_fixed (those at a listed fixed object and without
 an AIS match, #581), y_no_ais (all those without an AIS match, #582: empty where a boat's match is
 unknown, no column where the source never says), then one column per known layer, named as in config
-engine.known_layers: the AIS vessel-hours of its vessel types in the cell that day. Cell-days with no usable pass have no row (Design
+engine.known_layers: the AIS vessel-hours of its vessel types in the cell that day, or averaged over the cells around it. Cell-days with no usable pass have no row (Design
 principle 4).
 """
 
 import json
 import logging
 import os
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from core.detect_prob import mean_p
 from core.grid import FINE, cell_ids, centroid
 from core.split import Split
 from engine import fixed, gfw
+from engine.behaviours import speed_range
 
 log = logging.getLogger(__name__)
 _DAY = ["cell_id", "date"]
@@ -65,15 +67,15 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
 
     presence = io.read_stage("reference/presence_2km")
     presence = presence.assign(date=pd.to_datetime(presence["date"]).dt.date)
-    layers = {
-        name: presence[presence["vessel_type"].isin(types)]
-        for name, types in cfg["engine"]["known_layers"].items()
-    }
-    if empty := [name for name, rows in layers.items() if rows.empty]:
-        raise ValueError(f"reference/presence_2km has no rows for known layers: {', '.join(empty)}")
+    layers, dates = {}, []
+    for name, spec in cfg["engine"]["known_layers"].items():
+        rows, own = _layer(presence, spec, cfg["engine"]["stopped_below_kn"])
+        if rows.empty:
+            raise ValueError(f"reference/presence_2km has no rows for known layer {name}")
+        layers[name] = rows
+        dates.append((own.min(), own.max()))
     # days every layer has data for: outside a layer's own dates its hours are unknown, not 0
-    lo = max(rows["date"].min() for rows in layers.values())
-    hi = min(rows["date"].max() for rows in layers.values())
+    lo, hi = max(a for a, _ in dates), min(b for _, b in dates)
     known = passes["date"].between(lo, hi)
     if not known.all():
         log.warning(
@@ -84,7 +86,9 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         raise ValueError(f"no usable radar pass before {split.cutoff} with AIS data ({lo} to {hi})")
 
     looks = passes.groupby(_DAY, as_index=False)[["exposure", "seen"]].sum()
-    hours = {name: rows.groupby(_DAY)["hours"].sum() for name, rows in layers.items()}
+    hours = {
+        name: _hours(rows, cfg["engine"]["known_layers"][name]) for name, rows in layers.items()
+    }
     for name, daily in {"y": y, "y_fixed": y_fixed, **hours}.items():
         looks = looks.join(daily.rename(name), on=_DAY).fillna({name: 0.0})  # looked, none seen
     looks["p_detect"] = looks["seen"] / looks["exposure"]
@@ -105,6 +109,54 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         looks["y_no_ais"] = no_ais.reindex(at, fill_value=0.0).to_numpy()
         counts.append("y_no_ais")
     return looks[[*_DAY, "exposure", "p_detect", *counts, "y_fixed", *layers]], dets
+
+
+def _layer(
+    presence: pd.DataFrame, spec: Sequence | Mapping, stopped_below_kn: float
+) -> tuple[pd.DataFrame, pd.Series]:
+    """(presence rows of one known layer, the dates its vessel types have data for). spec: from config
+    engine.known_layers, a list of vessel types (any speed, in the cell itself) or vessel_types, moving, around."""
+    if not isinstance(spec, Mapping):
+        rows = presence[presence["vessel_type"].isin(spec)]
+        return rows, rows["date"]
+    if set(spec) != {"vessel_types", "moving", "around"} or not isinstance(spec["moving"], bool):
+        raise ValueError(
+            f"a known layer needs vessel_types, moving (true or false) and around: {spec}"
+        )
+    rows = presence[presence["vessel_type"].isin(spec["vessel_types"])]
+    moving = {}
+    for label in rows["speed_bin"].unique():
+        slow, fast = speed_range(label)
+        if slow < stopped_below_kn < fast:
+            raise ValueError(f"speed_bin {label!r} straddles engine.stopped_below_kn")
+        moving[label] = slow >= stopped_below_kn
+    return rows[rows["speed_bin"].map(moving).eq(spec["moving"])], rows["date"]
+
+
+def _hours(rows: pd.DataFrame, spec: Sequence | Mapping) -> pd.Series:
+    """A known layer's hours per cell and day; with `around`, the average over the sea cells that many cells each way,
+    the cell itself included. Hours outside the sea cells of reference/cells are left out of it."""
+    here = rows.groupby(_DAY)["hours"].sum()
+    reach = spec["around"] if isinstance(spec, Mapping) else 0
+    if not reach:
+        return here
+    cells = io.read_stage("reference/cells")
+    sea = cells.loc[cells["level"] == FINE, "cell_id"]
+    at = np.array([[int(v) for v in c.split("_")[1:]] for c in sea])
+    steps = range(-reach, reach + 1)
+    near = pd.concat(
+        [
+            pd.DataFrame({"from": sea.to_numpy(), "ix": at[:, 0] + a, "iy": at[:, 1] + b})
+            for a in steps
+            for b in steps
+        ]
+    )
+    # each pair of a sea cell and a sea cell within reach
+    near = near.merge(pd.DataFrame({"cell_id": sea.to_numpy(), "ix": at[:, 0], "iy": at[:, 1]}))
+    size = near.groupby("cell_id").size()
+    spread = here.reset_index().rename(columns={"cell_id": "from"}).merge(near, on="from")
+    total = spread.groupby(_DAY)["hours"].sum()
+    return total / size.reindex(total.index.get_level_values("cell_id")).to_numpy()
 
 
 def views(looks: pd.DataFrame) -> dict[str, pd.DataFrame]:

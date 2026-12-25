@@ -348,8 +348,14 @@ engine:                       # engine v2, minimum version (docs/specs/engine.md
   gfw_grid_deg: 0.01          # step of the grid GFW rounds radar positions to, read off the data-ireland-eu release (#562)
   gfw_blind_m: 1000           # #646: GFW reports no radar detection within 1 km of shore: https://globalfishingwatch.org/our-apis/documentation/docs/v3/general-api-doc/data-caveats
   gfw_margin_m: 400000        # #562: detections this far around the region show each pass along most of its track
-  known_layers:                # looks column (must end in _hours): AIS vessel types it adds up. Fitted together (#584)
-    ais_hours: [cargo, carrier]   # as p4.presence_vessel_types (#239). Add fishing_hours: [fishing] once #583's download exists
+  stopped_below_kn: 2         # GFW's slowest speed bin: a ship in it is taken as stopped, in any other as moving
+  # looks column (must end in _hours): AIS vessel types whose hours it adds up, at any speed or only moving ones or not, in the
+  # cell or averaged over the sea cells up to `around` cells away. Fitted together (#584). AIS gives one position an hour,
+  # so a moving ship's echo is often in a neighbouring cell (#671). Add fishing_hours: [fishing] once #583's download exists
+  known_layers:
+    stopped_hours: {vessel_types: [cargo, carrier], moving: false, around: 0}   # types as p4.presence_vessel_types (#239)
+    moving_hours: {vessel_types: [cargo, carrier], moving: true, around: 0}
+    moving_around_hours: {vessel_types: [cargo, carrier], moving: true, around: 1}
   residual_prior_rate: 0.5    # boats per looked day, the prior of each region's residual, the same everywhere. #492 (Liam, 22 Dec): a starting value, weak because a region has thousands of looks. Cells learn theirs (#629)
   n_regions: 40               # #492 (Liam, 22 Dec): a starting value
   forecast_days: 7            # #612: days ahead (design v2, layer 6: one to seven days)

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from core import io
 from core.config import load
 from core.grid import centroid
 from core.schemas import check
@@ -21,7 +22,7 @@ VISITOR, PARTY, LANE, THIN = "2000_3_3", "2000_12_3", "2000_3_12", "2000_12_12"
 def sea():
     """16 x 16 cells, a look every second day for two years, 0.005 boats per look. Planted: a boat without AIS every
     week at one spot, 14 boats on one day at another, a cargo lane with AIS, and a cell looked at 20 times."""
-    cfg = load()[0]
+    cfg = load(io.CONFIG_PATH)[0]
     cfg = {**cfg, "engine": {**cfg["engine"], "n_regions": 4, "null_shuffles": 999}}
     rng = np.random.default_rng(0)
     ids = [f"2000_{i}_{j}" for i in range(16) for j in range(16)]

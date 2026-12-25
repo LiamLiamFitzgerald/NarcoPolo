@@ -77,15 +77,9 @@ def build(
 
 
 def _activity(speed_bin: str, cuts: Sequence[float]) -> str:
-    """stopped, slow or under_way for a GFW speed label in knots ("<2", "2-4", "8+", ">25")."""
+    """stopped, slow or under_way for a GFW speed label."""
     stopped, under_way = cuts
-    parts = re.fullmatch(
-        r"<(?P<top>\d+)|(?P<lo>\d+)-(?P<hi>\d+)|>(?P<over>\d+)|(?P<plus>\d+)\+", speed_bin
-    )
-    if not parts:
-        raise ValueError(f"unknown speed_bin label {speed_bin!r}")
-    lo = float(parts["lo"] or parts["over"] or parts["plus"] or 0)
-    hi = float(parts["hi"] or parts["top"] or "inf")
+    lo, hi = speed_range(speed_bin)
     if hi <= stopped:
         return "stopped"
     if lo >= under_way:
@@ -93,6 +87,17 @@ def _activity(speed_bin: str, cuts: Sequence[float]) -> str:
     if lo >= stopped and hi <= under_way:
         return "slow"
     raise ValueError(f"speed_bin {speed_bin!r} straddles a cut-off in {list(cuts)}")
+
+
+def speed_range(speed_bin: str) -> tuple[float, float]:
+    """Knots (from, to) of a GFW speed label: "<2", "2-4", "8+" or ">25"."""
+    parts = re.fullmatch(
+        r"<(?P<top>\d+)|(?P<lo>\d+)-(?P<hi>\d+)|>(?P<over>\d+)|(?P<plus>\d+)\+", speed_bin
+    )
+    if not parts:
+        raise ValueError(f"unknown speed_bin label {speed_bin!r}")
+    lo = float(parts["lo"] or parts["over"] or parts["plus"] or 0)
+    return lo, float(parts["hi"] or parts["top"] or "inf")
 
 
 def _pieces(c: pd.DataFrame, share: float) -> np.ndarray:

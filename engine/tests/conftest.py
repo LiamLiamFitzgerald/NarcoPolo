@@ -1,6 +1,7 @@
 """Empty data roots and a config the engine can run on, for tests that go through stage files."""
 
 import json
+import re
 
 import pytest
 import shapely
@@ -33,6 +34,15 @@ def roots(tmp_path, monkeypatch):
     return tmp_path
 
 
+def one_known_layer(text: str) -> str:
+    """config.yaml with all cargo hours in the cell as the only known layer; test_known_layers.py covers the real ones."""
+    out, n = re.subn(
+        r"(\n  known_layers:\n)(?:    .*\n)+", r"\1    ais_hours: [cargo, carrier]\n", text
+    )
+    assert n == 1
+    return out
+
+
 def region_holds_the_cells():
     """The tests' hand-made cells (2000_3_4 and around) lie just west of the real region: move its edge past them."""
     text = io.CONFIG_PATH.read_text()
@@ -46,3 +56,13 @@ def open_sea_spots(cells, land=None):
     spots = gfw_spots(cells, land, cfg["region_bbox"], cfg["engine"]["gfw_grid_deg"])
     io.write_stage("reference/gfw_spots", spots, "simulated")
     return spots
+
+
+@pytest.fixture(scope="session", autouse=True)
+def worlds_have_one_layer(tmp_path_factory):
+    """sim/worlds.py plants one cargo layer, ais_hours, so tests that read the config see that one."""
+    path = tmp_path_factory.mktemp("config") / "config.yaml"
+    path.write_text(one_known_layer(io.CONFIG_PATH.read_text()))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(io, "CONFIG_PATH", path)
+        yield
