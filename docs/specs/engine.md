@@ -106,6 +106,11 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 - **`p_detect` needs a length mix.** The curve in `reports/detect_prob.json` is averaged over `detect_prob.length_weights`. That is null until #365 sources one, and `looks.build` raises until then. The curve covers boats under 24 m; for larger ships `beta` absorbs the difference in level, but not in how wind affects them.
 - **Rough passes are not looks.** Two usable passes on one day are one row: exposures add up, `p_detect` is their exposure-weighted mean.
 - **AIS hours of 0 mean "none seen"** only on days the presence data covers. Looks outside that range are dropped and logged.
+- **Days on which AIS matching failed** (`looks.unmatched_days`, #676). GFW says of each boat whether it matched an AIS signal; 31% do not. On five days in 2026 (21 Jan, 1 Aug, 19 Aug, 24 Sep, 18 Oct) 33 of 34 do not, where chance gives about 0.4 such days in two years. On days with every boat unmatched, 43% of those boats lie beside a broadcasting cargo ship, as matched boats do (40%); on other days 12% of unmatched ones do. So the ships were transmitting and the source failed to match them.
+  - Such a day leaves the view without AIS whole, empty cells too, and stays in the view of all boats. `matched` is then unknown in the sightings. The log names the days.
+  - A day counts only if its unmatched share is so high that `engine.unmatched_days_by_chance` such days are expected in the whole record, and an unmatched boat lies beside a broadcasting ship. A day of truly dark boats far from any ship stays in. Days with five boats or fewer can never be caught, so some false "no AIS" boats remain.
+  - On West Cork the view without AIS goes from 2 flags to 3: one region had been held at its bar by the noise of those days.
+- **After 30 June 2026 radar sees about 23% more boats per look** than in the same months of 2025 (more than a third more without AIS, before the days above are left out). The satellites' tracks moved then. It is not double passes: every look is one pass. Whether there were more boats or the new tracks see better, this data cannot say. Burst, spell and recurrence allow for it, because they compare each day with the neighbours' day (#673); excess and cluster compare places, not dates, so a change everywhere does not touch them.
 
 ## Two radar sources
 
