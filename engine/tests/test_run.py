@@ -22,7 +22,7 @@ PERIODS, WINDOWS = [7.0, 14.77, 29.53], [3, 5]
 def _table(w, expected, per_region_year, seed=0):
     rng = np.random.default_rng(seed)
     out = evidence.table(
-        w.looks, w.truth["regions"], expected, PERIODS, WINDOWS, per_region_year, 999, rng
+        w.looks, w.truth["regions"], expected, PERIODS, WINDOWS, per_region_year, 999, rng, 20
     )
     return check("engine/evidence", out)
 

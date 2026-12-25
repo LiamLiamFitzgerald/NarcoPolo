@@ -248,7 +248,7 @@ def boats_seen(
 class View:
     """One view of the looks (engine.looks.views) as judge fitted it, and evidence.table's tests of one region in it.
 
-    The AIS weight, the season and the sea's clumpiness stay as fitted without the plant; the region's own average and the sea's
+    The AIS weight, the season, the neighbours' good and bad days and the sea's clumpiness stay as fitted without the plant; the region's own average and the sea's
     average move with it. at: position in the full looks of each look of this view."""
 
     def __init__(
@@ -280,9 +280,10 @@ class View:
         for r, at in self.rows.items():
             names, code = np.unique(looks["cell_id"].iloc[at].to_numpy(str), return_inverse=True)
             self.cells[r] = names, code, np.array([centroid(c) for c in names]).T
-        daily = pd.DataFrame({"r": region, "d": self.day, "y": self.y, "own": own})
-        daily = daily.groupby(["r", "d"]).sum()
-        self.clump = evidence.clumpiness(daily["y"], daily["own"])
+        lk = pd.DataFrame({"region": region, "day": self.day, "y": self.y, "own": own})
+        reach = cfg["engine"]["same_day_reach_km"]
+        on_day, self.clump = evidence.same_day_looks(lk, regions, reach)
+        self.today = np.divide(on_day, own, out=np.ones(len(own)), where=own > 0)
 
     def _own(self, r: str, add: np.ndarray) -> np.ndarray:
         """Expected detections per look of region r from the known layers and the region's own average."""
@@ -313,8 +314,9 @@ class View:
         y, own, still = self.y[at] + add, self._own(r, add), self.still[at].sum()
         names, _, xy = self.cells[r]
         best = evidence.scan(xy[0], xy[1], self._per_cell(r, y), self._per_cell(r, own))
+        on_day = own * self.today[at]
         turn = evidence.fold(
-            self.day[at], y, own, e["periods_days"], e["fold_windows_days"], drop_best=True
+            self.day[at], y, on_day, e["periods_days"], e["fold_windows_days"], drop_best=True
         )
         excess = evidence.residual_llr(
             y.sum() - still, self.known[at].sum() - still, self._sea_mean(r, add.sum())
@@ -322,7 +324,7 @@ class View:
         return [
             {"kind": "excess", "llr": excess},
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(names[best.cells])},
-            {"kind": "burst", "llr": evidence.burst(self.day[at], y, own).llr},
+            {"kind": "burst", "llr": evidence.burst(self.day[at], y, on_day).llr},
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days},
         ]
 
@@ -348,11 +350,19 @@ class View:
                 x, y = self.cells[r][2]
                 bar = evidence.scan_threshold(x, y, self._per_cell(r, own), *draw)
             elif kind == "burst":
-                bar = evidence.burst_threshold(day, self.y[at] + add, own, *draw, self.clump)
+                bar = evidence.burst_threshold(
+                    day, self.y[at] + add, own * self.today[at], *draw, self.clump
+                )
             else:
                 fold = (e["periods_days"], e["fold_windows_days"])
                 bar = evidence.null_threshold(
-                    day, self.y[at] + add, own, *fold, *draw, drop_best=True, clump=self.clump
+                    day,
+                    self.y[at] + add,
+                    own * self.today[at],
+                    *fold,
+                    *draw,
+                    drop_best=True,
+                    clump=self.clump,
                 )
             self.store[key] = bar
         return self.store[key]

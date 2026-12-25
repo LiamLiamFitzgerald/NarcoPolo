@@ -105,6 +105,7 @@ def judge(
                 e["false_alarms_per_region_year"] / len(views),
                 e["null_shuffles"],
                 rng,
+                e["same_day_reach_km"],
                 view,
                 layers.season(models[view], seen),
             )

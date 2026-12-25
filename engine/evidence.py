@@ -80,6 +80,45 @@ def clumpiness(y, mu) -> float:
     return float(np.exp(best.x))  # pyright: ignore[reportAttributeAccessIssue]
 
 
+def same_day(y, mu, centres, reach_km: float) -> np.ndarray:
+    """How busy each region (column) should have been on each day (row), judged by what the others showed that day, as
+    a factor on mu (#673). Rough seas and the satellite's own good and bad days cover several regions at once.
+
+    Neighbours count exp(-distance / reach_km); a region never counts for itself, so its own burst cannot hide itself.
+    How far the factor follows them is learned from all days together. Each region's total stays what mu says."""
+    y, mu, at = np.asarray(y, float), np.asarray(mu, float), np.asarray(centres, float)
+    near = np.exp(-np.hypot(*(at[:, None] - at[None]).transpose(2, 0, 1)) / (reach_km * 1000))
+    np.fill_diagonal(near, 0)
+    seen, want = y @ near, mu @ near
+
+    def factor(log_pull: float) -> np.ndarray:
+        f = (np.exp(log_pull) + seen) / (np.exp(log_pull) + want)
+        with np.errstate(invalid="ignore"):
+            return np.nan_to_num(f * mu.sum(axis=0) / (f * mu).sum(axis=0), nan=1.0)
+
+    def loss(log_pull: float) -> float:
+        return -float(
+            xlogy(y, factor(log_pull)).sum()
+        )  # totals are fixed, so only the shape counts
+
+    best = minimize_scalar(loss, bounds=(np.log(1e-2), np.log(1e4)), method="bounded")
+    return factor(best.x)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def same_day_looks(
+    lk: pd.DataFrame, regions: pd.Series, reach_km: float
+) -> tuple[np.ndarray, float]:
+    """(own times its region's same_day factor, per look; clumpiness of the sea's days once that is known).
+    lk: columns region, day, y and own (expected from the known layers and the region's own average)."""
+    sea = lk.groupby(["day", "region"])[["y", "own"]].sum().unstack(fill_value=0.0)
+    names = sea["own"].columns
+    at = pd.DataFrame([centroid(str(c)) for c in regions.index], index=regions.index)
+    factor = same_day(sea["y"], sea["own"], at.groupby(regions).mean().loc[names], reach_km)
+    row = sea.index.get_indexer(pd.Index(lk["day"]))
+    own = lk["own"].to_numpy() * factor[row, names.get_indexer(pd.Index(lk["region"]))]
+    return own, clumpiness(sea["y"], sea["own"].to_numpy() * factor)
+
+
 def _redraw(mu, clump: float, size, rng: np.random.Generator) -> np.ndarray:
     """Counts with mean mu and variance (1 + clump) x mu: chance alone, with boats as clumpy as normal traffic."""
     return rng.poisson(rng.gamma(np.asarray(mu) / clump, clump, size) if clump else mu, size)
@@ -355,6 +394,7 @@ def table(
     per_region_year: float,
     n_shuffles: int,
     rng: np.random.Generator,
+    same_day_reach_km: float,
     view: str = "all",
     season: float | np.ndarray = 1.0,
 ) -> pd.DataFrame:
@@ -368,7 +408,9 @@ def table(
 
     Detections at listed fixed objects (y_fixed, #581) stay out of excess and cluster. Each object's rate is fitted to
     its own count, so over all looks it has no excess, and leaving it in would only drown boats beside it. Burst and
-    recurrence keep them: a busy week at a buoy still counts. looks must be the ones the model was fitted on. season: layers.season of each look; expected holds it already, and the
+    recurrence keep them: a busy week at a buoy still counts. Those two also expect more on days when the neighbours
+    ran high (same_day, reach same_day_reach_km). looks must be the ones the model was fitted on.
+    season: layers.season of each look; expected holds it already, and the
     sea's average follows it too, so a busy summer everywhere is no region's excess or burst (#591).
 
     per_region_year false alarms are shared equally by the four over the years the looks span.
@@ -387,15 +429,14 @@ def table(
         still=looks.get("y_fixed", 0.0),
         own=expected["mu_known"] + expected["mu_residual"],
     )
-    daily = lk.groupby(["region", "day"])[["y", "own"]].sum()
-    clump = clumpiness(daily["y"], daily["own"])
+    lk["on_day"], clump = same_day_looks(lk, regions, same_day_reach_km)
     rows = []
     for name, g in lk.groupby("region"):
         cell = g.groupby("cell_id")[["y", "own", "still"]].sum()
         cell = cell[["y", "own"]].sub(cell["still"], axis=0)
         x, y_m = np.array([centroid(str(c)) for c in cell.index]).T
         best = scan(x, y_m, cell["y"], cell["own"])
-        own = (g["day"], g["y"], g["own"])
+        own = (g["day"], g["y"], g["on_day"])
         once = burst(*own)
         turn = fold(*own, periods, windows, drop_best=True)
         still = g["still"].sum()
