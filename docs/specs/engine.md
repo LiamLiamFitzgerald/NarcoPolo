@@ -177,9 +177,11 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
   | | West Cork | Donegal | Rías Baixas | Gibraltar | Holland |
   | --- | --- | --- | --- | --- | --- |
   | Before | 11 + 7 | 8 + 5 | 32 + 21 | 30 + 18 | 41 + 26 |
-  | Now | 13 + 3 | 9 + 7 | 29 + 12 | 41 + 21 | 49 + 37 |
+  | 24 Dec, four tests | 13 + 3 | 9 + 7 | 29 + 12 | 41 + 21 | 49 + 37 |
+  | 25 Dec, five tests (200 each) | 13 + 3 | 7 + 7 | 33 + 11 | 29 + 14 | 50 + 35 |
 
   Holland's and Gibraltar's false-alarm rates were not measured again, so read their extra flags with care.
+- **The rhythm test found the working week, blind** (25 Dec). In Rías Baixas it flags eight regions with every boat counted and one without AIS, all with a 7-day period. In those regions radar saw 14 to 15.5 boats per 1,000 looks from Monday to Thursday, 9 on Friday and about 2 on Saturday and Sunday. Nothing in the engine knows about weekdays. It is a real, repeated human pattern found in real data, though an innocent one: a known layer for local fishing should explain it (#583, #606).
 - **One flag hung on how the regions were drawn.** The open sea south of Baltimore (51.28N 9.24W, 26 boats, 20 without AIS) was flagged in both views on the old regions: 13.8 against a bar of 10.6 without AIS. In its block it scores 8.3 against 10.7, because the block's own average already holds those boats. It is worth a look at best, not a finding.
 - **The false-alarm budget does not hold on busy coasts.** In Holland, *burst* in the full view flags 14% (8 to 23) of regions with `days`, where 2.5% are allowed. One clumpiness for the whole sea, and Poisson for *cluster*, do not fit crowded water.
 - **`clumps` itself breaks there.** It treats touching cells with boats on the same day as one group: at most 6 boats on West Cork, but up to 55 around Gibraltar and 128 in Holland. Moving such blobs makes seas clumpier than real, so 47 and 71 overstate the problem.
