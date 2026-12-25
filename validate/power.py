@@ -345,7 +345,7 @@ class View:
                 x, y = self.cells[r][2]
                 bar = evidence.scan_threshold(x, y, self._per_cell(r, own), *draw)
             elif kind == "burst":
-                bar = evidence.burst_threshold(day, none, own, *draw, self.clump)
+                bar = evidence.burst_threshold(day, self.y[at] + add, own, *draw, self.clump)
             else:
                 fold = (e["periods_days"], e["fold_windows_days"])
                 bar = evidence.null_threshold(

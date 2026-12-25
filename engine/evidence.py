@@ -180,12 +180,25 @@ class Burst:
     length_days: float
 
 
+def _share_excess(seen: np.ndarray, want: np.ndarray, total: float) -> np.ndarray:
+    """Elementwise score of `seen` of the region's `total` detections falling where a share `want` of them is expected,
+    against all the rest (Kulldorff's conditional form): y log(y/m) + (Y - y) log((Y - y)/(Y - m)) where y > m, else 0.
+    The total is given, so a burst cannot raise the normal it is judged against (#568)."""
+    m = np.minimum(total * want, total)
+    rest = total - seen
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = xlogy(seen, seen) - seen * np.log(m) + xlogy(rest, rest) - xlogy(rest, total - m)
+    return np.where((seen > m) & (m > 0), out, 0.0)
+
+
 def burst(days, y, mu) -> Burst:
-    """The one-off stretch of days with the strongest excess (Kulldorff's scan, over time). Windows start on a look
-    day and last 1, 2, 4, ... days, up to half the time watched, so a busy day and a busy season are both found."""
+    """The one-off stretch of days that holds the most detections for its share of what the region was expected to hold
+    (Kulldorff's scan, over time). Windows start on a look day and last 1, 2, 4, ... days, up to half the time watched,
+    so a busy day and a busy season are both found. mu: only its shape over the days counts."""
     d, seen, want = _daily(days, y, mu)
-    spans = _spans(d)
-    llr = np.array([_excess(_within(seen, e), _within(want, e)) for _, e in spans])
+    spans, total = _spans(d), seen.sum()
+    share = want / want.sum()
+    llr = np.array([_share_excess(_within(seen, e), _within(share, e), total) for _, e in spans])
     k, i = np.unravel_index(llr.argmax(), llr.shape)
     return Burst(float(llr[k, i]), float(d[i]), float(spans[k][0]))
 
@@ -193,12 +206,21 @@ def burst(days, y, mu) -> Burst:
 def burst_threshold(
     days, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
 ) -> float:
-    """The burst llr this region exceeds by chance at `rate`, from redraws as in null_threshold."""
-    d, _, want = _daily(days, y, mu)
-    drawn = _redraw(want[:, None], clump, (len(d), n_shuffles), rng)
+    """The burst llr this region exceeds by chance at `rate`: its own number of detections, dealt out again over its
+    look days in proportion to mu, as clumpy as normal traffic (what _redraw's counts are once their total is known)."""
+    d, seen, want = _daily(days, y, mu)
+    total, share = round(seen.sum()), want / want.sum()
+    if not total:
+        return 0.0
+    if clump:
+        chance = rng.gamma(share * total / clump, 1, (n_shuffles, len(d))) + 1e-300  # never all 0
+        chance /= chance.sum(axis=1, keepdims=True)
+    else:
+        chance = np.broadcast_to(share, (n_shuffles, len(d)))
+    drawn = rng.multinomial(total, chance).T
     best = np.zeros(n_shuffles)
     for _, end in _spans(d):
-        got = _count_excess(_within(drawn, end), _within(want, end)[:, None])
+        got = _share_excess(_within(drawn, end), _within(share, end)[:, None], total)
         best = np.maximum(best, got.max(axis=0))
     return float(passed_by_chance(best, rate))
 
