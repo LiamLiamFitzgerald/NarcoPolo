@@ -18,12 +18,13 @@ _WHAT = {
     "excess": "The whole area holds more boats than its cargo traffic and the average of the sea explain",
     "cluster": "One spot is busier than the rest of its area",
     "burst": "One stretch of days was busier than usual for this area",
+    "spell": "One spot was busier than usual for one stretch of days",
     "recurrence": "Boats come back on a regular beat",
 }
 
 
 def _members(row, regions: pd.Series) -> list[str]:
-    """Cells a flagged test is about: the cluster's own, else the whole region."""
+    """Cells a flagged test is about: the spot's own, else the whole region."""
     if isinstance(row.cells, str):
         return row.cells.split()
     return list(regions.index[regions == row.region_id])
@@ -43,7 +44,7 @@ def places(
 
     unnamed_pattern: in a flagged cluster, or in a region flagged for excess or a rhythm. However regular, it stays
         unnamed until a known layer explains it: repeating never makes a pattern innocent.
-    odd_day: a boat was seen there during its region's flagged burst.
+    odd_day: a boat was seen there during its region's flagged burst, or a flagged spell at that spot.
     not_enough_looks: too few looks to say anything (maps' trusted). Worth an image, never a patrol.
     named_pattern: a boat was seen, and the known layers and listed objects explain more of it than the residual.
     quiet: looked at often enough, and nothing stands out.
@@ -58,7 +59,7 @@ def places(
         pattern, odd = pd.Series(False, m.index), pd.Series(False, m.index)
         for row in evidence[(evidence["view"] == view) & evidence["flag"]].itertuples():
             cells = _members(row, regions)
-            if row.kind == "burst":
+            if row.kind in ("burst", "spell"):
                 hit = lk[lk["cell_id"].isin(cells) & (lk["y"] > 0)]
                 odd[hit.loc[_in_window(row, hit["date"]), "cell_id"].unique()] = True
             else:
@@ -93,7 +94,7 @@ def explain(
         seen = sightings[sightings["cell_id"].isin(cells)]
         counted = seen[seen["dark"]] if row.view == "no_ais" else seen
         when = f"on {lk['date'].nunique()} days with a radar pass"
-        if row.kind == "burst":
+        if row.kind in ("burst", "spell"):
             inside = _in_window(row, counted["date"])
             first = pd.Timestamp(row.start_date)
             last = first + pd.Timedelta(days=row.window_days - 1)
