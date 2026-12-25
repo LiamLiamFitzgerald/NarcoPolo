@@ -142,7 +142,8 @@ def _power_block() -> dict[str, Any]:
 # --- #574: plant boats in engine/looks and see what engine.judge finds -------------------------------------------------
 
 # what Sea.test repeats; Sea checks it against judge
-KINDS = ("excess", "cluster", "burst", "recurrence")
+KINDS = evidence.KINDS
+SPOTS = ("cluster", "spell")  # the kinds about a few cells, not the whole region
 PLACES = ("quiet near shore", "quiet open sea", "ordinary", "busy")
 
 
@@ -276,10 +277,12 @@ class View:
         self.model_rate = model.residual.set_index("region_id")["rate"]
         region = looks["cell_id"].map(regions).to_numpy(str)
         self.rows = {str(r): np.flatnonzero(region == r) for r in np.unique(region)}
+        self.visits = {}
         self.cells = {}  # names, which of them each look is in, and centres, in evidence.table's order
         for r, at in self.rows.items():
             names, code = np.unique(looks["cell_id"].iloc[at].to_numpy(str), return_inverse=True)
             self.cells[r] = names, code, np.array([centroid(c) for c in names]).T
+            self.visits[r] = evidence.Visits(self.cells[r][2].T, code, self.day[at])
         lk = pd.DataFrame({"region": region, "day": self.day, "y": self.y, "own": own})
         reach = cfg["engine"]["same_day_reach_km"]
         on_day, self.clump = evidence.same_day_looks(lk, regions, reach)
@@ -309,12 +312,13 @@ class View:
         return np.bincount(self.cells[r][1], values - self.still[self.rows[r]])
 
     def scores(self, r: str, add: np.ndarray) -> list[dict[str, Any]]:
-        """evidence.table's four scores for region r with `add` more detections per look."""
+        """evidence.table's scores for region r with `add` more detections per look."""
         at, e = self.rows[r], self.cfg["engine"]
         y, own, still = self.y[at] + add, self._own(r, add), self.still[at].sum()
         names, _, xy = self.cells[r]
         best = evidence.scan(xy[0], xy[1], self._per_cell(r, y), self._per_cell(r, own))
         on_day = own * self.today[at]
+        stay = self.visits[r].best(y, on_day)
         turn = evidence.fold(
             self.day[at], y, on_day, e["periods_days"], e["fold_windows_days"], drop_best=True
         )
@@ -325,6 +329,7 @@ class View:
             {"kind": "excess", "llr": excess},
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(names[best.cells])},
             {"kind": "burst", "llr": evidence.burst(self.day[at], y, on_day).llr},
+            {"kind": "spell", "llr": stay.llr, "cells": " ".join(names[stay.cells])},
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days},
         ]
 
@@ -335,7 +340,7 @@ class View:
         return evidence.excess_threshold(total, self.rate, self.clump)
 
     def slow_threshold(self, r: str, kind: str, n: float) -> float:
-        """The cluster, burst or recurrence threshold of region r once a plant has added about n detections."""
+        """The cluster, burst, spell or recurrence threshold of region r once a plant has added about n detections."""
         ladder = 2.0 ** np.arange(12)
         step = int(ladder[np.abs(np.log(ladder / n)).argmin()])
         key = (self.name, r, kind, step)
@@ -349,6 +354,10 @@ class View:
             if kind == "cluster":
                 x, y = self.cells[r][2]
                 bar = evidence.scan_threshold(x, y, self._per_cell(r, own), *draw)
+            elif kind == "spell":
+                bar = self.visits[r].threshold(
+                    self.y[at] + add, own * self.today[at], *draw, self.clump
+                )
             elif kind == "burst":
                 bar = evidence.burst_threshold(
                     day, self.y[at] + add, own * self.today[at], *draw, self.clump
@@ -443,13 +452,13 @@ class Sea:
 
     def verdict(self, cell: str, rows: list[dict[str, Any]], every_days: float) -> dict[str, Any]:
         """What a run says about a spot that it did not say without the plant. A flag counts if its region holds the
-        spot; for cluster, if one of its cells is the spot or touches it."""
+        spot; for cluster and spell, if one of its cells is the spot or touches it."""
         r = str(self.regions[cell])
         old = {(q["view"], q["kind"]) for q in self.already[r] if q["flag"] and _covers(q, cell)}
         near = [q for q in rows if (q["view"], q["kind"]) not in old and _covers(q, cell)]
         new = [q for q in near if q["flag"]]
         whole = int((self.regions == r).sum())
-        size = [len(q["cells"].split()) if q["kind"] == "cluster" else whole for q in new]
+        size = [len(q["cells"].split()) if q["kind"] in SPOTS else whole for q in new]
         periods = [q["period_days"] for q in new if q["kind"] == "recurrence"]
         return {
             "found": bool(new),
@@ -469,8 +478,10 @@ def _records(rows: pd.DataFrame) -> list[dict[str, Any]]:
 
 
 def _covers(row: Mapping[str, Any], cell: str) -> bool:
-    if row["kind"] != "cluster":
+    if row["kind"] not in SPOTS:
         return True
+    if not row["cells"]:  # a region without two boats near each other has no spell
+        return False
     here = np.array([int(v) for v in cell.split("_")[1:]])
     group = np.array([[int(v) for v in c.split("_")[1:]] for c in row["cells"].split()])
     return bool((np.abs(group - here).max(axis=1) <= 1).any())
@@ -503,13 +514,14 @@ def summary(plants: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     for key, g in plants.groupby(by, dropna=False):
         n, k = len(g), int(g["found"].sum())
         lo, hi = proportion_confint(k, n, method="wilson")
-        spot_lo, spot_hi = proportion_confint(int(g["cluster"].sum()), n, method="wilson")
+        spot = g[list(SPOTS)].any(axis=1)
+        spot_lo, spot_hi = proportion_confint(int(spot.sum()), n, method="wilson")
         missed, rhythm = g.loc[~g["found"], "score_over_threshold"], g[g["recurrence"]]
         rows.append(
             dict(zip(by, key, strict=True))
             | {"plants": n, "found": k / n, "lo": lo, "hi": hi}
-            # cluster is the only one that points at the spot; the others name a whole region
-            | {"at_the_spot": g["cluster"].mean(), "spot_lo": spot_lo, "spot_hi": spot_hi}
+            # cluster and spell point at the spot; the others name a whole region
+            | {"at_the_spot": spot.mean(), "spot_lo": spot_lo, "spot_hi": spot_hi}
             | {kind: g[kind].mean() for kind in KINDS if kind != "cluster"}
             | {c: g[c].mean() for c in g if str(c).startswith("in_")}
             | {

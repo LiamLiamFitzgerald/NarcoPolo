@@ -31,11 +31,11 @@ from engine.looks import views
 from validate.checks import wilson
 
 NULLS = {
-    "poisson": ("excess", "cluster", "burst", "recurrence"),
-    "clumps": ("excess", "cluster", "burst", "recurrence"),
+    "poisson": ("excess", "cluster", "burst", "spell", "recurrence"),
+    "clumps": ("excess", "cluster", "burst", "spell", "recurrence"),
     # swapping days leaves every cell its real total, so excess and cluster would only repeat the real answer
-    "days": ("burst", "recurrence"),
-    "step": ("excess", "cluster", "burst", "recurrence"),
+    "days": ("burst", "spell", "recurrence"),
+    "step": ("excess", "cluster", "burst", "spell", "recurrence"),
 }
 
 

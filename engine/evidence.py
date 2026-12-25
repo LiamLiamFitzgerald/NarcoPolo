@@ -352,6 +352,135 @@ def _per_cell(y, mu) -> tuple[np.ndarray, np.ndarray]:
     return y, mu
 
 
+@dataclass(frozen=True)
+class Spell:
+    llr: float
+    cells: np.ndarray  # positions in the xy given to Visits
+    start_day: float
+    length_days: float
+
+
+_SPOT_CELLS = (
+    1,
+    2,
+    4,
+    7,
+    12,
+)  # sizes of spot tried: a cell with its nearest, up to about 7 km across
+_SPELL_DAYS = 2 ** np.arange(8)  # 1 to 128 days; a longer stay is a cluster
+
+
+class Visits:
+    """A few boats at one small spot within a few days or weeks: Kulldorff's scan over place and time together (#592).
+    Cluster needs a spot to stay busy and burst needs a whole region to be, so neither sees six boats in one cove.
+
+    A spell scores as the weaker of two answers: more than the spot's share of its region's detections, and more than
+    the stretch's share of the spot's own. Without the second, a spot that is always busy would be a spell as well as
+    a cluster. Totals are held fixed, as for burst. Windows start on a day with a detection, where the best one always
+    does, and need more than one boat."""
+
+    def __init__(self, xy: np.ndarray, cell, days):
+        """One region's looks. xy: cell centres in metres; cell: row in xy of each look, days: its day number."""
+        near = np.argsort(np.hypot(*(xy[:, None] - xy).transpose(2, 0, 1)), axis=1, kind="stable")
+        spots = {tuple(sorted(row[:k])) for k in _SPOT_CELLS if k <= len(xy) for row in near}
+        self.spots = np.zeros((len(spots), len(xy)))
+        for i, members in enumerate(sorted(spots)):
+            self.spots[i, list(members)] = 1
+        # the spots each cell belongs to, one cell after another
+        cells, self.member = np.nonzero(self.spots.T)
+        self.first = np.searchsorted(cells, np.arange(len(xy) + 1))
+        self.days, day = np.unique(np.asarray(days, float), return_inverse=True)
+        code = np.asarray(cell) * len(self.days) + day
+        self.looked, self.row = np.unique(code, return_inverse=True)  # looked (cell, day)
+
+    def _share(self, mu) -> tuple[np.ndarray, np.ndarray]:
+        """(share of the region's detections each looked cell and day should have; the same per spot, added up over
+        the days before each)."""
+        want = np.bincount(self.row, np.asarray(mu, float))
+        if not want.sum() > 0:
+            raise ValueError("expected nothing in any look: check mu")
+        share = want / want.sum()
+        full = np.zeros(self.spots.shape[1] * len(self.days))
+        full[self.looked] = share
+        by_day = self.spots @ full.reshape(-1, len(self.days))
+        return share, np.concatenate([np.zeros((len(by_day), 1)), by_day.cumsum(axis=1)], axis=1)
+
+    def best(self, y, mu) -> Spell:
+        """The strongest spell. y, mu: detections and expectation per look; only mu's shape counts."""
+        seen = np.bincount(self.row, np.asarray(y, float))
+        share, before = self._share(mu)
+        if ((seen > 0) & (share <= 0)).any():
+            raise ValueError("detections in looks that expected none: check mu")
+        hit = np.flatnonzero(seen)
+        if len(hit):
+            llr, spot, start = self._scores(
+                before, np.zeros(len(hit), int), hit, seen[hit], seen.sum()
+            )
+            k, i = np.unravel_index(llr.argmax(), llr.shape)
+            if llr[k, i] > 0:
+                cells = np.flatnonzero(self.spots[spot[i]])
+                return Spell(
+                    float(llr[k, i]), cells, float(self.days[start[i]]), float(_SPELL_DAYS[k])
+                )
+        return Spell(0.0, np.array([], int), float(self.days[0]), 1.0)
+
+    def _scores(
+        self, before, sea, row, boats, total: float
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(score per window length and start; spot and first day of each start). One start per detection and spot that
+        holds it, sorted by redraw, so spots without boats cost nothing. sea: which redraw each detection is in, row:
+        its place in self.looked, boats: how many."""
+        cell, day = np.divmod(self.looked[row], len(self.days))
+        n = self.first[cell + 1] - self.first[cell]  # spots per detection
+        one = np.repeat(np.arange(len(row)), n)
+        spot = self.member[np.arange(n.sum()) + np.repeat(self.first[cell] - n.cumsum() + n, n)]
+        place = sea[one] * len(self.spots) + spot
+        span = (
+            self.days[-1] - self.days[0] + 2 * _SPELL_DAYS[-1]
+        )  # no window reaches the next place
+        when = place * span + self.days[day[one]] - self.days[0]
+        order = np.argsort(when, kind="stable")
+        when, place, spot, one = when[order], place[order], spot[order], one[order]
+        so_far = np.concatenate([[0.0], boats[one].cumsum()])
+        start = day[one]
+        ours = (
+            so_far[np.searchsorted(place, place, "right")] - so_far[np.searchsorted(place, place)]
+        )
+        here = so_far[np.searchsorted(when, when)]
+        llr = np.zeros((len(_SPELL_DAYS), len(when)))
+        for k, length in enumerate(_SPELL_DAYS):
+            got = so_far[np.searchsorted(when, when + length)] - here
+            more = np.flatnonzero(got > 1)  # one boat is no spell, and most windows hold just one
+            end = np.searchsorted(self.days, self.days + length)[start[more]]
+            share = before[spot[more], end] - before[spot[more], start[more]]
+            own = np.minimum(share / before[spot[more], -1], 1)
+            region = _share_excess(got[more], share, total)
+            llr[k, more] = np.minimum(region, _share_excess(got[more], own, ours[more]))
+        return llr, spot, start
+
+    def threshold(
+        self, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
+    ) -> float:
+        """The score this region passes by chance at `rate`: its own number of detections dealt out again over the
+        cells and days it was looked at (_deal)."""
+        total = ceil(float(np.sum(y)))
+        if not total:
+            return 0.0
+        share, before = self._share(mu)
+        best = np.zeros(n_shuffles)
+        for some in np.array_split(
+            np.arange(n_shuffles), ceil(n_shuffles / 100)
+        ):  # keeps memory small
+            drawn = _deal(share, total, clump, len(some), rng).T
+            sea, row = np.nonzero(drawn)
+            llr, *_ = self._scores(before, sea, row, drawn[sea, row].astype(float), total)
+            # starts come sorted by redraw, and each redraw has at least one
+            cell = self.looked[row] // len(self.days)
+            n = np.bincount(sea, self.first[cell + 1] - self.first[cell]).astype(int)
+            best[some] = np.maximum.reduceat(llr.max(axis=0), n.cumsum() - n)
+        return float(passed_by_chance(best, rate))
+
+
 def excess_threshold(mu_total: float, rate: float, clump: float = 0.0) -> float:
     """The residual_llr a region exceeds by chance at most at `rate`. Exact (#651): its total is Poisson(mu_total), or
     as clumpy as _redraw makes it. The third largest of 999 redraws moved the bar by a fifth from run to run."""
@@ -362,7 +491,7 @@ def excess_threshold(mu_total: float, rate: float, clump: float = 0.0) -> float:
     return float(_excess(np.array(most), np.array(mu_total))) * _TIE
 
 
-KINDS = ("excess", "cluster", "burst", "recurrence")
+KINDS = ("excess", "cluster", "burst", "spell", "recurrence")
 _COLUMNS = [
     "view",
     "region_id",
@@ -398,22 +527,23 @@ def table(
     view: str = "all",
     season: float | np.ndarray = 1.0,
 ) -> pd.DataFrame:
-    """engine/evidence rows of one view (looks.views): four questions per region, each against its own redrawn null.
+    """engine/evidence rows of one view (looks.views): five questions per region, each against its own redrawn null.
 
     excess: does the whole region hold more than the known layer plus the sea's average residual (one rate, the same
         everywhere)?
     cluster: does a group of its cells hold more than the region's own average?
     burst: did it hold more than its own average for one stretch of days?
+    spell: did a small spot in it hold more than its share, and more than its own usual, for one stretch of days?
     recurrence: does its activity come back at a regular phase, beyond its own average, even without its best cycle?
 
     Detections at listed fixed objects (y_fixed, #581) stay out of excess and cluster. Each object's rate is fitted to
     its own count, so over all looks it has no excess, and leaving it in would only drown boats beside it. Burst and
-    recurrence keep them: a busy week at a buoy still counts. Those two also expect more on days when the neighbours
+    recurrence keep them: a busy week at a buoy still counts. So does spell. Those three also expect more on days when the neighbours
     ran high (same_day, reach same_day_reach_km). looks must be the ones the model was fitted on.
     season: layers.season of each look; expected holds it already, and the
     sea's average follows it too, so a busy summer everywhere is no region's excess or burst (#591).
 
-    per_region_year false alarms are shared equally by the four over the years the looks span.
+    per_region_year false alarms are shared equally by the five over the years the looks span.
     """
     days = pd.to_datetime(looks["date"])
     rate = chance_rate(looks, per_region_year)
@@ -439,6 +569,10 @@ def table(
         own = (g["day"], g["y"], g["on_day"])
         once = burst(*own)
         turn = fold(*own, periods, windows, drop_best=True)
+        visits = Visits(
+            np.column_stack([x, y_m]), cell.index.get_indexer(pd.Index(g["cell_id"])), g["day"]
+        )
+        stay = visits.best(g["y"], g["on_day"])
         still = g["still"].sum()
         known = g["known"].sum() - still
         total = float(known + g["sea"].sum())
@@ -450,6 +584,10 @@ def table(
             {"kind": "burst", "llr": once.llr, "window_days": once.length_days,
              "start_date": (days.min() + pd.Timedelta(days=once.start_day)).date(),
              "threshold": burst_threshold(*own, rate, n_shuffles, rng, clump)},
+            {"kind": "spell", "llr": stay.llr, "window_days": stay.length_days,
+             "start_date": (days.min() + pd.Timedelta(days=stay.start_day)).date(),
+             "cells": " ".join(cell.index[stay.cells]),
+             "threshold": visits.threshold(g["y"], g["on_day"], rate, n_shuffles, rng, clump)},
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days,
              "phase_days": turn.phase_days, "window_days": turn.window_days, "cycles": turn.cycles,
              "threshold": null_threshold(*own, periods, windows, rate, n_shuffles, rng, drop_best=True, clump=clump)},
