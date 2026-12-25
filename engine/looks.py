@@ -95,6 +95,7 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     looks["p_detect"] = looks["seen"] / looks["exposure"]
     dets = dets.merge(looks[_DAY])
     counts = ["y"]
+    never_says = dets["matched"].isna().all()
     beside = looks.set_index(_DAY)[list(layers)].sum(axis=1).gt(0)
     beside = beside.reindex(pd.MultiIndex.from_frame(dets[_DAY])).to_numpy()
     failed = unmatched_days(dets, beside, cfg["engine"]["unmatched_days_by_chance"])
@@ -107,7 +108,7 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         bad = dets["date"].isin(failed)
         dets["matched"] = dets["matched"].astype("boolean").mask(bad)
     matched = dets["matched"].astype("boolean")
-    if matched.isna().all():
+    if never_says:
         log.warning("%s has no AIS match flag: only the full view, no boats without AIS", source)
     else:
         if unknown := (matched.isna() & ~dets["date"].isin(failed)).sum():
