@@ -113,7 +113,7 @@ def test_the_map_uses_the_prior_learned_from_all_cells(roots, monkeypatch):
     lk.loc[lk.index[::100], "y"] = 1.0
     kept = {}
     monkeypatch.setattr(engine.looks, "with_detections", lambda split: (lk, None))
-    monkeypatch.setattr(engine.sightings, "build", lambda *a: None)
+    monkeypatch.setattr(engine.sightings, "build", lambda *a: pd.DataFrame({"matched": []}))
     monkeypatch.setattr(io, "read_provenance", lambda name: "simulated")
     monkeypatch.setattr(io, "write_stage", lambda name, frame, source: kept.update({name: frame}))
     monkeypatch.setattr(engine, "judge", _judge_without_evidence)
@@ -153,6 +153,9 @@ def test_a_simulated_season_runs_end_to_end(roots):
     seen = io.read_stage("engine/sightings").groupby(["cell_id", "date"])["weight"].sum()
     y = looks.set_index(["cell_id", "date"])["y"]
     assert np.allclose(seen.reindex(y.index, fill_value=0.0), y) and seen.sum() > 0
+    assert len(io.read_stage("engine/places")) == looks["cell_id"].nunique()
+    assert len(io.read_stage("engine/findings")) == found["flag"].sum()
+    assert len(io.read_stage("engine/forecast")) == 7 * looks["cell_id"].nunique()
     known = grid[(grid["season"] == "all") & (grid["known_rate"] > 0)]
     assert len(
         known
