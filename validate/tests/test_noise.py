@@ -99,7 +99,7 @@ def test_the_engine_stays_in_budget_on_noise_and_groups_of_boats_break_it(cfg):
     raise more, or the clumpy scramble could not show that Poisson is too narrow (#559)."""
     lk = known_plus_residual(0, n_days=365, beta=0.05, hotspot_rate=0.5).looks
     target = target_rate(lk, cfg)
-    assert target == pytest.approx(0.05, abs=0.002)
+    assert target == pytest.approx(0.04, abs=0.002)  # five tests share the budget (#592)
     calm = rates(noise_test(lk, SPLIT, cfg, "poisson", 80, 0), target)
     assert (calm["size"] == 960).all()
     assert (calm["rate"] <= target + 3 * np.sqrt(target * (1 - target) / 960)).all(), calm

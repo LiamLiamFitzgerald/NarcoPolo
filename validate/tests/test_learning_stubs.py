@@ -2,8 +2,8 @@ import json
 
 import pytest
 
+from core import io
 from core.config import load
-from core.io import CONFIG_PATH
 from validate.train import fit_site_model, site_model_path
 
 
@@ -24,4 +24,4 @@ def test_model_file_matches_what_fuse_reads(tmp_path, monkeypatch):
         "regimes",
     }
     assert keys <= set(m) <= keys | {"params"}
-    assert m["config_hash"] == load(CONFIG_PATH)[1]
+    assert m["config_hash"] == load(io.CONFIG_PATH)[1]  # the config the run read
