@@ -18,7 +18,7 @@ def _world(seed: int, sine: float, cosine: float) -> tuple[pd.DataFrame, pd.Seri
     w = known_plus_residual(seed, n_days=730, beta=0.05, hotspot_rate=0.5)
     lk = w.looks
     angle = 2 * np.pi * pd.to_datetime(lk["date"]).dt.day_of_year / 365.25
-    wave = np.exp(sine * np.sin(angle) + cosine * np.cos(angle)).to_numpy()
+    wave = np.asarray(np.exp(sine * np.sin(angle) + cosine * np.cos(angle)))
     seen = (lk["exposure"] * lk["p_detect"]).to_numpy()
     mu = (0.05 * lk["ais_hours"].to_numpy() + wave) * seen
     y = np.random.default_rng(seed).poisson(mu).astype(float)
@@ -41,10 +41,10 @@ def test_a_planted_season_comes_back_and_none_stays_none():
     assert np.ptp(flat) < 0.2
 
 
-def test_less_than_a_year_has_no_season():
+def test_a_year_with_months_missing_has_no_season():
     lk, regions, _ = _world(1, 0.3, -0.6)
     day = pd.to_datetime(lk["date"])
-    short = lk[day < day.min() + pd.Timedelta(days=360)]
+    short = lk[day < day.min() + pd.Timedelta(days=330)]
     assert layers.fit(short, regions, SPLIT, 0.9, 0.5).season == (0.0, 0.0, 0.0)
 
 

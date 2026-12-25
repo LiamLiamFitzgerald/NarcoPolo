@@ -53,7 +53,7 @@ def fit(
 
     looks: engine/looks rows. regions: region_id per cell_id. known: the looks columns that are known layers (the keys
     of config engine.known_layers); a missing or all-zero one raises. yearly: learn the sea's season too, from looks that
-    span a year or more (test_season.py).
+    fall in all twelve months (test_season.py).
     Known-answer tests: test_layers.py (residual recovered and not absorbed by the known layers next to it) and
     test_several_layers.py (each of two layers recovered; two copies of one layer reported as tied).
     """
@@ -100,9 +100,7 @@ def fit(
     curve = (0.0, 0.0, 0.0)
     wave = np.ones(len(looks))
     days = pd.to_datetime(looks["date"])
-    if (
-        yearly and (days.max() - days.min()).days >= 364
-    ):  # less than a year cannot tell a season from a trend
+    if yearly and days.dt.month.nunique() == 12:  # nobody can guess a season they have not seen
         for _ in range(20):
             b = given(wave)[1].peak()[0] * unit
             rate = residual_rates(
