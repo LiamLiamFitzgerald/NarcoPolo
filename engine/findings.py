@@ -4,6 +4,7 @@
 A flag says "more boats than expected, worth checking". It never says why they were there, and names no vessel.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -76,9 +77,11 @@ def explain(
     looks: pd.DataFrame,
     regions: pd.Series,
     rate: float,
+    cargo: Sequence[str] = ("ais_hours",),
 ) -> pd.DataFrame:
     """engine/findings rows: one per flagged test, strongest first, with a summary an officer can read. rate: the share
-    of tests that chance alone flags (evidence.chance_rate). Known-answer test: test_findings.py."""
+    of tests that chance alone flags (evidence.chance_rate). cargo: the looks columns that add up to
+    the cargo hours. Known-answer test: test_findings.py."""
     known = sightings["matched"].notna().any()
     dark = sightings["matched"].eq(False).fillna(False).astype(bool)
     sightings = sightings.assign(dark=dark.to_numpy())
@@ -115,7 +118,7 @@ def explain(
             text.append(
                 f"Seen on {len(days)} separate days, {most if days.iloc[0] > 1 else 'one at a time'}."
             )
-        hours = lk[[c for c in lk.columns if c.endswith("_hours")]].to_numpy().sum()
+        hours = lk[list(cargo)].to_numpy().sum()
         text.append(f"Cargo ship hours there on those days: {hours:,.0f}.")
         text.append(
             f"The score is {row.llr / row.threshold:.1f} times the bar; chance alone passes it in 1 test in {1 / rate:,.0f}."

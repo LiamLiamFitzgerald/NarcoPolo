@@ -10,6 +10,7 @@ snapshot date.
 """
 
 import logging
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -67,7 +68,9 @@ def run(split: Split) -> None:
     next_week = forecast.ahead(lk, region, models, split, cfg["interval"], e["forecast_days"])
     io.write_stage("engine/forecast", next_week, provenance)
     share = e["false_alarms_per_region_year"] / found["view"].nunique()
-    said = findings.explain(found, record, lk, region, evidence.chance_rate(lk, share))
+    # a layer averaged over neighbouring cells holds the same ships again
+    here = [k for k, v in e["known_layers"].items() if not (isinstance(v, Mapping) and v["around"])]
+    said = findings.explain(found, record, lk, region, evidence.chance_rate(lk, share), here)
     io.write_stage("engine/findings", said, provenance)
     io.write_stage("engine/places", findings.places(found, grid, lk, region), provenance)
     for line in said.itertuples():
