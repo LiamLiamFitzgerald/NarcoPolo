@@ -276,10 +276,12 @@ class View:
         self.model_rate = model.residual.set_index("region_id")["rate"]
         region = looks["cell_id"].map(regions).to_numpy(str)
         self.rows = {str(r): np.flatnonzero(region == r) for r in np.unique(region)}
-        self.cells = {}  # names, which of them each look is in, and centres, in evidence.table's order
-        for r, at in self.rows.items():
-            names, code = np.unique(looks["cell_id"].iloc[at].to_numpy(str), return_inverse=True)
-            self.cells[r] = names, code, np.array([centroid(c) for c in names]).T
+        # every cell of the sea, in evidence.table's order, without its listed objects
+        self.names, self.code = np.unique(looks["cell_id"].to_numpy(str), return_inverse=True)
+        self.x, self.y_m = np.array([centroid(c) for c in self.names]).T
+        self.cells = {r: np.unique(self.code[at]) for r, at in self.rows.items()}
+        self.cell_y = np.bincount(self.code, self.y - self.still)
+        self.cell_own = np.bincount(self.code, own - self.still)
         lk = pd.DataFrame({"region": region, "day": self.day, "y": self.y, "own": own})
         reach = cfg["engine"]["same_day_reach_km"]
         on_day, self.clump = evidence.same_day_looks(lk, regions, reach)
@@ -304,16 +306,19 @@ class View:
         everywhere = max(0.0, (self.y.sum() + n - self.known.sum()) / seen.sum())
         return everywhere * seen[self.rows[r]]
 
-    def _per_cell(self, r: str, values: np.ndarray) -> np.ndarray:
-        """Sums per cell of region r without its listed objects, as evidence.table scans them."""
-        return np.bincount(self.cells[r][1], values - self.still[self.rows[r]])
+    def _per_cell(self, r: str, values: np.ndarray, sea: np.ndarray) -> np.ndarray:
+        """sea (cell_y or cell_own) with region r's cells replaced by the sums of `values`, one per look of r."""
+        at, mine = self.rows[r], self.cells[r]
+        out = sea.copy()
+        out[mine] = np.bincount(self.code[at], values - self.still[at], len(sea))[mine]
+        return out
 
     def scores(self, r: str, add: np.ndarray) -> list[dict[str, Any]]:
         """evidence.table's four scores for region r with `add` more detections per look."""
         at, e = self.rows[r], self.cfg["engine"]
         y, own, still = self.y[at] + add, self._own(r, add), self.still[at].sum()
-        names, _, xy = self.cells[r]
-        best = evidence.scan(xy[0], xy[1], self._per_cell(r, y), self._per_cell(r, own))
+        seen, want = self._per_cell(r, y, self.cell_y), self._per_cell(r, own, self.cell_own)
+        best = evidence.scan(self.x, self.y_m, seen, want, self.cells[r])
         on_day = own * self.today[at]
         turn = evidence.fold(
             self.day[at], y, on_day, e["periods_days"], e["fold_windows_days"], drop_best=True
@@ -323,7 +328,7 @@ class View:
         )
         return [
             {"kind": "excess", "llr": excess},
-            {"kind": "cluster", "llr": best.llr, "cells": " ".join(names[best.cells])},
+            {"kind": "cluster", "llr": best.llr, "cells": " ".join(self.names[best.cells])},
             {"kind": "burst", "llr": evidence.burst(self.day[at], y, on_day).llr},
             {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days},
         ]
@@ -347,8 +352,8 @@ class View:
             which = [self.cfg["seed"], list(self.rows).index(r), KINDS.index(kind), step]
             draw = (self.rate, e["null_shuffles"], np.random.default_rng(which))
             if kind == "cluster":
-                x, y = self.cells[r][2]
-                bar = evidence.scan_threshold(x, y, self._per_cell(r, own), *draw)
+                mu = self._per_cell(r, own, self.cell_own)
+                bar = evidence.scan_threshold(self.x, self.y_m, mu, *draw, self.cells[r])
             elif kind == "burst":
                 bar = evidence.burst_threshold(
                     day, self.y[at] + add, own * self.today[at], *draw, self.clump

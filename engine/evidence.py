@@ -314,21 +314,28 @@ class Cluster:
     cells: np.ndarray  # positions in the arrays given to scan
 
 
-def scan(x_m, y_m, y, mu) -> Cluster:
-    """The group of neighbouring cells in one region with the strongest excess (Kulldorff's circular scan): each cell
-    with its nearest neighbours, every size up to the whole region. y, mu: detections and expectation per cell."""
-    order = _nearest(x_m, y_m)
+def scan(x_m, y_m, y, mu, centres=None) -> Cluster:
+    """The group of neighbouring cells with the strongest excess (Kulldorff's circular scan): each centre with its
+    nearest neighbours, every size up to the number of centres. y, mu: detections and expectation per cell.
+
+    centres: positions of one region's cells in these arrays, all of them by default. The groups may reach over the
+    region's border, so a hotspot lying on one is not cut in two (#594)."""
+    order = _nearest(x_m, y_m, centres)
     y, mu = _per_cell(y, mu)
     llr = _excess(y[order].cumsum(axis=1), mu[order].cumsum(axis=1))
     centre, size = np.unravel_index(llr.argmax(), llr.shape)
     return Cluster(float(llr[centre, size]), order[centre, : size + 1])
 
 
-def scan_threshold(x_m, y_m, mu, rate: float, n_shuffles: int, rng: np.random.Generator) -> float:
-    """The scan llr this region exceeds by chance at `rate`, from n_shuffles redraws of its detections from
+def scan_threshold(
+    x_m, y_m, mu, rate: float, n_shuffles: int, rng: np.random.Generator, centres=None
+) -> float:
+    """The scan llr these centres exceed by chance at `rate`, from n_shuffles redraws of the detections from
     Poisson(mu). Only as good as mu, as null_threshold."""
-    order = _nearest(x_m, y_m)
-    _, mu = _per_cell(np.zeros(len(order)), mu)
+    order = _nearest(x_m, y_m, centres)
+    _, mu = _per_cell(np.zeros(len(np.asarray(mu))), mu)
+    used, order = np.unique(order, return_inverse=True)  # cells no group reaches need no redraws
+    mu = mu[used]
     drawn = rng.poisson(mu[:, None], (len(mu), n_shuffles))
     best = np.zeros(n_shuffles)
     for near in order:  # one centre at a time keeps memory small in a large region
@@ -337,12 +344,14 @@ def scan_threshold(x_m, y_m, mu, rate: float, n_shuffles: int, rng: np.random.Ge
     return float(passed_by_chance(best, rate))
 
 
-def _nearest(x_m, y_m) -> np.ndarray:
-    """For each cell, every cell of the region from nearest to farthest, itself first."""
+def _nearest(x_m, y_m, centres=None) -> np.ndarray:
+    """For each centre, its as many nearest cells as there are centres, itself first."""
     x, y = np.asarray(x_m, float), np.asarray(y_m, float)
     if not len(x):
         raise ValueError("no cells to scan")
-    return np.argsort(np.hypot(x[:, None] - x, y[:, None] - y), axis=1, kind="stable")
+    at = np.arange(len(x)) if centres is None else np.asarray(centres)
+    far = np.hypot(x[at][:, None] - x, y[at][:, None] - y)
+    return np.argsort(far, axis=1, kind="stable")[:, : len(at)]
 
 
 def _per_cell(y, mu) -> tuple[np.ndarray, np.ndarray]:
@@ -402,7 +411,7 @@ def table(
 
     excess: does the whole region hold more than the known layer plus the sea's average residual (one rate, the same
         everywhere)?
-    cluster: does a group of its cells hold more than the region's own average?
+    cluster: does a group of cells centred in it hold more than their regions' own averages? It may cross a border.
     burst: did it hold more than its own average for one stretch of days?
     recurrence: does its activity come back at a regular phase, beyond its own average, even without its best cycle?
 
@@ -430,12 +439,14 @@ def table(
         own=expected["mu_known"] + expected["mu_residual"],
     )
     lk["on_day"], clump = same_day_looks(lk, regions, same_day_reach_km)
+    cell = lk.groupby("cell_id")[["y", "own", "still"]].sum()
+    cell = cell[["y", "own"]].sub(cell["still"], axis=0)
+    x, y_m = np.array([centroid(str(c)) for c in cell.index]).T
+    home = regions[cell.index].to_numpy()
     rows = []
     for name, g in lk.groupby("region"):
-        cell = g.groupby("cell_id")[["y", "own", "still"]].sum()
-        cell = cell[["y", "own"]].sub(cell["still"], axis=0)
-        x, y_m = np.array([centroid(str(c)) for c in cell.index]).T
-        best = scan(x, y_m, cell["y"], cell["own"])
+        mine = np.flatnonzero(home == name)
+        best = scan(x, y_m, cell["y"], cell["own"], mine)
         own = (g["day"], g["y"], g["on_day"])
         once = burst(*own)
         turn = fold(*own, periods, windows, drop_best=True)
@@ -446,7 +457,7 @@ def table(
             {"kind": "excess", "llr": residual_llr(g["y"].sum() - still, known, g["sea"]),
              "threshold": excess_threshold(total, rate, clump)},
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(cell.index[best.cells]),
-             "threshold": scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng)},
+             "threshold": scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng, mine)},
             {"kind": "burst", "llr": once.llr, "window_days": once.length_days,
              "start_date": (days.min() + pd.Timedelta(days=once.start_day)).date(),
              "threshold": burst_threshold(*own, rate, n_shuffles, rng, clump)},

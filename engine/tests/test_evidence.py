@@ -343,3 +343,34 @@ def test_scan_known_answer_and_loud_failures():
         scan([], [], [], [])
     with pytest.raises(ValueError, match="expected none"):
         scan([0.0], [0.0], [1], [0.0])
+
+
+def test_a_hotspot_on_a_border_is_found_whole_and_false_alarms_hold():
+    """Two regions of 6 x 6 cells side by side, 8 boats in 4 cells across their border, 40 seas at 5% per region.
+    Reaching over the border finds clearly more (#594), and quiet seas flag no more often than allowed."""
+    rng = np.random.default_rng(6)
+    x, y_m = (v.ravel() * 2000.0 for v in np.meshgrid(np.arange(12), np.arange(6)))
+    left, right = np.flatnonzero(x < 12_000), np.flatnonzero(x > 11_000)
+    spot = np.flatnonzero(np.isin(x, (10_000, 12_000)) & np.isin(y_m, (4000, 6000)))
+    mu = np.full(72, 0.3)
+    cross_bar = scan_threshold(x, y_m, mu, 0.05, 999, rng, left)
+    cut_bar = scan_threshold(x[left], y_m[left], mu[left], 0.05, 999, rng)
+    whole = cut = false = 0
+    for _ in range(40):
+        y = rng.poisson(mu)
+        false += sum(scan(x, y_m, y, mu, r).llr > cross_bar for r in (left, right))
+        np.add.at(y, rng.choice(spot, 8), 1)
+        best = scan(x, y_m, y, mu, left)
+        whole += best.llr > cross_bar and len(set(best.cells) & set(spot)) >= 3
+        cut += scan(x[left], y_m[left], y[left], mu[left]).llr > cut_bar
+        assert len(best.cells) <= len(left)
+    assert whole >= 30 and whole >= cut + 5 and false <= 9
+
+
+def test_centres_default_to_every_cell():
+    x, y_m = np.arange(5) * 2000.0, np.zeros(5)
+    y, mu = [0, 0, 6, 4, 0], np.ones(5)
+    assert scan(x, y_m, y, mu).llr == scan(x, y_m, y, mu, np.arange(5)).llr
+    best = scan(x, y_m, y, mu, [2, 1])  # centres in one region, cell 3 in the next
+    assert set(best.cells) == {2, 3} or set(best.cells) == {2}
+    assert len(best.cells) <= 2

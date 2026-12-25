@@ -56,5 +56,4 @@ def test_a_busy_day_everywhere_is_no_regions_burst_and_a_local_one_still_is():
         y[150:152, 5] += 6
         want = mu * same_day(y, mu, AT, 20)
         found += hit(y, want, 5, clumpiness(y, want))
-    print(flat, fair, found)
     assert flat > 30 and fair <= 12 and found >= 9
