@@ -9,7 +9,7 @@ Columns: cell_id, date, exposure (covered sea share of usable passes, summed ove
 curve in reports/detect_prob.json averaged over the length mix; gfw: 1, by the unit above), y (radar detections that
 day, every size, matched to AIS or not), y_fixed (those at a listed fixed object and without
 an AIS match, #581), y_no_ais (all those without an AIS match, #582: empty where a boat's match is
-unknown, no column where the source never says), then one column per known layer, named as in config
+unknown and on satellite tracks where the source's matching failed, no column where the source never says), then one column per known layer, named as in config
 engine.known_layers: the AIS vessel-hours of its vessel types in the cell that day, or averaged over the cells around it. Cell-days with no usable pass have no row (Design
 principle 4).
 """
@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import binom
 from shapely import contains_xy
 
 from core import io
@@ -94,8 +95,27 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     looks["p_detect"] = looks["seen"] / looks["exposure"]
     dets = dets.merge(looks[_DAY])
     counts = ["y"]
+    never_says = dets["matched"].isna().all()
+    blank = np.zeros(len(looks), bool)
+    if "track" in passes:  # gfw only
+        beside = looks.set_index(_DAY)[list(layers)].sum(axis=1).gt(0)
+        beside = beside.reindex(pd.MultiIndex.from_frame(dets[_DAY])).to_numpy()
+        track = dets.assign(hour=dets["time_utc"].dt.hour).merge(
+            passes.drop_duplicates([*_DAY, "hour"]), on=[*_DAY, "hour"], how="left"
+        )["track"]
+        chance = cfg["engine"]["unmatched_by_chance"]
+        failed = unmatched_tracks(track.to_numpy(), dets["matched"], beside, chance)
+        dets["matched"] = dets["matched"].astype("boolean").mask(track.isin(failed).to_numpy())
+        # all their looks, empty cells too: leaving those in would say "looked, no dark boats"
+        gone = passes.loc[passes["track"].isin(failed), _DAY].drop_duplicates()
+        blank = pd.MultiIndex.from_frame(looks[_DAY]).isin(pd.MultiIndex.from_frame(gone))
+        if failed:
+            log.warning(
+                "AIS matching seems to have failed on satellite tracks %s: %d of %d looks left out of the view without AIS",
+                ", ".join(failed), blank.sum(), len(looks),
+            )  # fmt: skip
     matched = dets["matched"].astype("boolean")
-    if matched.isna().all():
+    if never_says:
         log.warning("%s has no AIS match flag: only the full view, no boats without AIS", source)
     else:
         if unknown := matched.isna().sum():
@@ -107,8 +127,30 @@ def with_detections(split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
         no_ais = weight.groupby([dets[c] for c in _DAY]).sum(skipna=False)
         at = pd.MultiIndex.from_frame(looks[_DAY])
         looks["y_no_ais"] = no_ais.reindex(at, fill_value=0.0).to_numpy()
+        looks.loc[blank, "y_no_ais"] = np.nan
         counts.append("y_no_ais")
     return looks[[*_DAY, "exposure", "p_detect", *counts, "y_fixed", *layers]], dets
+
+
+def unmatched_tracks(track, matched, beside, by_chance: float) -> list[str]:
+    """Satellite tracks on which the source failed to match ships to AIS (#676), so that its "no match" means nothing.
+    Per detection, track: the satellite track that saw it; matched; beside: whether a ship of a known layer broadcast AIS in
+    or next to its cell that day.
+
+    A track failed if two shares are both higher than chance allows (by_chance over all tracks): its boats without a
+    match, and those without one among its boats beside a broadcasting ship. The second keeps a track that crosses truly dark
+    boats; the first one that only looks odd near ships. Known-answer test: test_unmatched_tracks.py."""
+    m = pd.Series(np.asarray(matched), dtype="boolean")
+    d = pd.DataFrame({"track": track, "dark": m.eq(False), "beside": beside})[m.notna()].dropna()
+    failed = None
+    for rows in (d, d[d["beside"].astype(bool)]):
+        n = rows.groupby("track")["dark"].agg(["size", "sum"]).astype(int)
+        if n.empty:
+            return []
+        chance = binom.sf(n["sum"] - 1, n["size"], n["sum"].sum() / n["size"].sum())
+        odd = set(n.index[chance < by_chance / d["track"].nunique()])
+        failed = odd if failed is None else failed & odd
+    return sorted(failed or [])
 
 
 def _layer(
@@ -237,8 +279,10 @@ def _from_gfw(cfg: Config, split: Split) -> tuple[pd.DataFrame, pd.DataFrame]:
     )
     # shortcut: a cell is in a pass or not, by its centre; use area shares if 2 km edges ever matter
     rows = [
-        cells[contains_xy(area, centre)].assign(date=day, hour=hour)
-        for day, hour, area in zip(found["date"], found["hour"], found["footprint"], strict=True)
+        cells[contains_xy(area, centre)].assign(date=day, hour=hour, track=track)
+        for day, hour, track, area in found[["date", "hour", "track", "footprint"]].itertuples(
+            index=False
+        )
     ]
     passes = pd.concat(rows, ignore_index=True)
     passes = passes.assign(seen=passes["exposure"])
