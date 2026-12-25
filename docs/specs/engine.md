@@ -33,7 +33,7 @@ Schemas for every engine stage file are in `core/schemas.py`. Config is the `eng
 ## The model
 
 ```
-E[y_look] = (Σ beta[k] · known[k] + r[region]) · exposure · p_detect      every beta >= 0, r >= 0
+E[y_look] = (Σ beta[k] · known[k] + r[region] · season) · exposure · p_detect      every beta >= 0, r >= 0
 r ~ exponential prior with mean engine.residual_prior_rate, identical in every region
 ```
 
@@ -41,6 +41,10 @@ r ~ exponential prior with mean engine.residual_prior_rate, identical in every r
 - **Adding a known layer** (#584). `engine.known_layers` maps a looks column (its name ends in `_hours`) to the AIS vessel types it adds up. The layer becomes one more column in `engine/looks` and one more entry in `Fit.beta`; nothing else changes. A layer with no data raises, and looks outside any layer's own dates are dropped and logged.
 - **Layers too alike to separate are reported.** `Fit.tied` lists the smallest groups where any one layer can go without a noticeable loss but not all together, noticeable meaning past the `interval` point of a likelihood ratio. The run logs a warning; only the group's sum means anything, not each beta.
 - **Betas run a little low** (about 6% in the two-layer test worlds, 11% with one layer), because the residual's prior is never exactly 0 and takes a share of what a layer explains.
+- **One season for the whole sea** (#591): the log of `season` is a yearly sine wave with two weights, averaging 1 over the looks, fitted together with the rest. Sea-wide on purpose: a wave per region could swallow that region's own busy month. Without all twelve months in the looks there is no season. On West Cork every boat runs 0.7 to 1.3 times the usual over the year.
+  - Held out (after 28 Nov 2025): +22 for all boats (7 to 37 by weeks, 13 to 30 by cells) and +10 without AIS (5 to 16; 6 to 14). After 26 Feb 2026: +33 and +15. Two waves do no better.
+  - Elsewhere it is mixed: all boats +49 Rías Baixas, +21 Gibraltar, +11 Holland, -5 Donegal; without AIS +24 Gibraltar, about 0 on the others.
+  - **Tried and left out**, same test, same rule (better at both cutoffs with weeks and with cells redrawn): weekends (-10), moon phase (0), spring tides (-7), distance to coast with usual cargo traffic (-34).
 - **Not absorbed.** A residual hotspot next to a busy AIS ground must stay in the residual. This is the key test.
 - **Two maps, never merged.** *Residual*: looked often, and something is there that no known layer explains → worth checking. *Ignorance*: barely looked → worth looking at (an image, never a patrol). A cell with fewer than `engine.min_looks_trusted` looked days is never shown as unusual. A season needs only its share of them (winter has a fifth of the looks, so about 12 of 60), and starts from its own average over the whole sea instead of the year's (#652, Liam 24 Dec). On the unseen second year that predicts better than the year's average in both views (+7 for all boats, +9 without AIS), and no winter or spring cell was ever trusted before. For all boats one map for the whole year still predicts better than four seasonal ones (by 97): each season has been seen only once.
 - **Maps are per cell** (#488): each cell's residual is estimated from its own looks, with the same learned prior everywhere (#629). The fit stays per region.
@@ -187,6 +191,19 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 - **Thresholds come from each region's own null:** its detections redrawn from Poisson(mu) on its own look days (`null_threshold`), at `engine.false_alarms_per_region_year`. They are never set by hand. *Excess* needs no redraws: its total is Poisson, or a negative binomial when traffic is clumpy, so its bar is exact (#651). Redrawn, it was the third largest of 999 and landed anywhere from 3.8 to 6.1 where the exact bar is 4.6. A circular shift does not work here: it keeps the series' rhythm, and the fold searches every phase (#490).
 - **Small hotspots:** `scan` looks inside each region for the group of neighbouring cells with the strongest excess (Kulldorff's circular scan), with its own redrawn threshold (`scan_threshold`). Judging a region only as a whole hides them: 3 hot cells in 100 were found 45% of the time that way and 94% with the scan, both at 5% false alarms (#488).
 - **Four questions per region and view** (`engine/evidence`, one row each): *excess*, does the region hold more than the known layer plus the sea's average residual, one rate everywhere? *cluster*, does a group of its cells hold more than the region's own average? *burst*, did it hold more than its own average for one stretch of days? *recurrence*, does its activity come back at a regular phase? They share `false_alarms_per_region_year` equally, over both views.
+- **Burst and recurrence hold the region's total fixed** (#568, Kulldorff's conditional form). They ask whether a stretch of days, or a phase, holds more than its share of the boats the region had, and redraw the null by dealing those same boats out again. Before, a burst raised the normal it was judged against, and the residual's prior added about one boat to every region (2,789 expected where 2,748 were seen; without AIS 887 against 846).
+
+  Found at 5% false alarms, planted in half to all of West Cork's regions on the real look days (160 to 480 plants each):
+
+  | Planted | all, before | all, now | no AIS, before | no AIS, now |
+  | --- | --- | --- | --- | --- |
+  | 7 boats in 10 look days | 31% | 40% | 63% | 74% |
+  | 14 boats on one weekday | 1% | 31% | 4% | 70% |
+  | 14 boats every 29.53 days | 64% | 74% | 88% | 95% |
+  | nothing (burst / rhythm) | 3.1% / 2.5% | 5.0% / 6.2% | 2.9% / 1.9% | 3.5% / 4.4% |
+
+  Full noise test, 8 seas per scramble: burst and recurrence together 205 of 3,840 with `poisson`, `clumps` and `step`, 5.3% where 5% is allowed. Planted visits (`validate.power`): places found stay the same, 58% at the spot near shore, but the weekly rhythm is now named for 83% of 24 h stays (14% before) and 28% of 12 h stays (1%).
+- **Cluster stays as it was.** The same form gained nothing there once its redraws were clumpy enough to keep to 5% (7 planted boats: 41% against 52%).
 - **A rhythm must survive without its best cycle** (#601). `fold(drop_best=True)` leaves each cycle out in turn and keeps the weakest score, and the null does the same. Without it, one busy day passed as a yearly rhythm: 21 June 2026, the Round Ireland Race. `cycles` says how many cycles had a detection. A yearly rhythm in two years of data has at most two, so it is weak evidence.
 - **Bursts of any length** (`burst`, part of #592): windows start on a look day and last 1, 2, 4, ... days, up to half the time watched. It works on a whole region, so a burst in a few cells of a large region can still be missed. Against a flat yearly average, a busy summer is a burst until known layers have seasons (#591).
 - **Chance is as clumpy as real traffic** (`clumpiness`, #559). Boats come in groups, so counts scatter more than Poisson: variance (1 + c) x mu, with one c for the whole sea learned from every region's days (0.15 on West Cork). This form fitted better than variance growing with mu squared (log-likelihood -4229 against -4238; Poisson -4250). Excess, burst and recurrence use it; cluster still uses Poisson and stays within budget.
@@ -230,6 +247,33 @@ What boats do and where, from AIS alone (#603). Nothing here enters the fit or t
 - **Following a shape.** It keeps the id of the shape it shares most cells with one period earlier; `cells` and `moved_m` then show it grow and move. `before` and `after` are `same` only when each overlaps nothing else, and `ambiguous` for a split or a merge. A move clear of the old cells reads as `vanished` and `appeared`. So does a place that skips a period: it returns under a new id.
 - **Sparse behaviours need longer periods.** On West Cork cargo, 30 days is enough for stopped ships (about 4 shapes). Ships under way break into about 130 pieces, 60% of them one cell; over a year the main lane is one shape with three quarters of the hours.
 - **The three config values are `null`** until Liam decides them, and only this stage raises.
+
+## Forecast (#612)
+
+`engine/forecast`: per view, cell and day, what a full radar look is expected to hold on each of the next `engine.forecast_days` days.
+
+- **Known layers** go forward by a cell's usual AIS hours, the residual by the cell's rate and the time of year.
+- **Neighbours lend evidence** (#609). A cell's rate starts halfway (geometric mean) between its region's rate and what the cells around it hold, its own count left out. How far "around" reaches is learned from the training days: 3 to 6 km on West Cork, 2 to 6 km elsewhere.
+- **For planning only.** Never use it for maps or evidence: a busy neighbourhood would explain part of its own hotspot.
+- **Held out, against the best forecaster before it** (`engine, cells from region` without a season), all days after the cutoff, 90% by weeks and by cells above 0 in every row but Donegal without AIS by cells (-0.3 to 15):
+
+  | | West Cork, Aug / Nov 2025 / Feb 2026 | Donegal | Rías Baixas | Gibraltar | Holland |
+  | --- | --- | --- | --- | --- | --- |
+  | All boats | +82 / +68 / +71 | +17 | +214 | +230 | +229 |
+  | Without AIS | +22 / +23 / +23 | +7 | +20 | +72 | +76 |
+
+  The form was chosen on West Cork; the other coasts were not looked at before.
+- **The next seven days**, 24 starts two weeks apart from 20 Dec 2025, refitted each time, no gap after the cutoff. Log-likelihood ahead of each rival (90% redrawing weeks):
+
+  | Rival | All boats (750 seen) | Without AIS (242 seen) |
+  | --- | --- | --- |
+  | same as last week, per region | +308 (239 to 382) | +78 (54 to 103) |
+  | same week last year, per region | +320 (241 to 401) | +169 (96 to 260) |
+  | the old pipeline's EWMA | +875 (695 to 1057) | +526 (385 to 686) |
+  | each cell's own average | +37 (20 to 56) | +26 (11 to 42) |
+
+  Knowing each day's real AIS hours would add 45 more for all boats and 3 without AIS.
+- **Do its ranges hold?** For one region over one week, yes: 87.5% of 320 region-weeks fall inside a 90% range in both views. **For the whole sea at once, no**: 3 of 8 weeks fell outside it (2 of 8 without AIS), because good and bad weeks hit everywhere together and nothing here knows the weather.
 
 ## Held-out scoreboard (#567)
 

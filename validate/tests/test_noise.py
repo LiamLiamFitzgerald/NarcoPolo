@@ -70,7 +70,7 @@ def test_swapped_days_stay_whole_and_only_go_where_the_same_cells_were_looked_at
 
 def test_the_step_is_measured_against_last_year_and_put_in_each_view(cfg):
     """#648: three times as many boats every summer, and from July 2026 a planted 1.5 times more with AIS and 2 times
-    without. Only the planted rises come back, and the scramble holds them in an otherwise flat sea."""
+    without. Only the planted rises come back, and the scramble holds them on top of the sea's own season."""
     lk = pd.concat([_whole_days()] * 6, ignore_index=True)
     days = pd.date_range("2025-01-01", periods=720)
     lk["date"] = np.repeat(days.date, 36)
@@ -84,9 +84,10 @@ def test_the_step_is_measured_against_last_year_and_put_in_each_view(cfg):
     assert rise(lk["y"] - lk["y_no_ais"], mu, day, MOVED) == pytest.approx(1.5)
     out = scramble("step", lk, mu, np.random.default_rng(0), MOVED)
     for y, planted, total in ((out["y_no_ais"], 2, dark), (out["y"] - out["y_no_ais"], 1.5, ais)):
-        assert y[after].mean() / y[~after].mean() == pytest.approx(planted, rel=0.05)
+        per = y / mu  # the season every place shares is part of what is expected (#591)
+        assert per[after].mean() / per[~after].mean() == pytest.approx(planted, rel=0.05)
         assert y.sum() == pytest.approx(total.sum(), rel=0.02)
-        assert y[~after & summer].mean() == pytest.approx(y[~after & ~summer].mean(), rel=0.05)
+        assert per[~after & summer].mean() == pytest.approx(per[~after & ~summer].mean(), rel=0.05)
     with pytest.raises(ValueError, match="no step"):
         rise(lk["y"], mu, day, date(2028, 1, 1))
 
