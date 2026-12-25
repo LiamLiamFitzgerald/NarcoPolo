@@ -126,7 +126,8 @@ def _engine_cells(
     cfg, _ = load(io.CONFIG_PATH)
     at = pd.Series(range(len(regions)), index=regions.index)
     known = layers.known_rate(model, train)
-    looks = (train["cell_id"].map(at), train["y"], known, _seen(train), len(at))
+    wave, later = layers.season(model, train), layers.season(model, test)
+    looks = (train["cell_id"].map(at), train["y"], known / wave, _seen(train) * wave, len(at))
     mean = None
     if by_region:
         mean = regions.map(model.residual.set_index("region_id")["rate"]).to_numpy(float)
@@ -134,7 +135,7 @@ def _engine_cells(
     prior = level if mean is None else mean
     rate, _, _ = layers.residual_rates(*looks, cfg["interval"], prior, shape)
     return (
-        (layers.known_rate(model, test) + rate[test["cell_id"].map(at)]) * _seen(test)
+        (layers.known_rate(model, test) + rate[test["cell_id"].map(at)] * later) * _seen(test)
     ).to_numpy()
 
 

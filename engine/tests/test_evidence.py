@@ -113,7 +113,7 @@ def test_fold_finds_the_planted_window_and_uses_the_looks_not_the_days():
     y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
     f = fold(days, y, np.full(100, 0.5), [7.0, 10.0, 13.0], WINDOWS)
     assert (f.period_days, f.phase_days, f.window_days) == (10.0, 3.0, 3.0)
-    assert f.llr == pytest.approx(150 * np.log(150 / 15) - 135)
+    assert f.llr == pytest.approx(150 * np.log(100 / 30))  # all 150 on 30 of 100 even days
     with pytest.raises(ValueError, match="no looks"):
         fold([], [], [], [7.0], WINDOWS)
 
@@ -157,12 +157,27 @@ def test_a_real_rhythm_survives_without_its_best_cycle():
     assert found >= 14
 
 
+def test_a_weekly_rhythm_of_single_boats_is_found():
+    """#568: 1 boat a week on the same weekday over two years, 20 of them seen, on top of 20 scattered ones. Judged
+    against a normal that holds the rhythm itself, such weeks were missed almost every time."""
+    rng, found = np.random.default_rng(7), 0
+    d, mu = np.arange(0.0, 700.0, 2), np.full(350, 20 / 350)
+    for _ in range(20):
+        on = d % 7 == rng.integers(7)
+        y = np.bincount(
+            np.r_[rng.integers(350, size=20), rng.choice(np.flatnonzero(on), 20)], minlength=350
+        )
+        f = fold(d, y, mu, PERIODS, WINDOWS, drop_best=True)
+        found += f.llr > null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng, drop_best=True)
+    assert found >= 14
+
+
 def test_dropping_the_best_cycle_has_a_known_answer():
     """5 extra boats on days 3-5 of every 10, ten cycles: nine are left. One cycle alone scores nothing."""
     days = np.arange(100.0)
     y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
     f = fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True)
-    assert f.llr == pytest.approx(135 * np.log(10) - 121.5) and f.cycles == 10
+    assert f.llr == pytest.approx(135 * np.log(97 / 27)) and f.cycles == 10  # on 27 of 97 days
     y = np.where(days == 50, 9.0, 0.0)
     assert fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True).llr == 0
 

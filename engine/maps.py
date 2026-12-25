@@ -12,7 +12,7 @@ year's average made quiet winter cells look busier than they are (#652).
 import numpy as np
 import pandas as pd
 
-from engine.layers import Fit, known_rate, learn_prior, residual_rates
+from engine.layers import Fit, known_rate, learn_prior, residual_rates, season
 
 _MONTHS = {
     "all": range(1, 13),
@@ -36,7 +36,7 @@ def build(
     """engine/maps rows of one view (looks.views): view, cell_id, season, known_rate, residual_rate, residual_lo, residual_hi, looks, trusted.
 
     Every cell in regions gets a row per season, looked at or not. Rates are activity per looked day (before
-    exposure x p_detect). A cell never looked at that season has an unknown (NaN) known_rate and the prior as its
+    exposure x p_detect); for "all", on a day of average season. A cell never looked at that season has an unknown (NaN) known_rate and the prior as its
     residual. prior_rate and prior_shape (layers.learn_prior) are for "all", and for a season nobody looked in.
     min_looks is for "all"; a season needs the same part of it as the season has of an average cell's looks. looks must be the ones the model was fitted on, or earlier. Known-answer test: test_maps.py.
     """
@@ -44,26 +44,33 @@ def build(
         raise ValueError("looks contain cells that have no region")
     looks = looks.assign(
         known=known_rate(model, looks),
+        wave=season(model, looks),
         seen=looks["exposure"] * looks["p_detect"],
         month=pd.to_datetime(looks["date"]).dt.month,
     )
     order = {cell: i for i, cell in enumerate(regions.index)}
     looks = looks.assign(place=looks["cell_id"].map(order))
     parts = []
-    for season, months in _MONTHS.items():
+    for name, months in _MONTHS.items():
         lk = looks[looks["month"].isin(months)]
         n = np.bincount(lk["place"], minlength=len(order))
-        seen = lk["place"], lk["y"], lk["known"], lk["seen"], len(order)
         prior = prior_shape, prior_rate
-        if season != "all" and len(lk):
-            prior = learn_prior(*seen)
+        if (
+            name == "all"
+        ):  # the whole sea's season divided out: a cell looked at mostly in summer is not busier for it
+            wave = lk["wave"]
+            seen = lk["place"], lk["y"], lk["known"] / wave, lk["seen"] * wave, len(order)
+        else:
+            seen = lk["place"], lk["y"], lk["known"], lk["seen"], len(order)
+            if len(lk):
+                prior = learn_prior(*seen)
         rate, lo, hi = residual_rates(*seen, interval, prior[1], prior[0])
         parts.append(
             pd.DataFrame(
                 {
                     "view": view,
                     "cell_id": regions.index,
-                    "season": season,
+                    "season": name,
                     "known_rate": lk.groupby("place")["known"]
                     .mean()
                     .reindex(range(len(order)))

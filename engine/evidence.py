@@ -84,6 +84,37 @@ def _redraw(mu, clump: float, size, rng: np.random.Generator) -> np.ndarray:
     return rng.poisson(rng.gamma(np.asarray(mu) / clump, clump, size) if clump else mu, size)
 
 
+def _share_excess(seen: np.ndarray, share: np.ndarray, total) -> np.ndarray:
+    """Elementwise score of `seen` of the region's `total` detections falling where a `share` of them belongs, against
+    all the rest (Kulldorff's conditional form): y log(y/m) + (Y - y) log((Y - y)/(Y - m)) with m = Y share, where
+    y > m, else 0. The total is given, so a burst cannot raise the normal it is judged against (#568)."""
+    rest = total - seen
+    if np.issubdtype(
+        np.asarray(seen).dtype, np.integer
+    ):  # whole counts, as redraws are: several times faster
+        n = np.arange(int(np.max(total, initial=0)) + 1)
+        table = xlogy(n, n)
+        parts = table[seen] + table[rest] - table[total]
+    else:
+        parts = xlogy(seen, seen) + xlogy(rest, rest) - xlogy(total, total)
+    tiny = np.finfo(float).tiny  # where a share is 0 or 1 the count beside it is 0 too
+    out = (
+        parts - seen * np.log(np.maximum(share, tiny)) - rest * np.log(np.maximum(1 - share, tiny))
+    )
+    return np.where((seen > total * share) & (share > 0), out, 0.0)
+
+
+def _deal(share, total: int, clump: float, n: int, rng: np.random.Generator) -> np.ndarray:
+    """n redraws (columns) of `total` detections dealt out in proportion to share, as clumpy as normal traffic: what
+    _redraw's counts are once their total is known."""
+    if clump:
+        chance = rng.gamma(share * total / clump, 1, (n, len(share))) + 1e-300  # never all 0
+        chance /= chance.sum(axis=1, keepdims=True)
+    else:
+        chance = np.broadcast_to(share, (n, len(share)))
+    return rng.multinomial(total, chance).T
+
+
 @dataclass(frozen=True)
 class Fold:
     llr: float
@@ -94,13 +125,16 @@ class Fold:
 
 
 def fold(days, y, mu, periods, windows, drop_best: bool = False) -> Fold:
-    """Best phase-folded excess: for each period, phase (1-day steps) and window, the residual_llr of the looks
-    that fall inside the window. days: day number of each look; mu: expected detections without the burst.
+    """Best rhythm: for each period, phase (1-day steps) and window, how far the looks inside the window hold more than
+    their share of the region's detections (_share_excess). days: day number of each look; mu: expected detections
+    without the rhythm, of which only the shape over the days counts.
 
     drop_best: score each trial without its busiest cycle, so one busy day cannot pass as a rhythm (#601)."""
     d, seen, want = _daily(days, y, mu)
     grid, inside = _windows(d, periods, windows)
-    llr = _fold_llr(d, grid, inside, seen[:, None], want, drop_best)[:, 0]
+    if not want.sum() > 0:
+        raise ValueError("expected nothing in any look: check mu")
+    llr = _fold_llr(d, grid, inside, seen[:, None], want / want.sum(), drop_best)[:, 0]
     best = int(llr.argmax())
     period, phase, window = grid[best]
     hit = (inside[best] > 0) & (seen > 0)
@@ -108,12 +142,12 @@ def fold(days, y, mu, periods, windows, drop_best: bool = False) -> Fold:
     return Fold(float(llr[best]), float(period), float(phase), float(window), cycles)
 
 
-def _fold_llr(d, grid, inside, seen, want, drop_best: bool) -> np.ndarray:
-    """Excess of each trial (rows) for each column of seen (look days x worlds)."""
-    score = _count_excess if np.issubdtype(seen.dtype, np.integer) else _excess
+def _fold_llr(d, grid, inside, seen, share, drop_best: bool) -> np.ndarray:
+    """Score of each trial (rows) for each column of seen (look days x worlds)."""
+    total = seen.sum(axis=0)
     if not drop_best:
         got = (inside @ seen).astype(seen.dtype)
-        return score(got, (inside @ want)[:, None])
+        return _share_excess(got, (inside @ share)[:, None], total)
     out = np.zeros((len(grid), seen.shape[1]))
     for i, (period, phase, _) in enumerate(grid):
         at = np.flatnonzero(inside[i])
@@ -122,9 +156,11 @@ def _fold_llr(d, grid, inside, seen, want, drop_best: bool) -> np.ndarray:
         # look days are in order, so each cycle is one run of rows
         first = np.flatnonzero(np.diff((d[at] - phase) // period, prepend=-np.inf))
         got = np.add.reduceat(seen[at], first, axis=0)
-        mu = np.add.reduceat(want[at], first)
-        # leave each cycle out in turn and keep the weakest: no single cycle can carry a rhythm
-        rest = score(got.sum(axis=0) - got, (mu.sum() - mu)[:, None])
+        part = np.add.reduceat(share[at], first)
+        # leave each cycle out in turn, as if it had not been watched, and keep the weakest: no single cycle can carry
+        # a rhythm
+        left = np.maximum(part.sum() - part, 0) / np.maximum(1 - part, np.finfo(float).tiny)
+        rest = _share_excess(got.sum(axis=0) - got, left[:, None], total - got)
         out[i] = rest.min(axis=0)
     return out
 
@@ -160,16 +196,19 @@ def null_threshold(
     clump: float = 0.0,
 ) -> float:
     """The fold llr this region exceeds by chance at `rate`: the (1 - rate) quantile of fold().llr over
-    n_shuffles redraws of its detections around mu, on its own look days, as clumpy as `clump` says (clumpiness).
+    n_shuffles redraws: its own number of detections dealt out again over its look days (_deal).
 
     Not a circular shift of (y, mu): sliding a series in time keeps its rhythm, and fold searches every phase, so a
     real burst scores as high in its own null (#490). This null is only as good as mu and clump: a normal set
     too low raises false alarms.
     """
-    d, _, want = _daily(days, y, mu)
+    d, seen, want = _daily(days, y, mu)
+    total, share = round(seen.sum()), want / want.sum()
+    if not total:
+        return 0.0
     grid, inside = _windows(d, periods, windows)
-    drawn = _redraw(want[:, None], clump, (len(d), n_shuffles), rng)
-    best = _fold_llr(d, grid, inside, drawn, want, drop_best).max(axis=0)
+    drawn = _deal(share, total, clump, n_shuffles, rng)
+    best = _fold_llr(d, grid, inside, drawn, share, drop_best).max(axis=0)
     return float(passed_by_chance(best, rate))
 
 
@@ -180,23 +219,14 @@ class Burst:
     length_days: float
 
 
-def _share_excess(seen: np.ndarray, want: np.ndarray, total: float) -> np.ndarray:
-    """Elementwise score of `seen` of the region's `total` detections falling where a share `want` of them is expected,
-    against all the rest (Kulldorff's conditional form): y log(y/m) + (Y - y) log((Y - y)/(Y - m)) where y > m, else 0.
-    The total is given, so a burst cannot raise the normal it is judged against (#568)."""
-    m = np.minimum(total * want, total)
-    rest = total - seen
-    with np.errstate(divide="ignore", invalid="ignore"):
-        out = xlogy(seen, seen) - seen * np.log(m) + xlogy(rest, rest) - xlogy(rest, total - m)
-    return np.where((seen > m) & (m > 0), out, 0.0)
-
-
 def burst(days, y, mu) -> Burst:
     """The one-off stretch of days that holds the most detections for its share of what the region was expected to hold
     (Kulldorff's scan, over time). Windows start on a look day and last 1, 2, 4, ... days, up to half the time watched,
     so a busy day and a busy season are both found. mu: only its shape over the days counts."""
     d, seen, want = _daily(days, y, mu)
     spans, total = _spans(d), seen.sum()
+    if not want.sum() > 0:
+        raise ValueError("expected nothing in any look: check mu")
     share = want / want.sum()
     llr = np.array([_share_excess(_within(seen, e), _within(share, e), total) for _, e in spans])
     k, i = np.unravel_index(llr.argmax(), llr.shape)
@@ -207,17 +237,12 @@ def burst_threshold(
     days, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
 ) -> float:
     """The burst llr this region exceeds by chance at `rate`: its own number of detections, dealt out again over its
-    look days in proportion to mu, as clumpy as normal traffic (what _redraw's counts are once their total is known)."""
+    look days in proportion to mu (_deal)."""
     d, seen, want = _daily(days, y, mu)
     total, share = round(seen.sum()), want / want.sum()
     if not total:
         return 0.0
-    if clump:
-        chance = rng.gamma(share * total / clump, 1, (n_shuffles, len(d))) + 1e-300  # never all 0
-        chance /= chance.sum(axis=1, keepdims=True)
-    else:
-        chance = np.broadcast_to(share, (n_shuffles, len(d)))
-    drawn = rng.multinomial(total, chance).T
+    drawn = _deal(share, total, clump, n_shuffles, rng)
     best = np.zeros(n_shuffles)
     for _, end in _spans(d):
         got = _share_excess(_within(drawn, end), _within(share, end)[:, None], total)
@@ -320,6 +345,7 @@ def table(
     n_shuffles: int,
     rng: np.random.Generator,
     view: str = "all",
+    season: float | np.ndarray = 1.0,
 ) -> pd.DataFrame:
     """engine/evidence rows of one view (looks.views): four questions per region, each against its own redrawn null.
 
@@ -331,7 +357,8 @@ def table(
 
     Detections at listed fixed objects (y_fixed, #581) stay out of excess and cluster. Each object's rate is fitted to
     its own count, so over all looks it has no excess, and leaving it in would only drown boats beside it. Burst and
-    recurrence keep them: a busy week at a buoy still counts. looks must be the ones the model was fitted on.
+    recurrence keep them: a busy week at a buoy still counts. looks must be the ones the model was fitted on. season: layers.season of each look; expected holds it already, and the
+    sea's average follows it too, so a busy summer everywhere is no region's excess or burst (#591).
 
     per_region_year false alarms are shared equally by the four over the years the looks span.
     """
@@ -340,7 +367,7 @@ def table(
     rate = per_region_year * years / len(KINDS)
     if rate * n_shuffles < 1:
         raise ValueError(f"{n_shuffles} redraws cannot resolve a false-alarm rate of {rate:.2g}")
-    seen = looks["exposure"] * looks["p_detect"]
+    seen = looks["exposure"] * looks["p_detect"] * season
     everywhere = max(0.0, (looks["y"] - expected["mu_known"]).sum() / seen.sum())
     lk = looks.assign(
         region=looks["cell_id"].map(regions),
