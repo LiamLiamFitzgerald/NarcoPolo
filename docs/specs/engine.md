@@ -273,7 +273,7 @@ What boats do and where, from AIS alone (#603). Nothing here enters the fit or t
   | each cell's own average | +37 (20 to 56) | +26 (11 to 42) |
 
   Knowing each day's real AIS hours would add 45 more for all boats and 3 without AIS.
-- **Do its ranges hold?** For one region over one week, yes: 87.5% of 320 region-weeks fall inside a 90% range in both views. **For the whole sea at once, no**: 4 of 8 weeks fell outside it, because good and bad weeks hit everywhere together and nothing here knows the weather.
+- **Do its ranges hold?** For one region over one week, yes: 87.5% of 320 region-weeks fall inside a 90% range in both views. **For the whole sea at once, no**: 3 of 8 weeks fell outside it (2 of 8 without AIS), because good and bad weeks hit everywhere together and nothing here knows the weather.
 
 ## Held-out scoreboard (#567)
 
