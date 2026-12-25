@@ -34,6 +34,18 @@ def test_a_track_over_truly_dark_boats_is_kept():
     assert sum(len(unmatched_tracks(*_sea(s, dark_fleet=True))) for s in range(40)) <= 2
 
 
+def test_a_harmless_difference_between_busy_tracks_is_kept():
+    """Rías Baixas: thousands of boats per track, and one with 8% of its matches lost. Chance cannot explain it, but the
+    matching works."""
+    rng = np.random.default_rng(0)
+    track = np.repeat([f"t{k}" for k in range(20)], 3000)
+    beside = rng.random(len(track)) < 0.6
+    dark = rng.random(len(track)) < np.where(track == "t0", 0.24, 0.16)
+    assert unmatched_tracks(track, ~dark, beside, 0.05) == []
+    broken = rng.random(len(track)) < np.where(track == "t0", 0.7, 0.16)
+    assert unmatched_tracks(track, ~broken, beside, 0.05) == ["t0"]
+
+
 def test_unknown_matches_say_nothing():
     track, matched, beside, chance = _sea(0)
     unknown = pd.Series([None] * len(matched), dtype="boolean")

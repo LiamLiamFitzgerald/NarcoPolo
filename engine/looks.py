@@ -139,7 +139,8 @@ def unmatched_tracks(track, matched, beside, by_chance: float) -> list[str]:
 
     A track failed if two shares are both higher than chance allows (by_chance over all tracks): its boats without a
     match, and those without one among its boats beside a broadcasting ship. The second keeps a track that crosses truly dark
-    boats; the first one that only looks odd near ships. Known-answer test: test_unmatched_tracks.py."""
+    boats; the first one that only looks odd near ships. And most boats beside a ship must have no match: with thousands of
+    boats a harmless difference passes chance too (#680). Known-answer test: test_unmatched_tracks.py."""
     m = pd.Series(np.asarray(matched), dtype="boolean")
     d = pd.DataFrame({"track": track, "dark": m.eq(False), "beside": beside})[m.notna()].dropna()
     failed = None
@@ -150,7 +151,8 @@ def unmatched_tracks(track, matched, beside, by_chance: float) -> list[str]:
         chance = binom.sf(n["sum"] - 1, n["size"], n["sum"].sum() / n["size"].sum())
         odd = set(n.index[chance < by_chance / d["track"].nunique()])
         failed = odd if failed is None else failed & odd
-    return sorted(failed or [])
+    near = d[d["beside"].astype(bool)].groupby("track")["dark"].mean()
+    return sorted(t for t in failed or [] if near[t] > 0.5)
 
 
 def _layer(
