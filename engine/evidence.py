@@ -568,19 +568,28 @@ def against_chance(llr: float, draws, rate: float, n: int, finer: int) -> tuple[
 
     Most scores are nowhere near their bar. Where so many of the first redraws beat llr that its chance cannot be as low
     as `rate` (odds under 1 in 100,000), those few are enough: no flag, and the bar is an estimate from their tail.
-    Near the bar and over it, few redraws lie beyond it and it moves by about a tenth from one set to the next, so both
-    come from a fresh set `finer` times as large (#610)."""
+    Few redraws lie beyond the bar, so it moves by about a tenth from one set to the next: for a score near it both come
+    from a fresh set `finer` times as large (#610). A score far over it needs none; its chance is read off the tail."""
 
     def chance(best) -> float:
         return (1 + int((best >= llr).sum())) / (len(best) + 1)
 
+    def tail(best) -> tuple[float, float]:
+        """(start, mean height) of the largest tenth: beyond it chance falls about exponentially."""
+        start = np.quantile(best, 0.9)
+        return start, (best[best >= start] - start).mean()
+
     best = draws(min(n, _FIRST))
     if n > _FIRST:
         if (best >= llr).sum() > poisson.isf(1e-5, len(best) * rate):
-            tenth = np.quantile(best, 0.9)
-            bar = tenth + (best[best >= tenth] - tenth).mean() * np.log(0.1 / rate)
-            return max(float(bar), llr), chance(best)
+            start, height = tail(best)
+            return max(float(start + height * np.log(0.1 / rate)), llr), chance(best)
         best = np.concatenate([best, draws(n - _FIRST)])
+    bar = float(passed_by_chance(best, rate))
+    if llr > _CLEAR * bar:
+        start, height = tail(best)
+        far = 0.1 * np.exp(-(llr - start) / height) if height > 0 else 1.0
+        return bar, min(chance(best), float(far))
     if finer > 1 and chance(best) < _NEAR * rate:
         best = np.concatenate([draws(n) for _ in range(finer)])
     return float(passed_by_chance(best, rate)), chance(best)
@@ -588,6 +597,7 @@ def against_chance(llr: float, draws, rate: float, n: int, finer: int) -> tuple[
 
 _FIRST = 199  # redraws before a hopeless test stops
 _NEAR = 5  # times the wanted rate: closer to the bar than this gets the larger set
+_CLEAR = 1.3  # times the bar: three times the redraws' own wobble over it, so no larger set could undo the flag
 KINDS = ("excess", "cluster", "burst", "spell", "recurrence")
 _COLUMNS = [
     "view",

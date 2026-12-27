@@ -404,3 +404,16 @@ def test_a_regions_total_has_an_exact_chance():
         score = totals * np.log(totals / 12.0) - totals + 12.0
         chance = np.array([excess_chance(float(y), 12.0, clump) for y in totals])
         assert ((score > bar) == (chance <= 0.01)).all()
+
+
+def test_a_score_far_over_the_bar_is_not_drawn_again_and_its_chance_has_the_right_size():
+    """Exponential scores: 14 has a chance of 1 in 1.2 million, far beyond what 999 redraws can count."""
+    rng, sizes = np.random.default_rng(0), []
+
+    def draws(n):
+        sizes.append(n)
+        return rng.exponential(1.0, n)
+
+    out = np.array([against_chance(14.0, draws, 0.002, 999, 10) for _ in range(100)])
+    assert sizes == [199, 800] * 100 and (out[:, 0] < 14).all()
+    assert abs(np.median(np.log(out[:, 1])) + 14) < 1
