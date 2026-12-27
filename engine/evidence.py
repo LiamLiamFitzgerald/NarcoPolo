@@ -569,10 +569,13 @@ def against_chance(llr: float, draws, rate: float, n: int, finer: int) -> tuple[
     Most scores are nowhere near their bar. Where so many of the first redraws beat llr that its chance cannot be as low
     as `rate` (odds under 1 in 100,000), those few are enough: no flag, and the bar is an estimate from their tail.
     Few redraws lie beyond the bar, so it moves by about a tenth from one set to the next: for a score near it both come
-    from a fresh set `finer` times as large (#610). A score far over it needs none; its chance is read off the tail."""
+    from a fresh set `finer` times as large, or as far as it takes to be sure (#610). A score far over it needs none; its chance is read off the tail."""
 
     def chance(best) -> float:
         return (1 + int((best >= llr).sum())) / (len(best) + 1)
+
+    def hopeless(best) -> bool:
+        return (best >= llr).sum() > poisson.isf(1e-5, len(best) * rate)
 
     def tail(best) -> tuple[float, float]:
         """(start, mean height) of the largest tenth: beyond it chance falls about exponentially."""
@@ -581,7 +584,7 @@ def against_chance(llr: float, draws, rate: float, n: int, finer: int) -> tuple[
 
     best = draws(min(n, _FIRST))
     if n > _FIRST:
-        if (best >= llr).sum() > poisson.isf(1e-5, len(best) * rate):
+        if hopeless(best):
             start, height = tail(best)
             return max(float(start + height * np.log(0.1 / rate)), llr), chance(best)
         best = np.concatenate([best, draws(n - _FIRST)])
@@ -591,7 +594,11 @@ def against_chance(llr: float, draws, rate: float, n: int, finer: int) -> tuple[
         far = 0.1 * np.exp(-(llr - start) / height) if height > 0 else 1.0
         return bar, min(chance(best), float(far))
     if finer > 1 and chance(best) < _NEAR * rate:
-        best = np.concatenate([draws(n) for _ in range(finer)])
+        best = draws(n)
+        for _ in range(finer - 1):
+            if hopeless(best):
+                break
+            best = np.concatenate([best, draws(n)])
     return float(passed_by_chance(best, rate)), chance(best)
 
 
