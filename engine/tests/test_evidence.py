@@ -373,5 +373,5 @@ def test_a_regions_total_has_an_exact_chance():
         bar = excess_threshold(12.0, 0.01, clump)
         totals = np.arange(12, 60)
         score = totals * np.log(totals / 12.0) - totals + 12.0
-        chance = np.array([excess_chance(y, 12.0, clump) for y in totals])
+        chance = np.array([excess_chance(float(y), 12.0, clump) for y in totals])
         assert ((score > bar) == (chance <= 0.01)).all()
