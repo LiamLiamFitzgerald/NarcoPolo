@@ -146,15 +146,30 @@ def _share_excess(seen: np.ndarray, share: np.ndarray, total) -> np.ndarray:
     return np.where((seen > total * share) & (share > 0), out, 0.0)
 
 
-def _deal(share, total: int, clump: float, n: int, rng: np.random.Generator) -> np.ndarray:
-    """n redraws (columns) of `total` detections dealt out in proportion to share, as clumpy as normal traffic: what
-    _redraw's counts are once their total is known."""
+def _deal_places(share, total: int, clump: float, n: int, rng: np.random.Generator) -> np.ndarray:
+    """Where each of `total` detections falls in each of n redraws (rows): the index into share. As clumpy as normal
+    traffic: what _redraw's counts are once their total is known (Dirichlet-multinomial).
+
+    Dealt one by one (Pólya's urn): each detection either falls by share or joins an earlier one, so the work follows
+    the detections, not the many empty places."""
+    edge = np.cumsum(share)
+    at = np.searchsorted(edge, rng.random((n, total)) * edge[-1], side="right")
     if clump:
-        chance = rng.gamma(share * total / clump, 1, (n, len(share))) + 1e-300  # never all 0
-        chance /= chance.sum(axis=1, keepdims=True)
-    else:
-        chance = np.broadcast_to(share, (n, len(share)))
-    return rng.multinomial(total, chance).T
+        i = np.arange(total)
+        joins = rng.random((n, total)) * (total / clump + i) < i
+        # follow each detection to the first one of its group
+        first = np.where(joins, (rng.random((n, total)) * i).astype(int), i)
+        while (first != (up := np.take_along_axis(first, first, axis=1))).any():
+            first = up
+        at = np.take_along_axis(at, first, axis=1)
+    return at
+
+
+def _deal(share, total: int, clump: float, n: int, rng: np.random.Generator) -> np.ndarray:
+    """_deal_places as counts: one row per share, one column per redraw."""
+    at = _deal_places(share, total, clump, n, rng)
+    code = at + np.arange(n)[:, None] * len(share)
+    return np.bincount(code.ravel(), minlength=n * len(share)).reshape(n, len(share)).T
 
 
 @dataclass(frozen=True)
@@ -360,13 +375,8 @@ class Spell:
     length_days: float
 
 
-_SPOT_CELLS = (
-    1,
-    2,
-    4,
-    7,
-    12,
-)  # sizes of spot tried: a cell with its nearest, up to about 7 km across
+# sizes of spot tried: a cell with its nearest, up to about 7 km across
+_SPOT_CELLS = (1, 2, 4, 7, 12)
 _SPELL_DAYS = 2 ** np.arange(8)  # 1 to 128 days; a longer stay is a cluster
 
 
@@ -435,13 +445,12 @@ class Visits:
         one = np.repeat(np.arange(len(row)), n)
         spot = self.member[np.arange(n.sum()) + np.repeat(self.first[cell] - n.cumsum() + n, n)]
         place = sea[one] * len(self.spots) + spot
-        span = (
-            self.days[-1] - self.days[0] + 2 * _SPELL_DAYS[-1]
-        )  # no window reaches the next place
+        # so far apart that no window reaches the next place
+        span = self.days[-1] - self.days[0] + 2 * _SPELL_DAYS[-1]
         when = place * span + self.days[day[one]] - self.days[0]
         order = np.argsort(when, kind="stable")
         when, place, spot, one = when[order], place[order], spot[order], one[order]
-        so_far = np.concatenate([[0.0], boats[one].cumsum()])
+        so_far = np.concatenate([[0], boats[one].cumsum()])
         start = day[one]
         ours = (
             so_far[np.searchsorted(place, place, "right")] - so_far[np.searchsorted(place, place)]
@@ -468,12 +477,11 @@ class Visits:
             return 0.0
         share, before = self._share(mu)
         best = np.zeros(n_shuffles)
-        for some in np.array_split(
-            np.arange(n_shuffles), ceil(n_shuffles / 100)
-        ):  # keeps memory small
-            drawn = _deal(share, total, clump, len(some), rng).T
-            sea, row = np.nonzero(drawn)
-            llr, *_ = self._scores(before, sea, row, drawn[sea, row].astype(float), total)
+        # in parts, to keep memory small
+        for some in np.array_split(np.arange(n_shuffles), ceil(n_shuffles * total / 20_000)):
+            row = _deal_places(share, total, clump, len(some), rng).ravel()
+            sea = np.repeat(np.arange(len(some)), total)
+            llr, *_ = self._scores(before, sea, row, np.ones(len(row), int), total)
             # starts come sorted by redraw, and each redraw has at least one
             cell = self.looked[row] // len(self.days)
             n = np.bincount(sea, self.first[cell + 1] - self.first[cell]).astype(int)
