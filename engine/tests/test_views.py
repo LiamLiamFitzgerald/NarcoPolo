@@ -23,7 +23,7 @@ def cfg():
     """12 regions and a budget of 5% per test over two years with both views, so a few seas are enough.
     Without the yearly rhythm, whose 365 phases take most of the time."""
     out = load(io.CONFIG_PATH)[0]
-    changed = {"n_regions": 12, "false_alarms_per_region_year": 0.2, "null_shuffles": 199}
+    changed = {"n_regions": 12, "false_alarms_per_region_year": 0.2, "null_shuffles": 199, "null_finer": 1}
     return {**out, "engine": {**out["engine"], **changed, "periods_days": [7, 14.77, 29.53]}}
 
 
