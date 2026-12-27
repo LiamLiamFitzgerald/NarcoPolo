@@ -30,6 +30,12 @@ def _members(row, regions: pd.Series) -> list[str]:
     return list(regions.index[regions == row.region_id])
 
 
+def _one_in(chance: float) -> str:
+    return (
+        "fewer than 1 test in 10,000" if chance < 1.5e-4 else f"about 1 test in {1 / chance:,.0f}"
+    )
+
+
 def _in_window(row, date: pd.Series) -> pd.Series:
     """Which dates lie in the stretch a burst test found."""
     start = pd.Timestamp(row.start_date)
@@ -122,7 +128,8 @@ def explain(
         hours = lk[list(cargo)].to_numpy().sum()
         text.append(f"Cargo ship hours there on those days: {hours:,.0f}.")
         text.append(
-            f"The score is {row.llr / row.threshold:.1f} times the bar; chance alone passes it in 1 test in {1 / rate:,.0f}."
+            f"The score is {row.llr / row.threshold:.1f} times the bar, which chance alone passes in 1 test in "
+            f"{1 / rate:,.0f}. Chance alone gets as far as this place in {_one_in(row.chance)}."
         )
         text.append("Unusual, worth checking. This says nothing about what the boats were doing.")
         rows.append(
@@ -135,10 +142,22 @@ def explain(
                 "km2": len(cells) * (FINE / 1000) ** 2,
                 "boats": len(counted),
                 "times_bar": row.llr / row.threshold,
+                "chance": row.chance,
                 "text": " ".join(text),
             }
         )  # fmt: skip
-    columns = ["view", "region_id", "kind", "lon", "lat", "km2", "boats", "times_bar", "text"]
+    columns = [
+        "view",
+        "region_id",
+        "kind",
+        "lon",
+        "lat",
+        "km2",
+        "boats",
+        "times_bar",
+        "chance",
+        "text",
+    ]
     return pd.DataFrame(rows, columns=columns).sort_values(
         "times_bar", ascending=False, ignore_index=True
     )

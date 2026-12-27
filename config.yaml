@@ -366,6 +366,7 @@ engine:                       # engine v2, minimum version (docs/specs/engine.md
   same_day_reach_km: 20       # #673: how far a region's good or bad day reaches its neighbours when judging bursts and rhythm. Of 10, 20, 40 km and everywhere, 20 explained the training days best in 3 of 4 tries
   false_alarms_per_region_year: 0.01  # #492 (Liam, 22 Dec): a starting value until a patrol service names its budget; sets every threshold
   null_shuffles: 999          # redraws per region for each null threshold, as p6's permutation test
+  null_finer: 10             # #610: times as many redraws where a score is near its bar or over it, so a flag does not hang on one set of draws
   fixed:                      # #581: things that never move
     objects: reference/fixed_objects.csv   # explained by the model; every row names the public source that puts it there
     suspect_min_days: null    # TODO(P1): separate days at one spot, never on AIS, before it is listed for a person to check; only python -m engine.fixed needs it

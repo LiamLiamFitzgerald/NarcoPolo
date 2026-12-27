@@ -187,7 +187,11 @@ if __name__ == "__main__":
     )
     ask.add_argument("--shuffles", type=int, default=engine["null_shuffles"])
     a = ask.parse_args()
-    budget = {"false_alarms_per_region_year": a.per_region_year, "null_shuffles": a.shuffles}
+    budget = {
+        "false_alarms_per_region_year": a.per_region_year,
+        "null_shuffles": a.shuffles,
+        "null_finer": 1,
+    }
     cfg = {**cfg, "engine": {**engine, **budget}}
     looks = io.read_stage("engine/looks")
     before = Split(cutoff=(pd.to_datetime(looks["date"]).max() + pd.Timedelta(days=1)).date())

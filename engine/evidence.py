@@ -240,20 +240,10 @@ def _windows(d: np.ndarray, periods, windows) -> tuple[np.ndarray, np.ndarray]:
     return grid, ((d - phase) % period < window).astype(float)
 
 
-def null_threshold(
-    days,
-    y,
-    mu,
-    periods,
-    windows,
-    rate: float,
-    n_shuffles: int,
-    rng: np.random.Generator,
-    drop_best: bool = False,
-    clump: float = 0.0,
-) -> float:
-    """The fold llr this region exceeds by chance at `rate`: the (1 - rate) quantile of fold().llr over
-    n_shuffles redraws: its own number of detections dealt out again over its look days (_deal).
+def fold_draws(
+    days, y, mu, periods, windows, n: int, rng: np.random.Generator, drop_best=False, clump=0.0
+) -> np.ndarray:
+    """fold().llr of n redraws: the region's own number of detections dealt out again over its look days (_deal).
     Detections counted in fractions (s1) are rounded up, so the last part of a boat never lowers the bar.
 
     Not a circular shift of (y, mu): sliding a series in time keeps its rhythm, and fold searches every phase, so a
@@ -263,11 +253,18 @@ def null_threshold(
     d, seen, want = _daily(days, y, mu)
     total, share = ceil(seen.sum()), want / want.sum()
     if not total:
-        return 0.0
+        return np.zeros(n)
     grid, inside = _windows(d, periods, windows)
-    drawn = _deal(share, total, clump, n_shuffles, rng)
-    best = _fold_llr(d, grid, inside, drawn, share, drop_best).max(axis=0)
-    return float(passed_by_chance(best, rate))
+    drawn = _deal(share, total, clump, n, rng)
+    return _fold_llr(d, grid, inside, drawn, share, drop_best).max(axis=0)
+
+
+def null_threshold(
+    days, y, mu, periods, windows, rate: float, n: int, rng, drop_best=False, clump=0.0
+) -> float:
+    """The fold llr this region exceeds by chance at `rate`."""
+    drawn = fold_draws(days, y, mu, periods, windows, n, rng, drop_best, clump)
+    return float(passed_by_chance(drawn, rate))
 
 
 @dataclass(frozen=True)
@@ -291,21 +288,24 @@ def burst(days, y, mu) -> Burst:
     return Burst(float(llr[k, i]), float(d[i]), float(spans[k][0]))
 
 
-def burst_threshold(
-    days, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
-) -> float:
-    """The burst llr this region exceeds by chance at `rate`: its own number of detections, dealt out again over its
-    look days in proportion to mu (_deal)."""
+def burst_draws(days, y, mu, n: int, rng: np.random.Generator, clump: float = 0.0) -> np.ndarray:
+    """burst().llr of n redraws: the region's own number of detections, dealt out again over its look days in
+    proportion to mu (_deal)."""
     d, seen, want = _daily(days, y, mu)
     total, share = ceil(seen.sum()), want / want.sum()
+    best = np.zeros(n)
     if not total:
-        return 0.0
-    drawn = _deal(share, total, clump, n_shuffles, rng)
-    best = np.zeros(n_shuffles)
+        return best
+    drawn = _deal(share, total, clump, n, rng)
     for _, end in _spans(d):
         got = _share_excess(_within(drawn, end), _within(share, end)[:, None], total)
         best = np.maximum(best, got.max(axis=0))
-    return float(passed_by_chance(best, rate))
+    return best
+
+
+def burst_threshold(days, y, mu, rate: float, n: int, rng, clump: float = 0.0) -> float:
+    """The burst llr this region exceeds by chance at `rate`."""
+    return float(passed_by_chance(burst_draws(days, y, mu, n, rng, clump), rate))
 
 
 def _spans(d: np.ndarray) -> list[tuple[int, np.ndarray]]:
@@ -339,17 +339,21 @@ def scan(x_m, y_m, y, mu) -> Cluster:
     return Cluster(float(llr[centre, size]), order[centre, : size + 1])
 
 
-def scan_threshold(x_m, y_m, mu, rate: float, n_shuffles: int, rng: np.random.Generator) -> float:
-    """The scan llr this region exceeds by chance at `rate`, from n_shuffles redraws of its detections from
-    Poisson(mu). Only as good as mu, as null_threshold."""
+def scan_draws(x_m, y_m, mu, n: int, rng: np.random.Generator) -> np.ndarray:
+    """scan().llr of n redraws of the region's detections from Poisson(mu). Only as good as mu, as fold_draws."""
     order = _nearest(x_m, y_m)
     _, mu = _per_cell(np.zeros(len(order)), mu)
-    drawn = rng.poisson(mu[:, None], (len(mu), n_shuffles))
-    best = np.zeros(n_shuffles)
+    drawn = rng.poisson(mu[:, None], (len(mu), n))
+    best = np.zeros(n)
     for near in order:  # one centre at a time keeps memory small in a large region
         got = _count_excess(drawn[near].cumsum(axis=0), mu[near].cumsum()[:, None])
         best = np.maximum(best, got.max(axis=0))
-    return float(passed_by_chance(best, rate))
+    return best
+
+
+def scan_threshold(x_m, y_m, mu, rate: float, n: int, rng: np.random.Generator) -> float:
+    """The scan llr this region exceeds by chance at `rate`."""
+    return float(passed_by_chance(scan_draws(x_m, y_m, mu, n, rng), rate))
 
 
 def _nearest(x_m, y_m) -> np.ndarray:
@@ -467,26 +471,28 @@ class Visits:
             llr[k, more] = np.minimum(region, _share_excess(got[more], own, ours[more]))
         return llr, spot, start
 
-    def threshold(
-        self, y, mu, rate: float, n_shuffles: int, rng: np.random.Generator, clump: float = 0.0
-    ) -> float:
-        """The score this region passes by chance at `rate`: its own number of detections dealt out again over the
-        cells and days it was looked at (_deal)."""
+    def draws(self, y, mu, n: int, rng: np.random.Generator, clump: float = 0.0) -> np.ndarray:
+        """best().llr of n redraws: the region's own number of detections dealt out again over the cells and days it
+        was looked at (_deal_places)."""
         total = ceil(float(np.sum(y)))
         if not total:
-            return 0.0
+            return np.zeros(n)
         share, before = self._share(mu)
-        best = np.zeros(n_shuffles)
+        best = np.zeros(n)
         # in parts, to keep memory small
-        for some in np.array_split(np.arange(n_shuffles), ceil(n_shuffles * total / 20_000)):
+        for some in np.array_split(np.arange(n), ceil(n * total / 20_000)):
             row = _deal_places(share, total, clump, len(some), rng).ravel()
             sea = np.repeat(np.arange(len(some)), total)
             llr, *_ = self._scores(before, sea, row, np.ones(len(row), int), total)
             # starts come sorted by redraw, and each redraw has at least one
             cell = self.looked[row] // len(self.days)
-            n = np.bincount(sea, self.first[cell + 1] - self.first[cell]).astype(int)
-            best[some] = np.maximum.reduceat(llr.max(axis=0), n.cumsum() - n)
-        return float(passed_by_chance(best, rate))
+            starts = np.bincount(sea, self.first[cell + 1] - self.first[cell]).astype(int)
+            best[some] = np.maximum.reduceat(llr.max(axis=0), starts.cumsum() - starts)
+        return best
+
+    def threshold(self, y, mu, rate: float, n: int, rng, clump: float = 0.0) -> float:
+        """The spell llr this region exceeds by chance at `rate`."""
+        return float(passed_by_chance(self.draws(y, mu, n, rng, clump), rate))
 
 
 def excess_threshold(mu_total: float, rate: float, clump: float = 0.0) -> float:
@@ -499,6 +505,29 @@ def excess_threshold(mu_total: float, rate: float, clump: float = 0.0) -> float:
     return float(_excess(np.array(most), np.array(mu_total))) * _TIE
 
 
+def excess_chance(y: float, mu_total: float, clump: float = 0.0) -> float:
+    """Chance of a total of y or more in a region where excess_threshold's normal holds."""
+    if clump > 0 and mu_total > 0:
+        return float(nbinom.sf(ceil(y) - 1, mu_total / clump, 1 / (1 + clump)))
+    return float(poisson.sf(ceil(y) - 1, mu_total))
+
+
+def against_chance(llr: float, draws, rate: float, n: int, finer: int) -> tuple[float, float]:
+    """(the bar chance passes at `rate`, how often chance scores llr or more), from n redraws; draws(n) gives their scores.
+
+    Few redraws reach the bar, so it moves by about a tenth from one set to the next. Where llr is anywhere near it, or
+    over it, both come from a fresh set `finer` times as large (#610)."""
+
+    def judge(best):
+        return float(passed_by_chance(best, rate)), (1 + int((best >= llr).sum())) / (len(best) + 1)
+
+    bar, chance = judge(draws(n))
+    if finer > 1 and chance < _NEAR * rate:
+        bar, chance = judge(np.concatenate([draws(n) for _ in range(finer)]))
+    return bar, chance
+
+
+_NEAR = 5  # times the wanted rate: closer to the bar than this gets the larger set
 KINDS = ("excess", "cluster", "burst", "spell", "recurrence")
 _COLUMNS = [
     "view",
@@ -506,6 +535,7 @@ _COLUMNS = [
     "kind",
     "llr",
     "threshold",
+    "chance",
     "start_date",
     "period_days",
     "phase_days",
@@ -533,6 +563,7 @@ def table(
     rng: np.random.Generator,
     same_day_reach_km: float,
     view: str = "all",
+    finer: int = 1,
     season: float | np.ndarray = 1.0,
 ) -> pd.DataFrame:
     """engine/evidence rows of one view (looks.views): five questions per region, each against its own redrawn null.
@@ -569,6 +600,13 @@ def table(
     )
     lk["on_day"], clump = same_day_looks(lk, regions, same_day_reach_km)
     rows = []
+
+    def null(llr, draws, *args, **kw):
+        bar, chance = against_chance(
+            llr, lambda n: draws(*args, n, rng, **kw), rate, n_shuffles, finer
+        )
+        return {"llr": llr, "threshold": bar, "chance": chance}
+
     for name, g in lk.groupby("region"):
         cell = g.groupby("cell_id")[["y", "own", "still"]].sum()
         cell = cell[["y", "own"]].sub(cell["still"], axis=0)
@@ -586,19 +624,20 @@ def table(
         total = float(known + g["sea"].sum())
         rows += [
             {"kind": "excess", "llr": residual_llr(g["y"].sum() - still, known, g["sea"]),
-             "threshold": excess_threshold(total, rate, clump)},
-            {"kind": "cluster", "llr": best.llr, "cells": " ".join(cell.index[best.cells]),
-             "threshold": scan_threshold(x, y_m, cell["own"], rate, n_shuffles, rng)},
-            {"kind": "burst", "llr": once.llr, "window_days": once.length_days,
+             "threshold": excess_threshold(total, rate, clump),
+             "chance": excess_chance(g["y"].sum() - still, total, clump)},
+            {"kind": "cluster", "cells": " ".join(cell.index[best.cells]),
+             **null(best.llr, scan_draws, x, y_m, cell["own"])},
+            {"kind": "burst", "window_days": once.length_days,
              "start_date": (days.min() + pd.Timedelta(days=once.start_day)).date(),
-             "threshold": burst_threshold(*own, rate, n_shuffles, rng, clump)},
-            {"kind": "spell", "llr": stay.llr, "window_days": stay.length_days,
+             **null(once.llr, burst_draws, *own, clump=clump)},
+            {"kind": "spell", "window_days": stay.length_days,
              "start_date": (days.min() + pd.Timedelta(days=stay.start_day)).date(),
              "cells": " ".join(cell.index[stay.cells]),
-             "threshold": visits.threshold(g["y"], g["on_day"], rate, n_shuffles, rng, clump)},
-            {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days,
+             **null(stay.llr, visits.draws, g["y"], g["on_day"], clump=clump)},
+            {"kind": "recurrence", "period_days": turn.period_days,
              "phase_days": turn.phase_days, "window_days": turn.window_days, "cycles": turn.cycles,
-             "threshold": null_threshold(*own, periods, windows, rate, n_shuffles, rng, drop_best=True, clump=clump)},
+             **null(turn.llr, fold_draws, *own, periods, windows, drop_best=True, clump=clump)},
         ]  # fmt: skip
         for row in rows[-len(KINDS) :]:
             row["region_id"] = name
