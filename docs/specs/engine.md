@@ -112,7 +112,7 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 - **AIS hours of 0 mean "none seen"** only on days the presence data covers. Looks outside that range are dropped and logged.
 - **Satellite tracks on which AIS matching failed** (`looks.unmatched_tracks`, #676). GFW says of each boat whether it matched an AIS signal; about 31% do not. On one morning pass, seen every 6 days from 2 July 2026, 74 of 98 do not, while the number of boats is normal and other passes over the same water are too. Beside a cargo ship that was broadcasting, 60% of that pass's boats have no match, against 14% overall. So the ships were transmitting and the source did not match them. It looks better again from late October, with too few boats to be sure.
   - Every look of such a track leaves the view without AIS, empty cells too, and stays in the view of all boats. `matched` is then unknown in the sightings. The log names the tracks (17,043 of 759,861 looks here).
-  - A track failed only if two shares are both too high for chance (`engine.unmatched_by_chance` over all tracks): boats without a match among all its boats, and among those beside a broadcasting ship. The second keeps a track that crosses truly dark boats. And most of its boats beside a broadcasting ship must have no match: with thousands of boats per track, chance alone called sound tracks failed in Rías Baixas and Gibraltar, where that share is 10 to 19%. With this rule no track fails on the other coasts.
+  - A track failed only if two shares are both too high for chance (`engine.unmatched_by_chance` over all tracks): boats without a match among all its boats, and among those beside a broadcasting ship. The second keeps a track that crosses truly dark boats. And most of its boats beside a broadcasting ship must have no match: with thousands of boats per track, chance alone called sound tracks failed in Rías Baixas and Gibraltar, where that share is 10 to 19%. With this rule no track fails on the four other coasts; in the Irish Sea two do.
   - On West Cork this changed what the view without AIS says. One flagged spot (region 36) is gone: false "no AIS" boats had helped to make it. Two areas (regions 12 and 21) now clear the bar.
 - **After 30 June 2026 radar sees about a quarter more boats per look** than in the same months of 2025 (18% more without AIS, once the failed tracks are left out). The satellites' tracks moved then. It is not double passes: every look is one pass. Whether there were more boats or the new tracks see better, this data cannot say. Burst, spell and recurrence allow for it, because they compare each day with the neighbours' day (#673); excess and cluster compare places, not dates, so a change everywhere does not touch them.
 
@@ -195,6 +195,21 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 - **Donegal:** only 42% of boats match AIS, 30% beyond 50 km. That may be poor AIS reception, false detections or boats without AIS; this data can't tell. Read its `no_ais` view with care.
 - **Flags on a busy coast are not a work list.** Fix a coast's known layers, listed objects and noise budget before anyone acts on its map.
 
+## All of Ireland (#597)
+
+Five more boxes in config `areas` complete the coast with West Cork and Donegal. They were fixed before any result and share every setting. 727 days, 40 regions, 400 tests each, rough coastline (`reference.rough`). Run 27 Dec with rhythms at a spot (#687).
+
+| | West Cork | Kerry, Clare | Galway, Mayo | Donegal | North coast | Irish Sea | South-east |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Boats radar saw | 2,748 | 1,591 | 1,173 | 990 | 2,914 | 8,154 | 5,666 |
+| Flags, all boats + without AIS | 13 + 4 | 16 + 10 | 13 + 9 | 8 + 7 | 18 + 21 | 29 + 23 | 29 + 19 |
+
+- 219 flags of 2,800 tests, in 96 regions. About 6 are expected from chance alone. False-alarm rates were only measured on West Cork.
+- **Most of the strongest have a plain reason nearby.** Without AIS: Dundalk Bay, Gigha, the Boyne mouth, Lough Swilly, Galway Bay, Rosslare. The engine knows cargo ships only, so ports, fish farms and small fishing boats stand out. Nobody has checked the spots against a chart.
+- **Weekly rhythms** in the north Irish Sea (Gormanston to Skerries) and off Kintyre, both views: a working week again.
+- **One rhythm is worth a closer look, and may be luck.** Lough Foyle (55.12N 7.18W): 6 boats without AIS in two years, all within two days of a new moon, none on the other 258 looked days. Its chance is 1 in 500, just at its bar, and with 560 rhythm tests around Ireland about one such is expected. Three of the six passes were in daylight, so spring tides fit as well as dark nights. The same phase off Drogheda rests on three boats.
+- **The check for failed AIS matching (#676) found two more tracks**, in the Irish Sea: 70,632 of 781,025 looks left the view without AIS.
+
 ## The sighting record
 
 `engine/sightings` (#604) keeps one row per detection counted in `engine/looks`, so behaviour cards (#605) have something to read. Its `weight` summed per cell and day is `y`; the stage raises if it isn't.
@@ -254,6 +269,7 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
   - *A curve instead of redraws for the bar*, see `chance`.
 - **This year against last** (#593): one 10 km block of 110 changed beyond chance after counting all of them, the mouth of Bantry Bay (51.65N 9.77W): 0 boats, then 14, where 6.9 were expected (p 0.0002). Nothing changed without AIS, and no place went quiet beyond chance. A look back, not a test in the engine.
 - **Judging again every week breaks the yearly promise** (#569). Quiet seas judged weekly for a year, as the data grows from one year to two: a region flags at some point 2.7 to 4.5 times as often as in one judgement (monthly: 2.4 to 3.9 times), and a false flag stays 11 to 19 weeks. `engine.false_alarms_per_region_year` holds for one run over the whole period. To keep it for a year of weekly runs, read only flags with `chance` under a quarter of the rate, 1 in 2,000: 11 of West Cork's 17 pass. Which of the two is meant is a question for the team.
+- **Why *burst* runs hot for all boats** (7.4% where 5% is allowed). Not the test: on simulated seas as clumpy as real traffic it flags 4.8% (4.0 to 5.8), with or without the same-day factor. The rest comes from the few real days with a crowd, which survive every scramble (#664).
 - **No sign of boats following a stopped cargo ship** (blueprint principle 1, tested 25 Dec). In the 7 days after a cargo ship stopped within 3 km, radar saw 211 boats where 187 were expected (chance alone, by shifting the ships' dates: p 0.13), 25 against 22 without AIS (p 0.32). Within 1 and 5 km, nothing either. With these few boats only a large effect would show, so this doesn't rule the idea out.
 - **A few boats at one spot within a few weeks** (`spell`, `evidence.Visits`, #592). Cluster needs a spot to stay busy and burst needs a whole region to be, so neither sees six boats in one cove in a fortnight. This one scans spots of 1 to 12 cells and stretches of 1 to 128 days together. It shares the same false-alarm budget, so every test's bar rises a little.
   - Boats planted at a 2 x 2 cell spot, real looks, boats as clumpy as real traffic, the real budget (0.01 false alarms per region and year). Found by any test, four tests against five, 150 plants each (measured before the "own usual" rule below):
