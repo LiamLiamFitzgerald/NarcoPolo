@@ -143,7 +143,7 @@ def _power_block() -> dict[str, Any]:
 
 # what Sea.test repeats; Sea checks it against judge
 KINDS = evidence.KINDS
-SPOTS = ("cluster", "spell")  # the kinds about a few cells, not the whole region
+SPOTS = ("cluster", "spell", "recurrence")  # the kinds about a few cells, not the whole region
 PLACES = ("quiet near shore", "quiet open sea", "ordinary", "busy")
 
 
@@ -277,12 +277,16 @@ class View:
         self.model_rate = model.residual.set_index("region_id")["rate"]
         region = looks["cell_id"].map(regions).to_numpy(str)
         self.rows = {str(r): np.flatnonzero(region == r) for r in np.unique(region)}
-        self.visits = {}
+        self.visits, self.returns = {}, {}
         self.cells = {}  # names, which of them each look is in, and centres, in evidence.table's order
         for r, at in self.rows.items():
             names, code = np.unique(looks["cell_id"].iloc[at].to_numpy(str), return_inverse=True)
             self.cells[r] = names, code, np.array([centroid(c) for c in names]).T
-            self.visits[r] = evidence.Visits(self.cells[r][2].T, code, self.day[at])
+            spots = self.cells[r][2].T, code, self.day[at]
+            self.visits[r] = evidence.Visits(*spots)
+            self.returns[r] = evidence.Returns(
+                *spots, cfg["engine"]["periods_days"], cfg["engine"]["fold_windows_days"]
+            )
         lk = pd.DataFrame({"region": region, "day": self.day, "y": self.y, "own": own})
         reach = cfg["engine"]["same_day_reach_km"]
         on_day, self.clump = evidence.same_day_looks(lk, regions, reach)
@@ -313,15 +317,13 @@ class View:
 
     def scores(self, r: str, add: np.ndarray) -> list[dict[str, Any]]:
         """evidence.table's scores for region r with `add` more detections per look."""
-        at, e = self.rows[r], self.cfg["engine"]
+        at = self.rows[r]
         y, own, still = self.y[at] + add, self._own(r, add), self.still[at].sum()
         names, _, xy = self.cells[r]
         best = evidence.scan(xy[0], xy[1], self._per_cell(r, y), self._per_cell(r, own))
         on_day = own * self.today[at]
         stay = self.visits[r].best(y, on_day)
-        turn = evidence.fold(
-            self.day[at], y, on_day, e["periods_days"], e["fold_windows_days"], drop_best=True
-        )
+        turn = self.returns[r].best(y, on_day)
         excess = evidence.residual_llr(
             y.sum() - still, self.known[at].sum() - still, self._sea_mean(r, add.sum())
         )
@@ -330,7 +332,12 @@ class View:
             {"kind": "cluster", "llr": best.llr, "cells": " ".join(names[best.cells])},
             {"kind": "burst", "llr": evidence.burst(self.day[at], y, on_day).llr},
             {"kind": "spell", "llr": stay.llr, "cells": " ".join(names[stay.cells])},
-            {"kind": "recurrence", "llr": turn.llr, "period_days": turn.period_days},
+            {
+                "kind": "recurrence",
+                "llr": turn.llr,
+                "period_days": turn.period_days,
+                "cells": " ".join(names[turn.cells]),
+            },
         ]
 
     def excess_threshold(self, r: str, n: float) -> float:
@@ -363,15 +370,8 @@ class View:
                     day, self.y[at] + add, own * self.today[at], *draw, self.clump
                 )
             else:
-                fold = (e["periods_days"], e["fold_windows_days"])
-                bar = evidence.null_threshold(
-                    day,
-                    self.y[at] + add,
-                    own * self.today[at],
-                    *fold,
-                    *draw,
-                    drop_best=True,
-                    clump=self.clump,
+                bar = self.returns[r].threshold(
+                    self.y[at] + add, own * self.today[at], *draw, self.clump
                 )
             self.store[key] = bar
         return self.store[key]

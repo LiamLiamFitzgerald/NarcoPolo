@@ -72,3 +72,14 @@ def test_a_failed_track_leaves_the_view_without_ais_also_where_nothing_was_seen(
     days = pd.to_datetime(again.loc[blank, "date"])
     assert (np.diff(days) / pd.Timedelta(days=12) % 1 == 0).all()  # one track: every 12th day
     assert dets["matched"].isna().all()
+
+
+def test_a_track_odd_only_beside_ships_is_kept():
+    """12 of 15 boats beside a ship unmatched, but the track's share overall is as everywhere: too little to drop it."""
+    rng = np.random.default_rng(0)
+    track = np.repeat([f"t{k}" for k in range(20)], 200)
+    beside, dark = rng.random(4000) < 0.4, rng.random(4000) < 0.3
+    first = np.flatnonzero(track == "t0")
+    beside[first], dark[first] = False, np.arange(200) < 48
+    beside[first[-15:]], dark[first[-12:]] = True, True  # 60 of 200 dark: 30%
+    assert unmatched_tracks(track, ~dark, beside, 0.05) == []

@@ -23,7 +23,7 @@ def sea():
     """16 x 16 cells, a look every second day for two years, 0.005 boats per look. Planted: a boat without AIS every
     week at one spot, 14 boats on one day at another, a cargo lane with AIS, and a cell looked at 20 times."""
     cfg = load(io.CONFIG_PATH)[0]
-    cfg = {**cfg, "engine": {**cfg["engine"], "n_regions": 4, "null_shuffles": 999}}
+    cfg = {**cfg, "engine": {**cfg["engine"], "n_regions": 4, "null_finer": 1}}
     rng = np.random.default_rng(0)
     ids = [f"2000_{i}_{j}" for i in range(16) for j in range(16)]
     days = [START + timedelta(days=2 * k) for k in range(365)]
@@ -129,3 +129,23 @@ def test_a_spell_names_its_own_spot_and_days_and_marks_only_the_boats_seen_then(
     where = findings.places(row, maps, lk, regions)
     odd = where[(where["view"] == "no_ais") & (where["category"] == "odd_day")]
     assert list(odd["cell_id"]) == [VISITOR]
+
+
+def test_a_flag_without_ais_counts_only_boats_without_ais(sea):
+    """At the cargo lane most boats are on AIS. The view without AIS must say how many are not, the other view all."""
+    lk, regions, found, _, seen, _ = sea
+    here = seen[seen["cell_id"] == LANE]
+    dark = int(here["matched"].eq(False).sum())
+    row = found.iloc[[0]].assign(kind="cluster", cells=LANE, region_id=regions[LANE], flag=True,
+                                 llr=20.0, threshold=10.0)  # fmt: skip
+    boats = {
+        v: findings.explain(row.assign(view=v), seen, lk, regions, 0.002).iloc[0]["boats"]
+        for v in ("no_ais", "all")
+    }
+    assert boats == {"no_ais": dark, "all": len(here)} and 0 < dark < len(here) / 2
+
+
+def test_a_chance_is_said_in_words():
+    assert findings._one_in(0.01) == "about 1 test in 100"
+    assert findings._one_in(0.0004) == "about 1 test in 2,500"
+    assert findings._one_in(1 / 9991) == "fewer than 1 test in 10,000"
