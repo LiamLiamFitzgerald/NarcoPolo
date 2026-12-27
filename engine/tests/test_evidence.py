@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from engine.evidence import (
+    Returns,
     _count_excess,
     _excess,
     against_chance,
@@ -12,8 +13,7 @@ from engine.evidence import (
     clumpiness,
     excess_chance,
     excess_threshold,
-    fold,
-    null_threshold,
+    passed_by_chance,
     residual_llr,
     scan,
     scan_threshold,
@@ -22,6 +22,20 @@ from sim.worlds import recurring_burst, small_hotspot
 
 PERIODS = np.arange(5.0, 60.01, 1.0)  # a blind search: the planted period is not on the list
 WINDOWS = [3.0, 5.0]
+
+
+def _one_cell(days, periods, windows) -> Returns:
+    return Returns(np.zeros((1, 2)), np.zeros(len(days), int), days, periods, windows)
+
+
+def fold(days, y, mu, periods, windows):
+    """The rhythm test on a region of a single cell: its days alone."""
+    return _one_cell(days, periods, windows).best(y, mu)
+
+
+def null_threshold(days, y, mu, periods, windows, rate, n, rng, clump=0.0) -> float:
+    drawn = _one_cell(days, periods, windows).draws(y, mu, n, rng, clump)
+    return float(passed_by_chance(drawn, rate))
 
 
 def test_llr_is_zero_without_excess_and_a_clean_look_lowers_it():
@@ -115,7 +129,7 @@ def test_fold_finds_the_planted_window_and_uses_the_looks_not_the_days():
     y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
     f = fold(days, y, np.full(100, 0.5), [7.0, 10.0, 13.0], WINDOWS)
     assert (f.period_days, f.phase_days, f.window_days) == (10.0, 3.0, 3.0)
-    assert f.llr == pytest.approx(150 * np.log(100 / 30))  # all 150 on 30 of 100 even days
+    assert f.llr == pytest.approx(135 * np.log(97 / 27))  # without its best cycle: 135 on 27 of 97
     with pytest.raises(ValueError, match="no looks"):
         fold([], [], [], [7.0], WINDOWS)
 
@@ -133,18 +147,15 @@ def _one_burst(seed, length, extra=20.0):
 def test_one_busy_day_is_a_burst_and_not_a_rhythm():
     """#601: the Fastnet and Round Ireland races were flagged as yearly rhythms. 30 worlds, both tests at 5%."""
     rng = np.random.default_rng(2)
-    rhythm, old, found = 0, 0, 0
+    rhythm, found = 0, 0
     for seed in range(30):
         d, y, mu, first = _one_burst(seed, 1)
         a = (PERIODS, WINDOWS, 0.05, 199, rng)
-        rhythm += fold(d, y, mu, PERIODS, WINDOWS, drop_best=True).llr > null_threshold(
-            d, y, mu, *a, drop_best=True
-        )
-        old += fold(d, y, mu, PERIODS, WINDOWS).llr > null_threshold(d, y, mu, *a)
+        rhythm += fold(d, y, mu, PERIODS, WINDOWS).llr > null_threshold(d, y, mu, *a)
         b = burst(d, y, mu)
         hit = b.start_day <= first < b.start_day + b.length_days
         found += hit and b.length_days <= 8 and b.llr > burst_threshold(d, y, mu, 0.05, 199, rng)
-    assert old >= 24 and rhythm <= 5 and found >= 24
+    assert rhythm <= 5 and found >= 24
 
 
 def test_a_real_rhythm_survives_without_its_best_cycle():
@@ -153,8 +164,8 @@ def test_a_real_rhythm_survives_without_its_best_cycle():
     for seed in range(20):
         w = recurring_burst(seed, n_regions=20, n_days=365, extra=20.0, period_days=29.53)
         d, y, mu = _region(w, w.truth["region"])
-        f = fold(d, y, mu, PERIODS, WINDOWS, drop_best=True)
-        thr = null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng, drop_best=True)
+        f = fold(d, y, mu, PERIODS, WINDOWS)
+        thr = null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng)
         found += f.llr > thr and f.cycles >= 3
     assert found >= 14
 
@@ -169,8 +180,8 @@ def test_a_weekly_rhythm_of_single_boats_is_found():
         y = np.bincount(
             np.r_[rng.integers(350, size=20), rng.choice(np.flatnonzero(on), 20)], minlength=350
         )
-        f = fold(d, y, mu, PERIODS, WINDOWS, drop_best=True)
-        found += f.llr > null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng, drop_best=True)
+        f = fold(d, y, mu, PERIODS, WINDOWS)
+        found += f.llr > null_threshold(d, y, mu, PERIODS, WINDOWS, 0.05, 199, rng)
     assert found >= 14
 
 
@@ -178,10 +189,10 @@ def test_dropping_the_best_cycle_has_a_known_answer():
     """5 extra boats on days 3-5 of every 10, ten cycles: nine are left. One cycle alone scores nothing."""
     days = np.arange(100.0)
     y = np.where((days - 3) % 10 < 3, 5.0, 0.0)
-    f = fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True)
+    f = fold(days, y, np.full(100, 0.5), [10.0], [3.0])
     assert f.llr == pytest.approx(135 * np.log(97 / 27)) and f.cycles == 10  # on 27 of 97 days
     y = np.where(days == 50, 9.0, 0.0)
-    assert fold(days, y, np.full(100, 0.5), [10.0], [3.0], drop_best=True).llr == 0
+    assert fold(days, y, np.full(100, 0.5), [10.0], [3.0]).llr == 0
 
 
 def test_bursts_of_any_length_are_found_and_dated():
@@ -229,14 +240,14 @@ def test_boats_counted_in_fractions_score_and_never_get_a_free_flag():
     days, even = np.arange(140.0), np.ones(140)
     for _ in range(50):
         y = np.where(days % 7 == 3, rng.uniform(0.05, 0.9, 140), 0.0)
-        for drop_best in (False, True):
-            f = fold(days, y, even, [7.0], WINDOWS, drop_best)
-            assert np.isfinite(f.llr) and f.llr > 0
+        f = fold(days, y, even, [7.0], WINDOWS)
+        assert np.isfinite(f.llr) and f.llr > 0
         y = np.where((days >= 30) & (days < 62), rng.uniform(0.05, 0.9, 140), 0.0)
         assert np.isfinite(burst(days, y, even).llr)
     y = np.where(days == 50, 0.4, 0.0)
     assert 0 < burst(days, y, even).llr < burst_threshold(days, y, even, 0.05, 199, rng)
-    assert null_threshold(days, y, even, [7.0], WINDOWS, 0.05, 199, rng) > 0
+    bar = null_threshold(days, y, even, [7.0], WINDOWS, 0.05, 199, rng)
+    assert not fold(days, y, even, [7.0], WINDOWS).llr > bar
 
 
 def test_burst_threshold_holds_its_false_alarm_rate():
@@ -284,8 +295,8 @@ def test_the_rhythm_threshold_without_the_best_cycle_holds_its_false_alarm_rate(
         for r in w.truth["regions"].unique():
             d, y, mu = _region(w, r)
             a = (PERIODS[::3], WINDOWS, 0.05, 199, rng)
-            thr = null_threshold(d, y, mu, *a, drop_best=True)
-            over.append(fold(d, y, mu, PERIODS[::3], WINDOWS, drop_best=True).llr > thr)
+            thr = null_threshold(d, y, mu, *a)
+            over.append(fold(d, y, mu, PERIODS[::3], WINDOWS).llr > thr)
     assert np.mean(over) <= 0.11  # 100 regions: 5% expected, 11% is the top of its 99% range
 
 
@@ -363,8 +374,26 @@ def test_the_chance_figure_is_right_and_the_bar_steadier_with_finer_redraws():
     assert np.std(fine) < 0.6 * np.std(coarse)
     assert abs(chance.mean() - 0.01) < 0.001
     calls.clear()
-    assert abs(against_chance(1.0, draws, rate, 499, 10)[1] - np.exp(-1)) < 0.08
-    assert calls == [499]
+    assert abs(against_chance(1.0, draws, rate, 199, 10)[1] - np.exp(-1)) < 0.12
+    assert calls == [199]
+
+
+def test_hopeless_tests_stop_early_and_never_flag_and_close_ones_never_do():
+    """Exponential scores, so the bar at 1 in 500 is log(500). A score chance reaches 1 time in 3 stops after the first
+    redraws with a bar near the true one; a score at the bar stops early in none of 2,000 tries."""
+    rng, sizes = np.random.default_rng(0), []
+
+    def draws(n):
+        sizes.append(n)
+        return rng.exponential(1.0, n)
+
+    bars = [against_chance(1.1, draws, 0.002, 999, 1)[0] for _ in range(300)]
+    assert set(sizes) == {199} and min(bars) >= 1.1
+    assert abs(np.mean(bars) - np.log(500)) < 0.3
+    sizes.clear()
+    for _ in range(2000):
+        against_chance(np.log(500), draws, 0.002, 999, 1)
+    assert sizes == [199, 800] * 2000
 
 
 def test_a_regions_total_has_an_exact_chance():
