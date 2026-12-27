@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from engine.evidence import Returns, passed_by_chance
+from engine.evidence import Returns, _deal_places, passed_by_chance
 from engine.tests.test_spell import SPOT, XY, _looks
 
 PERIODS, WINDOWS = [7.0, 14.0, 29.53], [3, 5]
@@ -56,6 +56,7 @@ def test_it_repeats_the_score_worked_out_by_hand():
         mu = mu * (1 + cell % 3)  # uneven, and cells miss some days
         keep = np.random.default_rng(seed).random(len(cell)) < 0.7
         cell, day, y, mu = cell[keep], day[keep], y[keep], mu[keep]
+        y = y * np.random.default_rng(seed).integers(1, 4, len(y))  # several boats in one look
         got = Returns(XY, cell, day, [7.0, 29.53], [3]).best(y, mu).llr
         assert got == pytest.approx(_by_hand(cell, day, y, mu, [7.0, 29.53], [3])) and got > 0
 
@@ -92,3 +93,14 @@ def test_steady_spots_and_quiet_seas_keep_the_false_alarm_rate():
     assert flags[False] <= 8 and flags[True] <= 8, (
         flags
     )  # 3 of 60 expected; 8 or more by chance: 1%
+
+
+def test_a_redraw_scores_as_the_same_boats_would_in_real_looks():
+    """draws() deals boats one by one; best() counts them per look. Same boats, same score."""
+    cell, day, y, mu = _looks(1, rate=0.01)
+    test, total = Returns(XY, cell, day, PERIODS, WINDOWS), int(y.sum())
+    dealt = _deal_places(test._share(mu)[0], total, 0.5, 60, np.random.default_rng(0))
+    boats = np.array([np.bincount(row, minlength=len(test.looked))[test.row] for row in dealt])
+    assert (boats > 1).any()
+    scores = test.draws(y, mu, 60, np.random.default_rng(0), 0.5)
+    assert scores == pytest.approx([test.best(b, mu).llr for b in boats])

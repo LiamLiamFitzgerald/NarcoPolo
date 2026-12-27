@@ -459,60 +459,60 @@ class Returns(Spots):
             if w < p
             for f in range(ceil(p))
         ]
+        self.edges = [self._edges(t) for t in self.trials]
 
-    def _inside(self, trial) -> np.ndarray:
-        """Which look days fall in the trial's window: whole days of the cycle, wrapping round its end."""
-        period, phase, window = trial
-        return (np.floor(self.days % period) - phase) % ceil(period) < window
-
-    @staticmethod
-    def _length(trial) -> float:
-        """Days from a window's start to its end: other than whole if it wraps round a cycle that ends in a part day."""
+    def _edges(self, trial) -> tuple[np.ndarray, np.ndarray]:
+        """(first, end) look day of the trial's window in every cycle that has one: whole days of the cycle, wrapping
+        round its end, so a window there is longer or shorter if the cycle ends in a part day."""
         period, phase, window = trial
         over = phase + window - ceil(period)
-        return window if over <= 0 else period - phase + over
+        length = window if over <= 0 else period - phase + over
+        cycle = np.arange((self.days[0] - phase) // period, (self.days[-1] - phase) // period + 1)
+        start = phase + cycle * period
+        lo, hi = np.searchsorted(self.days, start), np.searchsorted(self.days, start + length)
+        return lo[lo < hi], hi[lo < hi]
 
     def _normal(self, mu) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(share per looked cell and day; the same per spot, added up over the days before each; share of each spot
         (rows) inside each trial's window)."""
         share, before = self._share(mu)
-        inside = np.array([self._inside(t) for t in self.trials], float).reshape(-1, len(self.days))
-        return share, before, np.diff(before, axis=1) @ inside.T
+        windows = [(before[:, hi] - before[:, lo]).sum(axis=1) for lo, hi in self.edges]
+        return share, before, np.array(windows).reshape(-1, len(self.spots)).T
 
     def _scores(self, normal, sea, row, boats, total: float):
         """Per trial that any spot passes: (trial, place, score, cycles). sea, row, boats: as in Visits._scores."""
         _, before, window_share = normal
         place, day, one = self._pairs(sea, row)
-        weight = np.asarray(boats, float)[one]
-        ours = np.bincount(place, weight)
-        for t, trial in enumerate(self.trials):
-            at = np.flatnonzero(self._inside(trial)[day])
-            if len(at) < 3:
+        # a spot with fewer than three detections cannot have three cycles
+        kept = np.flatnonzero(np.bincount(place) >= 3)
+        if not len(kept):
+            return
+        inside = np.isin(place, kept)
+        column = np.searchsorted(kept, place[inside])
+        # detections before each look day (rows) at each kept place: a window's count is a difference of two rows
+        shape = len(self.days) + 1, len(kept)
+        code = (day[inside] + 1) * len(kept) + column
+        count = np.bincount(code, boats[one[inside]], shape[0] * shape[1]).reshape(shape)
+        whole = np.issubdtype(np.asarray(boats).dtype, np.integer)
+        count = count.cumsum(axis=0).astype(np.int32 if whole else float)
+        spot, every = kept % len(self.spots), np.arange(len(kept))
+        for t, (lo, hi) in enumerate(self.edges):
+            if len(lo) < 3:
                 continue
-            here, cycle = place[at], np.floor((self.days[day[at]] - trial[1]) / trial[0])
-            # one run per place and cycle, then one per place
-            run = np.flatnonzero(
-                (np.diff(here, prepend=-1) != 0) | (np.diff(cycle, prepend=np.nan) != 0)
-            )
-            held, where = np.add.reduceat(weight[at], run), here[run]
-            first = np.flatnonzero(np.diff(where, prepend=-1))
-            cycles = np.diff(first, append=len(where))
-            most = np.maximum.reduceat(held, first)
-            got = np.add.reduceat(held, first) - most
+            held = count[hi] - count[lo]
+            busiest = held.argmax(axis=0)
+            most = held[busiest, every]
+            got, cycles = held.sum(axis=0) - most, (held > 0).sum(axis=0)
             ok = np.flatnonzero((cycles >= 3) & (got > 1))
             if not len(ok):
                 continue
-            busiest = cycle[run][np.lexsort((-held, where))[first]][ok]
-            where, got, most = where[first[ok]], got[ok], most[ok]
-            spot = where % len(self.spots)
+            at, got, most, busiest = spot[ok], got[ok], most[ok], busiest[ok]
             # leave that cycle's days out of the normal too, as if they had not been watched
-            start = trial[1] + busiest * trial[0]
-            lo, hi = np.searchsorted(self.days, [start, start + self._length(trial)])
-            gone = before[spot, hi] - before[spot, lo]
-            share, own = window_share[spot, t] - gone, before[spot, -1] - gone
-            alone = _share_excess(got, np.clip(share / own, 0, 1), ours[where] - most)
+            gone = before[at, hi[busiest]] - before[at, lo[busiest]]
+            share, own = window_share[at, t] - gone, before[at, -1] - gone
+            alone = _share_excess(got, np.clip(share / own, 0, 1), count[-1, ok] - most)
             region = _share_excess(got, np.maximum(share, 0) / (1 - gone), total - most)
-            yield t, where, np.minimum(alone, region), cycles[ok]
+            yield t, kept[ok], np.minimum(alone, region), cycles[ok]
 
     def best(self, y, mu) -> Rhythm:
         """The strongest rhythm. y, mu: detections and expectation per look; only mu's shape counts."""
@@ -541,7 +541,7 @@ class Returns(Spots):
         for some in np.array_split(np.arange(n), ceil(n * total / 20_000)):
             row = _deal_places(normal[0], total, clump, len(some), rng).ravel()
             sea = np.repeat(some - some[0], total)
-            for _, place, llr, _ in self._scores(normal, sea, row, np.ones(len(row)), total):
+            for _, place, llr, _ in self._scores(normal, sea, row, np.ones(len(row), int), total):
                 np.maximum.at(best, some[0] + place // len(self.spots), llr)
         return best
 
