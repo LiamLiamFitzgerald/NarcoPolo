@@ -6,9 +6,11 @@ import pytest
 from engine.evidence import (
     _count_excess,
     _excess,
+    against_chance,
     burst,
     burst_threshold,
     clumpiness,
+    excess_chance,
     excess_threshold,
     fold,
     null_threshold,
@@ -343,3 +345,33 @@ def test_scan_known_answer_and_loud_failures():
         scan([], [], [], [])
     with pytest.raises(ValueError, match="expected none"):
         scan([0.0], [0.0], [1], [0.0])
+
+
+def test_the_chance_figure_is_right_and_the_bar_steadier_with_finer_redraws():
+    """Scores drawn from an exponential, whose chance is known: exp(-score). Near the bar both come from the larger set;
+    far below it the cheap one is enough."""
+    rng = np.random.default_rng(0)
+    calls = []
+
+    def draws(n):
+        calls.append(n)
+        return rng.exponential(1.0, n)
+
+    rate, near = 0.01, -np.log(0.01)
+    coarse = [against_chance(near, draws, rate, 499, 1)[0] for _ in range(60)]
+    fine, chance = np.array([against_chance(near, draws, rate, 499, 10) for _ in range(60)]).T
+    assert np.std(fine) < 0.6 * np.std(coarse)
+    assert abs(chance.mean() - 0.01) < 0.001
+    calls.clear()
+    assert abs(against_chance(1.0, draws, rate, 499, 10)[1] - np.exp(-1)) < 0.08
+    assert calls == [499]
+
+
+def test_a_regions_total_has_an_exact_chance():
+    """The same distribution as the bar: a total just over it is rarer than the rate, one below is not."""
+    for clump in (0.0, 0.5):
+        bar = excess_threshold(12.0, 0.01, clump)
+        totals = np.arange(12, 60)
+        score = totals * np.log(totals / 12.0) - totals + 12.0
+        chance = np.array([excess_chance(y, 12.0, clump) for y in totals])
+        assert ((score > bar) == (chance <= 0.01)).all()

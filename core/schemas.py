@@ -441,6 +441,7 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "km2": _num(ge=0),  # of the squares the flag is about, land in them included
             "boats": _num(int, ge=1),
             "times_bar": _num(ge=1),  # score over threshold
+            "chance": _num(ge=0, le=1),  # as in engine/evidence
             "text": pa.Column(str, nullable=False),
         },
         _unique("view", "region_id", "kind"),
@@ -520,6 +521,9 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             "threshold": _num(
                 ge=0
             ),  # from the region's own null at engine.false_alarms_per_region_year
+            "chance": _num(
+                ge=0, le=1
+            ),  # how often chance alone scores llr or more, for this one test
             "flag": _flag(),  # llr > threshold: worth checking
             "start_date": _date(nullable=True),  # burst and spell: its first day
             "period_days": _num(nullable=True, ge=0),  # recurrence only

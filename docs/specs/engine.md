@@ -85,6 +85,9 @@ Cargo hours explain 11% of West Cork's 2,805 detections, but GFW matched 69% to 
 
 - **One budget.** All tests of all views share `false_alarms_per_region_year`, so each gets half of what it had. The price: places just above the bar in the full view fall below it.
 - **`null_shuffles: 999` still resolves it**: 0.25% per test over two years. Thresholds are read as "the k-th largest of n redraws is passed k / (n + 1) of the time"; numpy's default quantile let 0.35% through at that rate.
+- **How often chance alone gets this far** (`chance` in `engine/evidence` and `engine/findings`, #610): the share of redraws scoring as high, or the exact tail for excess. It is for one test. It is not the chance that a flag is a smuggler, nor that it is innocent.
+- **A flag near its bar no longer hangs on the draw** (`engine.null_finer`, `against_chance`). With 999 redraws about 2 lie beyond the bar, so it moved by about a tenth between two sets. A test whose chance is under 5 times the wanted rate now gets a fresh set 10 times as large. West Cork then has 17 flags: the cluster in region 19 without AIS is back (chance 1 in 1,000, bar 1 in 501). It had not been lost to the fifth test, as written on 25 Dec, but to one unlucky set of redraws.
+  - Tested and left out: a curve fitted to the redraws' tail (Gumbel or exponential). It is steadier (5% off instead of 6%, from 1,999), but in quiet regions lets chance through 1.5 to 2.3 times too often.
 - **An unknown match is not "no AIS".** The full view counts the boat; its look is left out of `no_ais` and the run logs how many. GFW's West Cork data has none.
 - **`s1` has no match flag**, so it gets only the full view, with a warning, and that view keeps the whole budget.
 
@@ -243,7 +246,7 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 
     These count boats radar *saw*, not visits made. Boats arrive in groups; a comparison without that looked far better (4 boats in 30 days without AIS: 31% → 86%), and was wrong for that reason.
   - **It must beat the spot's own usual too.** Judged against the region alone, a spot that is always busy counts as a spell: 71 of the usual 188 boats at the busiest approach. The extra rule costs nothing for stays up to 30 days at a quiet spot, and loses most 90-day ones (9 boats: 57% → 12% without AIS), which are nearer to a cluster.
-  - **On West Cork's two years it flags nothing.** The nearest is at 82% of its bar. The smaller share per test costs one flag that was 4% above its bar (cluster, without AIS); the same spot is still flagged for all boats.
+  - **On West Cork's two years it flags nothing.** The nearest is at 82% of its bar. The smaller share per test costs no flag once the bars are drawn finely (#610).
 - **Chance is as clumpy as real traffic** (`clumpiness`, #559). Boats come in groups, so counts scatter more than Poisson: variance (1 + c) x mu, with one c for the whole sea learned from every region's days (0.15 on West Cork). This form fitted better than variance growing with mu squared (log-likelihood -4229 against -4238; Poisson -4250). Excess, burst and recurrence use it; cluster still uses Poisson and stays within budget.
 - **What that costs:** 21 June 2026 (9 boats, 1.2 expected, the Round Ireland Race) no longer clears the bar as a burst. Places just below the bar belong on the watch list (#611).
 - **Regions are even blocks of nearby cells**, drawn from position alone (#595), never from the detections they are tested on. Using detections raised 6.5 false flags in 40 regions from pure noise, where 0.3 were wanted. Until 24 Dec they were drawn from cargo hours.

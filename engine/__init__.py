@@ -107,6 +107,7 @@ def judge(
                 rng,
                 e["same_day_reach_km"],
                 view,
+                e["null_finer"],
                 layers.season(models[view], seen),
             )
         )
