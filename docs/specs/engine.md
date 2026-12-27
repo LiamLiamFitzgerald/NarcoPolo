@@ -195,6 +195,19 @@ False flags on scrambled seas, all kinds and both views together (`--runs 2 --se
 - **Donegal:** only 42% of boats match AIS, 30% beyond 50 km. That may be poor AIS reception, false detections or boats without AIS; this data can't tell. Read its `no_ais` view with care.
 - **Flags on a busy coast are not a work list.** Fix a coast's known layers, listed objects and noise budget before anyone acts on its map.
 
+## What more satellite passes would buy (#578)
+
+Planted visits to one cell of a quiet simulated area (81 cells), today's tests at today's false-alarm rate, 50 seas each (give or take up to 14 points). West Cork's real rate is 0.39 looked days a day. Extra passes also see more ordinary boats. Radar is assumed to see every boat that is there. Found by cluster, spell or recurrence:
+
+| Planted | today | 2 times | 4 times | 8 times |
+| --- | --- | --- | --- | --- |
+| one boat, 2 h, weekly | 14% | 52% | 90% | 100% |
+| one boat, 6 h, monthly | 2% | 52% | 92% | 100% |
+| one boat, 12 h, monthly | 44% | 98% | 100% | 100% |
+| six boats at once for 12 h | 22% | 36% | 66% | 98% |
+
+Twice the passes buys more than any change to the engine so far. That makes a second radar source (#619, #620) or night lights (#586) the next thing worth working on.
+
 ## All of Ireland (#597)
 
 Five more boxes in config `areas` complete the coast with West Cork and Donegal. They were fixed before any result and share every setting. 727 days, 40 regions, 400 tests each, rough coastline (`reference.rough`). Run 27 Dec with rhythms at a spot (#687).
@@ -236,6 +249,7 @@ Five more boxes in config `areas` complete the coast with West Cork and Donegal.
     | monthly, 24 h | 2% → 67% | 22% → 77% |
 
     The period named is right nearly every time; 14 days no longer comes out as 7 (#575). Repeat visits found at the spot by *any* test: +4.3 points for all boats (3.1 to 5.6), +2.2 without AIS (1.4 to 3.2). Visits of 4 hours or less still leave too few boats for a rhythm.
+    The runs above tried 14 days, but the config missed it until #690. Checked in the engine itself, 100 plants on West Cork's real looks near shore, named as a rhythm in either view on 25 Dec, after #687, and with 14 days: every 14 days for 12 h, 3%, 27%, 77%; weekly for 12 h, 33%, 88%, 88%; monthly for 12 h, 4%, 46%, 44%. Found at the spot by any test, 33 repeat plans together: about 1.7 points more than on 25 Dec. The extra period changes none of West Cork's 17 flags.
   - False alarms on seven noise seas with four scrambles: 101 of 2,240, 4.5% where 5% is allowed. *Burst* in the view of all boats stays hot, 83 of 1,120 (7.4%).
   - Searching every spot raises the bar a little for a rhythm a whole region keeps. The working week of Rías Baixas is flagged in 6 region-views, 9 before.
   - West Cork has none, in either view. The nearest is at 73% of its bar.
@@ -501,7 +515,7 @@ The rest was measured before #646, #649 and #651, with "cove" meaning any quiet 
 - **One-off gatherings are close to hopeless:** four in five 12-hour ones fall between passes. Of the few radar saw (13 to 21 plants each), 12 boats were always found, 6 about three times in four, 3 hardly ever.
 - **A busy stretch** (one 12 h visit a day) in a quiet cove is found 11% of the time after 2 weeks, 53% after 4 and 68% after 6.
 - **The rhythm figures here are from before #687**, see *Recurrence* above.
-- **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds the period for a third of 24 h visits and hardly any shorter ones. A 14-day visit is never reported as 14 days: 14 is not in `periods_days`.
+- **Mostly found as a place, not as a rhythm.** `cluster` makes most finds and points at a median of one cell. `recurrence` adds the period for a third of 24 h visits and hardly any shorter ones.
 - **Places that already have boats are harder**, measured only on the engine with one view: weekly 12 h visits were found 87% of the time in ordinary places (1 or 2 boats seen in two years) and 71% in busy ones (3 or more), against 89% in quiet coves. Re-run `--part 3/4` and `--part 4/4` for today's figures.
 - **The fast path** re-tests only the planted region. On the simulator it must agree with a full run in at least 80% of 12 middling plants (`test_power.py`); on real looks it did for 30 of 30 weekly plants in quiet coves, planted by separate code (#644). It refuses to run if it no longer repeats judge's scores.
 
