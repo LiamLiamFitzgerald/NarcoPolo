@@ -96,11 +96,15 @@ def run_pass(
     """CFAR on VV and VH, merged candidates with size class, ghost flag and cell_id (no p_boat yet).
 
     img: (vv, vh, meta) in linear sigma0; validate.injection_test passes a modified chip here.
+    The rows get meta["pass_id"] when the metadata has one, else the pass_id argument.
     masks: (land, static) on the scene's grid; read from the reference rasters when None.
     root: the raw/ directory (default core.io.raw_root()).
     fixed_cache: earlier scenes kept between passes for fixed-target suppression (run_all shares one, #436).
     """
     vv, vh, meta = img if img is not None else load_scene(pass_id, root or io.raw_root())
+    # validate.injection_test passes the scene's file name (a request hash); the rows carry the catalogue pass_id
+    # from the scene's .json, so they join coverage/exposure on (cell_id, pass_id).
+    pass_id = str(meta.get("pass_id") or pass_id)
     ghost_img = vv  # the ghost rule looks for bright targets in the plain image
     if img is None and (n := CFG["fixed_target_history"]):
         vv, vh = _suppress_fixed(vv, vh, meta, root or io.raw_root(), int(n), fixed_cache)
