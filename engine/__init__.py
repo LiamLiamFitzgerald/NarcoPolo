@@ -109,6 +109,7 @@ def judge(
                 view,
                 e["null_finer"],
                 layers.season(models[view], seen),
+                e["new_moon_days"],
             )
         )
     return region, models, pd.concat(found, ignore_index=True)

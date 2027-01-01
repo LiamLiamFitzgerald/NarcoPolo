@@ -266,6 +266,7 @@ class View:
         self.at = looks.index.to_numpy()
         days = pd.to_datetime(looks["date"])
         self.day = (days - days.min()).dt.days.to_numpy()
+        moon, e = sky.moon_clock(days), cfg["engine"]
         self.y = looks["y"].to_numpy(float)
         # detections at listed objects (#581)
         self.still = np.zeros(len(looks)) + np.asarray(looks.get("y_fixed", 0.0), float)
@@ -285,10 +286,10 @@ class View:
             spots = self.cells[r][2].T, code, self.day[at]
             self.visits[r] = evidence.Visits(*spots)
             self.returns[r] = evidence.Returns(
-                *spots, cfg["engine"]["periods_days"], cfg["engine"]["fold_windows_days"]
+                *spots, e["periods_days"], e["fold_windows_days"], moon[at], e["new_moon_days"]
             )
         lk = pd.DataFrame({"region": region, "day": self.day, "y": self.y, "own": own})
-        reach = cfg["engine"]["same_day_reach_km"]
+        reach = e["same_day_reach_km"]
         on_day, self.clump = evidence.same_day_looks(lk, regions, reach)
         self.today = np.divide(on_day, own, out=np.ones(len(own)), where=own > 0)
 

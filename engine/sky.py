@@ -1,6 +1,6 @@
 """Sun and moon from time and position, by published low-precision formulas. Known-answer tests: test_sky.py.
 
-Tide is not here: it needs a port's measured constants, not a formula (#589).
+Tide is not here: it needs a port's measured constants, not a formula (#589). Spring tides follow the moon's phase.
 """
 
 import numpy as np
@@ -8,6 +8,8 @@ import pandas as pd
 from numpy.typing import ArrayLike
 
 HORIZON_DEG = -0.833  # the sun's centre at sunrise and sunset: refraction plus its radius (NOAA)
+
+SYNODIC = 29.530589  # days from new moon to new moon, on average (Meeus, chapter 49)
 
 
 def _days(time_utc: pd.Series) -> np.ndarray:
@@ -40,3 +42,18 @@ def moon_phase(time_utc: pd.Series) -> np.ndarray:
     ahead = 6.289 * np.sin(a) - 2.100 * np.sin(m) + 1.274 * np.sin(2 * d - a)
     ahead += 0.658 * np.sin(2 * d) + 0.214 * np.sin(2 * a) + 0.110 * np.sin(d)
     return (np.degrees(d) + ahead) % 360 / 360
+
+
+def moon_clock(date: pd.Series) -> np.ndarray:
+    """Days on the moon's own clock at noon UTC of each date: a multiple of SYNODIC at every true new moon, which
+    falls up to 0.8 day off a steady beat."""
+    noon = pd.to_datetime(date).dt.tz_localize("UTC") + pd.Timedelta(hours=12)
+    phase = moon_phase(noon)
+    steady = (297.8501921 + 445267.1114034 * _days(noon) / 36525) / 360
+    return (phase + np.round(steady - phase)) * SYNODIC
+
+
+def lunar(period_days: float) -> float | None:
+    """The moon's own period that this one is rounded from, to 0.01 day: a lunation, or half of one (spring to spring
+    tide). None if it isn't the moon's."""
+    return next((p for p in (SYNODIC, SYNODIC / 2) if abs(period_days - p) < 0.01), None)
