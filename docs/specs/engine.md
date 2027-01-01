@@ -422,6 +422,44 @@ The boats without AIS alone (537 in the same looks, each model against the engin
 - **For forecasting only, a cell's residual starts from its region's.** That beats each cell's own average at all three cutoffs (28 Aug 2025: 268 against 205; 27 Nov: 205 against 144; 26 Feb 2026: 210 against 177). The three tests share most of their days, so they are not three separate confirmations. Never use it for the map or the evidence: a busy region would explain its own hotspot.
 - **Splitting cargo hours into stopped, slow and under way does not help**: gain -0.1 (-3.1 to 3.0).
 
+## Which regions fire too often? (#615)
+
+`uv run python -m validate.regions --rate 0.05 --periods 4 --runs 40 --seed 615 --shuffles 199` learns "normal" before each cutoff and judges the days after it with the engine's own tests, period after period. It asks which regions have a wrong idea of normal.
+
+- **Held out:** the first year only trains. Cutoffs 27 Nov 2025, 25 Feb, 26 May and 24 Aug 2026, each judged on 83 days after a week's gap. Regions come from positions alone, so they are the same every time. One number per period scales all residuals to the sea's total (0.74 to 1.22), so more satellites or a busy year is no region's flag. Listed buoys are taken out.
+- **Budget:** 5% per test instead of the real one, or nobody would expect a flag in three months. 5 tests x 2 views x 4 periods = 40 tests, so **2 flags expected per region**.
+- **Flags come in heaps**, because one busy day can be a burst, a spell and a cluster in both views. So a region is compared with 40 empty seas (`clumps` scramble) sent through the same steps: `chance` is how often *any* region of an empty sea gets as many flags. The first rule, fixed beforehand, was a 95% interval that took the 40 tests as independent, plus flags in two periods. It listed 3 to 6 regions in each of the first five *empty* seas, so it was dropped for this stricter one after the real counts were seen.
+
+**Three of 40 regions fire too often.** They hold 34 of the 106 flags. The other 37 have 72 between them, 1.9 each.
+
+| Region centre | Expected | Actual | Periods | excess / cluster / burst / spell / rhythm | Boats seen (its own past says) | Chance |
+| --- | --- | --- | --- | --- | --- | --- |
+| **51.60N 9.75W**, mouth of Bantry Bay | 2 | **13** | 4 of 4 | 3 / 4 / 3 / 2 / 1 | 85 (63) | 0.02 |
+| **51.74N 8.23W**, off Cork Harbour | 2 | **11** | 4 of 4 | 4 / 5 / 1 / 1 / 0 | 300 (291) | 0.05 |
+| **51.49N 10.00W**, west of Mizen Head | 2 | **10** | 4 of 4 | 7 / 2 / 0 / 0 / 1 | 124 (131) | 0.05 |
+| 51.40N 9.69W, south of Mizen Head | 2 | 6 | 3 of 4 | 0 / 2 / 3 / 1 / 0 | 35 (34) | 0.78 |
+| 51.49N 9.01W | 2 | 4 | 1 | 2 / 2 / 0 / 0 / 0 | 47 (42) | 1 |
+| 51.60N 8.34W | 2 | 4 | 3 | 0 / 3 / 0 / 1 / 0 | 37 (25) | 1 |
+| 51.51N 8.77W | 2 | 4 | 2 | 0 / 4 / 0 / 0 / 0 | 17 (22) | 1 |
+| 51.90N 10.48W | 2 | 4 | 2 | 0 / 3 / 1 / 0 / 0 | 18 (13) | 1 |
+
+Every other region expects 2 as well:
+
+- 3 flags: 51.30N 9.93W, 51.76N 7.98W, 51.53N 10.23W, 51.28N 9.57W, 51.20N 10.46W, 51.16N 8.56W, 51.33N 10.20W.
+- 2 flags: 51.41N 10.47W, 51.20N 8.35W, 51.16N 9.67W, 51.16N 9.41W, 51.36N 9.27W, 51.73N 10.35W, 51.21N 8.07W, 51.60N 8.05W, 51.33N 8.55W.
+- 1 flag: 51.16N 9.94W, 51.42N 9.48W, 51.71N 10.55W, 51.56N 10.47W, 51.32N 9.05W, 51.53N 8.56W, 51.16N 8.81W, 51.35N 8.80W, 51.42N 8.05W, 51.41N 8.33W, 51.72N 10.07W.
+- 0 flags: 51.75N 9.54W, 51.85N 9.68W, 51.84N 9.77W (almost never looked at, so they can hardly flag), 51.17N 9.11W, 51.15N 10.19W.
+
+- **How wide chance is:** in an empty sea a region has 0 to 6 flags (95% of them; mean 1.8), and the worst of its 40 regions 4 to 11, so 6 flags say nothing. A whole empty sea has 57 to 90 flags, mean 72; the real one has 106.
+- **Off Cork Harbour and west of Mizen Head the count is the usual one for that place.** What fires is *excess*, because its normal is one average for the whole sea. This is a steady lack in the model, not an event.
+- **The mouth of Bantry Bay also changed:** about a third more boats than its own past, as #593 found. That part may be real activity, and is worth checking.
+- **What is probably missing there, a guess and not a finding.** The known layers hold cargo ships only.
+  - *Cork Harbour:* 96% of the boats were on AIS, so most of it is other AIS traffic at the harbour approach: ferries, tankers, pilot and service craft, fishing. An AIS layer of those types is the thing to try first.
+  - *Bantry Bay and Mizen:* fishing out of Castletownbere, and tankers and mussel farms in Bantry Bay. Without AIS 27% and 26%, the same as the whole sea's 28%, so nothing there points to hidden boats in particular. Fishing hours (#583) would test it.
+  - Leisure boats and unlisted buoys could add to each. Our AIS download has only cargo and carrier ships, so none of this could be checked.
+- **Not a region's fault: *cluster* judged on new days runs hot** in empty seas, 10.5% for all boats where 5% is allowed (6.7% without AIS; every other test 1.9 to 4.5%). Its null is plain Poisson and takes a rate learned earlier as exact. In the engine, which judges the days it was fitted on, it keeps to its budget.
+- **Limits:** the last two chances are 2 in 41, just at 5%. The four periods are one year of one coast. Without *cluster*, the test that runs hot here, Bantry Bay (9 flags) and west of Mizen Head (8) still stand out at 0.02 and 0.05, Cork Harbour (6) no longer does (0.24). The real counts used the engine's 999 redraws, the empty seas 199 to save time; with 199 the real total is 111 and the same three regions lead. Nothing in the engine was changed.
+
 ## Which regions? (#595)
 
 **Regions are now plain blocks of nearby cells** (24 Dec). They find planted activity more often than regions drawn from cargo hours ("today" below, as it was then) or from behaviours and distance to coast. No variant uses a detection. To undo it, give `regions.cluster` the ranked cargo hours again in `engine._regions`.
