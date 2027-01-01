@@ -14,6 +14,7 @@ from scipy.special import gammaln, xlogy
 from scipy.stats import nbinom, poisson
 
 from core.grid import centroid
+from engine import sky
 
 
 def residual_llr(y, mu_known, mu_prior) -> float:
@@ -446,11 +447,17 @@ class Returns(Spots):
 
     As for a spell, the score is the weaker of two: more than the spot's share of the region, and more than the
     window's share of the spot's own. The busiest cycle is left out, so one busy day cannot pass as a rhythm (#601), and
-    three cycles must have a boat. Periods that do not fit in twice before the last cycle starts are skipped."""
+    three cycles must have a boat. Periods that do not fit in twice before the last cycle starts are skipped.
 
-    def __init__(self, xy: np.ndarray, cell, days, periods, windows):
+    moon: sky.moon_clock of each look. With it the moon's periods follow the real moon, their phase counts from a true new
+    moon, and the new_moon_days around it are tried as one window, for boats that pick any dark night (#589)."""
+
+    def __init__(self, xy: np.ndarray, cell, days, periods, windows, moon=None, new_moon_days=0):
         super().__init__(xy, cell, days, whole=True)
         d = self.days
+        self.moon = None
+        if moon is not None:
+            self.moon = np.asarray(moon)[np.unique(days, return_index=True)[1]]
         self.trials = [
             (float(p), float(f), int(w))
             for p in periods
@@ -459,17 +466,23 @@ class Returns(Spots):
             if w < p
             for f in range(ceil(p))
         ]
+        month = round(sky.SYNODIC, 2)
+        if new_moon_days and 2 * month < d[-1] - d[0] + 1:
+            self.trials.append((month, month - new_moon_days / 2, new_moon_days))
         self.edges = [self._edges(t) for t in self.trials]
 
     def _edges(self, trial) -> tuple[np.ndarray, np.ndarray]:
         """(first, end) look day of the trial's window in every cycle that has one: whole days of the cycle, wrapping
         round its end, so a window there is longer or shorter if the cycle ends in a part day."""
         period, phase, window = trial
+        days = self.days
+        if (moon := sky.lunar(period)) and self.moon is not None:
+            days, period = self.moon, moon  # exact: 0.005 day too long is 3 days off, 25 years on
         over = phase + window - ceil(period)
         length = window if over <= 0 else period - phase + over
-        cycle = np.arange((self.days[0] - phase) // period, (self.days[-1] - phase) // period + 1)
+        cycle = np.arange((days[0] - phase) // period, (days[-1] - phase) // period + 1)
         start = phase + cycle * period
-        lo, hi = np.searchsorted(self.days, start), np.searchsorted(self.days, start + length)
+        lo, hi = np.searchsorted(days, start), np.searchsorted(days, start + length)
         return lo[lo < hi], hi[lo < hi]
 
     def _normal(self, mu) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -642,6 +655,7 @@ def table(
     view: str = "all",
     finer: int = 1,
     season: float | np.ndarray = 1.0,
+    new_moon_days: int = 0,
 ) -> pd.DataFrame:
     """engine/evidence rows of one view (looks.views): five questions per region, each against its own redrawn null.
 
@@ -658,6 +672,7 @@ def table(
     ran high (same_day, reach same_day_reach_km). looks must be the ones the model was fitted on.
     season: layers.season of each look; expected holds it already, and the
     sea's average follows it too, so a busy summer everywhere is no region's excess or burst (#591).
+    new_moon_days: as in Returns; 0 leaves that window out.
 
     per_region_year false alarms are shared equally by the five over the years the looks span.
     """
@@ -670,6 +685,7 @@ def table(
     lk = looks.assign(
         region=looks["cell_id"].map(regions),
         day=(days - days.min()).dt.days,
+        moon=sky.moon_clock(days),
         known=expected["mu_known"],
         sea=everywhere * seen,
         still=looks.get("y_fixed", 0.0),
@@ -692,7 +708,8 @@ def table(
         own = (g["day"], g["y"], g["on_day"])
         once = burst(*own)
         spots = np.column_stack([x, y_m]), cell.index.get_indexer(pd.Index(g["cell_id"])), g["day"]
-        visits, returns = Visits(*spots), Returns(*spots, periods, windows)
+        visits = Visits(*spots)
+        returns = Returns(*spots, periods, windows, g["moon"], new_moon_days)
         turn = returns.best(g["y"], g["on_day"])
         stay = visits.best(g["y"], g["on_day"])
         still = g["still"].sum()

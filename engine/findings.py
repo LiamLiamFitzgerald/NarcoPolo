@@ -12,6 +12,7 @@ import pandas as pd
 
 from core.crs import to_wgs84
 from core.grid import FINE
+from engine import sky
 
 CATEGORIES = ("unnamed_pattern", "odd_day", "not_enough_looks", "named_pattern", "quiet")
 _WHAT = {
@@ -34,6 +35,16 @@ def _one_in(chance: float) -> str:
     return (
         "fewer than 1 test in 10,000" if chance < 1.5e-4 else f"about 1 test in {1 / chance:,.0f}"
     )
+
+
+def _moon(row) -> str:
+    """Which part of the moon's cycle a rhythm on the moon's clock falls in; its phase counts from a true new moon."""
+    middle = (row.phase_days + row.window_days / 2) / sky.SYNODIC  # 0 new, 0.5 full, 1 new again
+    if row.period_days < sky.SYNODIC / 1.5:  # half a lunation: new and full moon alike
+        new_or_full = round(middle * 4) % 2 == 0
+        return "around new and full moon" if new_or_full else "around the half moons"
+    parts = "new moon", "first quarter", "full moon", "last quarter"
+    return f"around {parts[round(middle * 4) % 4]}"
 
 
 def _in_window(row, date: pd.Series) -> pd.Series:
@@ -115,6 +126,8 @@ def explain(
         text = [f"{_WHAT[row.kind]}: {len(counted)} {kind} {when}."]
         if row.kind == "recurrence":
             text.append(f"Every {row.period_days:g} days, seen in {row.cycles:.0f} cycles.")
+            if sky.lunar(row.period_days):
+                text.append(f"That keeps time with the moon, not the calendar: {_moon(row)}.")
             if row.cycles <= 2:
                 text.append("Two cycles are weak evidence.")
         if row.view == "all" and known:
