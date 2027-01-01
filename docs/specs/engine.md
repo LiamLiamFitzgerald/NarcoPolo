@@ -490,7 +490,7 @@ Every other region expects 2 as well:
   - *Bantry Bay and Mizen:* fishing out of Castletownbere, and tankers and mussel farms in Bantry Bay. Without AIS 27% and 26%, the same as the whole sea's 28%, so nothing there points to hidden boats in particular. Fishing hours (#583) would test it.
   - Leisure boats and unlisted buoys could add to each. Our AIS download has only cargo and carrier ships, so none of this could be checked.
 - **Not a region's fault: *cluster* judged on new days runs hot** in empty seas, 10.5% for all boats where 5% is allowed (6.7% without AIS; every other test 1.9 to 4.5%). Its null is plain Poisson and takes a rate learned earlier as exact. In the engine, which judges the days it was fitted on, it keeps to its budget.
-- **Limits:** the last two chances are 2 in 41, just at 5%. The four periods are one year of one coast. Without *cluster*, the test that runs hot here, Bantry Bay (9 flags) and west of Mizen Head (8) still stand out at 0.02 and 0.05, Cork Harbour (6) no longer does (0.24). The real counts used the engine's 999 redraws, the empty seas 199 to save time; with 199 the real total is 111 and the same three regions lead. Nothing in the engine was changed.
+- **Limits:** the last two chances are 2 in 41, just at 5%. The four periods are one year of one coast. Without *cluster*, the test that runs hot here, Bantry Bay (9 flags) and west of Mizen Head (8) still stand out at 0.02 and 0.05, Cork Harbour (6) no longer does (0.24). The real counts used the engine's 999 redraws, the empty seas 199 to save time; with 199 the real total is 111 and the same three regions lead. Nothing in the engine was changed. Measured before the rhythm test followed the real moon (#589).
 
 ## Which regions? (#595)
 

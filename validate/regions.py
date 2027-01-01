@@ -77,6 +77,7 @@ def judge_ahead(
             view,
             e["null_finer"],
             layers.season(model, later),
+            e["new_moon_days"],
         )
         sums = pd.DataFrame({"boats": later["y"], "normal": mu.sum(axis=1)})
         sums = sums.groupby(later["cell_id"].map(regions)).sum()
