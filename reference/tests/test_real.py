@@ -2,7 +2,6 @@
 Known answer: rebuilt from raw/, the cells, sea_frac, inshore_frac and exposure equal what the simulator planted."""
 
 import functools
-import json
 import shutil
 
 import geopandas as gpd
@@ -17,7 +16,7 @@ from core import io
 from core.config import load
 from core.grid import FINE
 from reference import _real
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 pytestmark = pytest.mark.slow  # shared setup >= 12 s (28 Nov); run with `pytest -m slow`
 
@@ -51,24 +50,11 @@ def built(tmp_path_factory):
     mp.setattr(
         _real, "build", functools.partial(_real.build, max_scenes=10)
     )  # static mask: 10 scenes is enough here
-    for mod in (reference, coverage):
-        mp.setattr(mod, "_raw_is_real", lambda: True)
+    mp.setattr(io, "raw_is_real", lambda: True)
     reference.run()
     coverage.run()
     yield planted
     mp.undo()
-
-
-def test_sim_manifest_is_not_real_and_an_unmarked_one_is(tmp_path, monkeypatch):
-    monkeypatch.setenv("NARCO_RAW", str(tmp_path))
-    assert not reference._raw_is_real()  # no manifest
-    f = {"request": {"bbox": [0, 0, 1, 1]}, "sha256": "x"}
-    for marker, real in ((None, True), ("simulated", False), ("stub", False)):
-        req = dict(f["request"], **({marker: True} if marker else {}))
-        (tmp_path / "manifest.json").write_text(
-            json.dumps({"files": {"a.tif": {**f, "request": req}}})
-        )
-        assert reference._raw_is_real() is real and coverage._raw_is_real() is real
 
 
 def test_rebuilt_cells_equal_the_planted_ones(built):
@@ -129,9 +115,8 @@ def test_rebuilt_exposure_matches_the_planted_passes(built):
     assert (
         m["calm_b"] == (m["wind_ms_b"] < c["calm_wind_ms"]) & (m["hs_m_b"] < c["calm_hs_m"])
     ).all()
-    sea = io.read_stage("reference/cells").set_index("cell_id")["sea_frac"]
-    # the simulator\'s covered_frac ignores land; P3\'s counts sea only (PR #122)
-    assert np.allclose(m["covered_frac_b"], m["covered_frac_p"] * m["cell_id"].map(sea), atol=1e-3)
+    # both are the share of the cell's sea under the footprint (#472)
+    assert np.allclose(m["covered_frac_b"], m["covered_frac_p"], atol=1e-3)
     assert pd.api.types.is_bool_dtype(b["post_storm"])
 
 

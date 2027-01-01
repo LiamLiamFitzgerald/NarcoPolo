@@ -81,6 +81,7 @@ def test_gfw_sar_and_presence(raw):
     root, world = raw
     sar = pd.read_parquet(root / "gfw_sar.parquet")
     assert sar["matched"].any() and set(sar["scene_id"]) <= set(world.passes["pass_id"])
+    assert not sar["gridded"].any()  # sim rows are per detection, unlike real 4Wings SAR (#432)
     pres = pd.read_parquet(root / "gfw_presence.parquet")
     assert (pres["hours"] > 0).all()  # only cells with presence, never a stored zero
     assert {"vessel_type", "speed_bin", "date", "lon", "lat"} <= set(pres.columns)

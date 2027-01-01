@@ -11,7 +11,7 @@ from shapely.geometry import box
 from core import io
 from core.config import load
 from fuse.fisheries import closed_cells
-from sim.simulate import simulate
+from sim.tests.season import scored
 
 
 def test_closed_cells_by_cell_centre_and_unknown_without_a_layer():
@@ -33,9 +33,6 @@ def test_closed_cells_by_cell_centre_and_unknown_without_a_layer():
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
-    import detectors
-    import fuse
-
     tmp = tmp_path_factory.mktemp("p6fish")
     mp = pytest.MonkeyPatch()
     mp.setenv("NARCO_DATA", str(tmp / "data"))
@@ -43,9 +40,7 @@ def world(tmp_path_factory):
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
     try:
-        simulate(load(cfg)[0], 20261127)
-        detectors.run_cells()
-        fuse.run()
+        scored(load(cfg)[0], 20261127)
         names = ("fuse/fisheries", "fuse/sites", "fuse/cells", "aggregate/observed", "forecast/expected",
                  "reference/cells", "reference/travel_hours", "match/events")  # fmt: skip
         out = {n: io.read_stage(n) for n in names}

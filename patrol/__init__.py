@@ -3,15 +3,15 @@ Orienteering by greedy insertion and 2-opt (docs/specs/P7.md); with a bandit dra
 nodes, the exact solver instead (D4, #176: never worse, ship +2.4% on the simulator). Ships always use sea distances."""
 
 import json
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 from scipy.ndimage import distance_transform_edt
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
@@ -23,6 +23,8 @@ from core.grid import FINE, cell_index
 from core.schemas import SCHEMAS
 from core.time import iso_week
 from patrol import bandit
+
+log = logging.getLogger(__name__)
 
 KN_MS = 0.514444  # 1 kn in m/s (docs/shared.md, Units)
 # docs/specs/P7.md Parameters, overlaid by config.yaml's `patrol:` block (#89); aircraft_kn: TODO(P7) confirm
@@ -44,10 +46,6 @@ class _Sea:
     x0: float
     y0: float
     res: float
-
-
-def _data_root() -> Path:
-    return io.stage_path("aggregate/observed").parent.parent  # NARCO_DATA, default data/
 
 
 def _sea_from_raster() -> _Sea | None:
@@ -72,17 +70,22 @@ def _sea(cells: pd.DataFrame) -> _Sea:
 
 def _sea_from_cells(cells: pd.DataFrame) -> _Sea:
     """Sea grid at 250 m from the 2 km cells of reference/layers.gpkg, for the simulator, which writes
-    no sea raster. shortcut: it is the study area, not the real coast; real data uses the raster."""
+    no sea raster: in each cell the southern sea_frac of its rows is sea, the simulator's own layout (a
+    straight coast along the northern edge, #442), and a cell with sea_frac 0 is land. shortcut: not the real
+    coast; real data uses the raster."""
     fine = cells[cells["level"] == FINE]
     c = fine.geometry.centroid
     ix, iy = cell_index(c.x, c.y, FINE)
     ix0, iy0 = ix.min(), iy.min()
-    coarse = np.zeros((iy.max() - iy0 + 1, ix.max() - ix0 + 1), bool)
-    coarse[iy - iy0, ix - ix0] = True
     k = FINE // SEA_RES_M
+    rows = np.zeros(
+        (iy.max() - iy0 + 1, ix.max() - ix0 + 1), int
+    )  # sea pixel rows per cell, from the south
+    rows[iy - iy0, ix - ix0] = np.rint(fine["sea_frac"].to_numpy(float) * k).astype(int)
+    fine_rows = np.kron(rows, np.ones((k, k), int))
     cfg, _ = load(io.CONFIG_PATH)
     return _Sea(
-        np.kron(coarse, np.ones((k, k), bool)),
+        fine_rows > (np.arange(fine_rows.shape[0]) % k)[:, None],
         cfg["x0"] + ix0 * FINE,
         cfg["y0"] + iy0 * FINE,
         float(SEA_RES_M),
@@ -119,7 +122,10 @@ def sea_hours(nodes: list[dict], sea: _Sea, kn: float = SHIP_KN) -> np.ndarray:
         ((np.array([p["y_m"] for p in nodes]) - sea.y0) // sea.res).astype(int), 0, ny - 1
     )
     at = ids[near_r[row, col], near_c[row, col]]
-    metres = dijkstra(graph, directed=False, indices=at)[:, at]
+    # one source at a time: all at once holds a nodes x pixels table (#441: ~50 nodes over Ireland ran out of memory)
+    metres = np.array([dijkstra(graph, directed=False, indices=i)[at] for i in at]).reshape(
+        len(at), len(at)
+    )
     return metres / (kn * KN_MS * 3600)
 
 
@@ -155,13 +161,6 @@ def _greedy(
             return route
         route.insert(best[2], best[1])
         left.remove(best[1])
-
-
-def greedy_route(
-    nodes: list[Any], S: np.ndarray, hours: np.ndarray, budget_h: float, dwell_h: float
-) -> list[int]:
-    """Node indices, node 0 (the base) first and last. S[0] is unused."""
-    return _greedy([0, 0], S, hours, budget_h, dwell_h)
 
 
 def _exact(S: np.ndarray, hours: np.ndarray, budget_h: float, dwell_h: float) -> list[int]:
@@ -348,7 +347,7 @@ def _mixes(cfg: Mapping[str, Any]) -> list[int]:
 def _mixes_path() -> Path:
     """P7-only plain JSON with the plans for mixes other than 0 % (not a stage file): export copies them
     into meta.mission_mix; plan.json keeps only the 0 % plan, the one patrol/plan's contract allows."""
-    return _data_root() / "patrol" / "plan_mixes.json"
+    return io.data_root() / "patrol" / "plan_mixes.json"
 
 
 def _write_mixes(asset: str, plans: dict[int, list[dict]], t) -> None:
@@ -367,16 +366,6 @@ def _write_mixes(asset: str, plans: dict[int, list[dict]], t) -> None:
     path.write_text(json.dumps({"T": t.isoformat(), "plans": keep}, indent=1))
 
 
-def _provenance(name: str) -> Literal["simulated", "real"]:
-    """shortcut: reads core.io's stamp layout directly; ask P1 for a public read_stamp (issue 89)."""
-    path = io.stage_path(name)
-    if name.startswith("reference/"):
-        raw = path.with_name(f"layers.{name.split('/')[1]}.stamp.json").read_bytes()
-    else:
-        raw = (pq.read_schema(path).metadata or {})[b"narco"]
-    return json.loads(raw)["provenance"]
-
-
 def _base(cfg: Mapping[str, Any]) -> tuple[tuple[float, float], bool]:
     """((x_m, y_m), stand_in). The base is `patrol.base_port` {lon, lat} in config.yaml (a top-level
     `base_port` is read too): the spec's Haulbowline, Cork Harbour (decision on issue 103, to be checked on
@@ -386,7 +375,7 @@ def _base(cfg: Mapping[str, Any]) -> tuple[tuple[float, float], bool]:
     if bp:
         x, y = to_utm(bp["lon"], bp["lat"])
         return (float(x), float(y)), False
-    if _provenance("reference/piers") == "real":
+    if io.read_provenance("reference/piers") == "real":
         raise ValueError("patrol.base_port {lon, lat} is not in config.yaml: see issue 103")
     piers = io.read_stage("reference/piers")
     p = piers[piers["road_access"]].sort_values("pier_id").geometry.iloc[0]
@@ -399,7 +388,7 @@ def _start(cfg: Mapping[str, Any]) -> tuple[pd.Timestamp, bool]:
     hour = cfg.get("patrol", {}).get("start_hour_utc")
     stand_in = hour is None
     if stand_in:
-        if _provenance("fuse/sites") == "real":
+        if io.read_provenance("fuse/sites") == "real":
             raise ValueError("patrol.start_hour_utc is not in config.yaml: see issue 103")
         hour = 0
     start = pd.Timestamp(io.read_snapshot()["T"], tz="UTC") + pd.Timedelta(
@@ -408,13 +397,25 @@ def _start(cfg: Mapping[str, Any]) -> tuple[pd.Timestamp, bool]:
     return start, stand_in
 
 
-def _write(asset: str, stops: list[dict]) -> dict:
+def _read_or_start(name: str, what: str) -> dict:
+    """A JSON stage file patrol updates: {} when none was written yet; a stale or unstamped one is
+    replaced, with a warning naming what is lost (#442: never silently)."""
+    if not io.json_path(name).exists():
+        return {}
     try:
-        plan = io.read_json_stage("patrol/plan")
-    except ValueError:  # no plan yet, or one made with an older config: start again
-        plan = {}
+        return io.read_json_stage(name)
+    except ValueError as e:
+        log.warning("%s: %s; %s", name, e, what)
+        return {}
+
+
+def _write(asset: str, stops: list[dict]) -> dict:
+    other = "aircraft" if asset == "ship" else "ship"
+    plan = _read_or_start(
+        "patrol/plan", f"its {other} plan is dropped until patrol runs for it again"
+    )
     plan[asset] = stops
-    io.write_json_stage("patrol/plan", plan, _provenance("fuse/sites"))
+    io.write_json_stage("patrol/plan", plan, io.read_provenance("fuse/sites"))
     return plan
 
 
@@ -467,15 +468,14 @@ def _bandit(cfg: Mapping[str, Any], sites: pd.DataFrame, seed: int) -> dict[str,
     """Learning L5: the saved posterior, with new top sites warm-started from their prior (sites that
     leave the top keep their state), updated with the crews' answers from earlier weeks (#317), one
     seeded Thompson draw, and the state written back."""
-    try:
-        state = io.read_json_stage("patrol/bandit_state")
-    except ValueError:  # no state yet, or one made with an older config: start from the priors
-        state = {}
+    state = _read_or_start(
+        "patrol/bandit_state", "the learnt posteriors are dropped: every site starts from its prior"
+    )
     learn = cfg["learn"]
     state = {**bandit.prior(_greedy_inputs(sites), learn["prior_strength"]), **state}
     plan_week = "{}-W{:02d}".format(*iso_week(_start(cfg)[0].date()))
     state = _learn(state, _read_outcomes(), plan_week, float(learn["discount"]))
-    io.write_json_stage("patrol/bandit_state", state, _provenance("fuse/sites"))
+    io.write_json_stage("patrol/bandit_state", state, io.read_provenance("fuse/sites"))
     return {
         "theta": bandit.sample(state, seed),
         "exploit": bandit._mean(state),
@@ -513,7 +513,63 @@ def aircraft_plan() -> dict:
     return _asset_plan("aircraft", lambda n: air_hours(n, AIR_KN), AIR_BUDGET_H, AIR_DWELL_H)
 
 
+def planner_hours(nodes: list[dict], sea: _Sea) -> dict:
+    """The dashboard planner's inputs (#441): every asset's speed, budget and dwell from config, and the
+    hours between every pair of nodes (dicts with key, x_m, y_m), ship by sea (sea_hours) and aircraft in a
+    straight line (air_hours), the same functions the plans use. Unreachable by sea is None, never a number."""
+
+    def table(h: np.ndarray) -> list[list[float | None]]:
+        return [[round(float(v), 4) if np.isfinite(v) else None for v in row] for row in h]
+
+    return {
+        "keys": [n["key"] for n in nodes],
+        "assets": {
+            "ship": {"kn": SHIP_KN, "budget_h": SHIP_BUDGET_H, "dwell_h": SHIP_DWELL_H},
+            "aircraft": {"kn": AIR_KN, "budget_h": AIR_BUDGET_H, "dwell_h": AIR_DWELL_H},
+        },
+        "hours": {
+            "ship": table(sea_hours(nodes, sea, SHIP_KN)),
+            "aircraft": table(air_hours(nodes, AIR_KN)),
+        },
+    }
+
+
+def _matrix_path() -> Path:
+    """P7-only plain JSON (not a stage file), like plan_mixes.json: export copies it into meta.planner."""
+    return io.data_root() / "patrol" / "plan_hours.json"
+
+
+def planner_matrix() -> dict:
+    """plan_hours.json for this T: the base, the road-access piers (other bases a crew may pick) and the
+    shortlisted sites, the drop-off top sites and the fisheries candidates, keyed as the dashboard keys them
+    ("base", "pier:<id>", "<lens>:<site_id>")."""
+    cfg, _ = load(io.CONFIG_PATH)
+    t = io.read_snapshot()["T"]
+    (bx, by), _ = _base(cfg)
+    piers = io.read_stage("reference/piers")
+    sites = _greedy_inputs(io.read_stage("fuse/sites"))
+    fish = _fisheries_inputs(t)
+    nodes = [
+        {"key": "base", "x_m": bx, "y_m": by},
+        *(
+            {"key": f"pier:{r['pier_id']}", "x_m": r["geometry"].x, "y_m": r["geometry"].y}
+            for r in piers[piers["road_access"]].to_dict("records")
+        ),
+        *({"key": f"dropoff:{r.site_id}", "x_m": r.x_m, "y_m": r.y_m} for r in sites.itertuples()),
+        *(
+            {"key": f"fisheries:{r.site_id}", "x_m": r.x_m, "y_m": r.y_m}
+            for r in (fish if fish is not None else _NO_FISH).itertuples()
+        ),
+    ]
+    out = {"T": t.isoformat(), **planner_hours(nodes, _sea(io.read_stage("reference/cells")))}
+    path = _matrix_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out))
+    return out
+
+
 def run() -> None:
     """Entry point for `make all`."""
     ship_plan()
     aircraft_plan()
+    planner_matrix()

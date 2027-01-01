@@ -8,7 +8,6 @@ Only visited sites ever count (principle 3); scores are per site, never per vess
 """
 
 import importlib
-import json
 import logging
 import os
 import tempfile
@@ -165,12 +164,7 @@ def _evaluate(
 
 def evaluate(policy: str, regime: str, seeds: Iterable[int]) -> pd.DataFrame:
     """One row per seed: regret vs the oracle, weeks to first find, finds per patrol-hour, coverage entropy."""
-    deps = _real_deps()
-    if deps is None:
-        raise ImportError(
-            "needs sim.patrol_outcome (#150), patrol.bandit (#151), fuse.learn (#152)"
-        )
-    return _evaluate([policy], regime, seeds, deps)
+    return _evaluate([policy], regime, seeds, _real_deps())
 
 
 def _summary(frame: pd.DataFrame) -> list[dict[str, Any]]:
@@ -185,12 +179,10 @@ def _summary(frame: pd.DataFrame) -> list[dict[str, Any]]:
     ]
 
 
-def _block(deps: _Deps | None = None, n_seeds: int | None = None) -> dict[str, Any] | None:
+def _block(deps: _Deps | None = None, n_seeds: int | None = None) -> dict[str, Any]:
     """The `policy` block of reports/validation.json, train and held-out regimes kept apart.
-    None while a dependency (#150, #151, #152) is missing. n_seeds overrides learn.n_seeds_quick (#343)."""
+    n_seeds overrides learn.n_seeds_quick (#343)."""
     deps = deps or _real_deps()
-    if deps is None:
-        return None
     learn = load(io.CONFIG_PATH)[0]["learn"]
     seeds = range(
         int(learn["n_seeds_quick"]) if n_seeds is None else n_seeds
@@ -203,40 +195,24 @@ def _block(deps: _Deps | None = None, n_seeds: int | None = None) -> dict[str, A
     }
 
 
-def _module(name: str) -> Any:
-    try:
-        return importlib.import_module(name)
-    except ImportError:
-        return None
+def _real_deps() -> _Deps:
+    """The real modules. patrol is imported by name: tach.toml keeps it out of validate's static imports."""
+    from sim import patrol_outcome
+
+    return _Deps(
+        world=_real_world, outcome=patrol_outcome, bandit=importlib.import_module("patrol.bandit")
+    )
 
 
-def _attr(module: str, name: str) -> Any:
-    return getattr(_module(module), name, None)
-
-
-def _real_deps() -> _Deps | None:
-    """The real modules, imported lazily so validate runs before #150, #151 and #152 land."""
-    outcome = _attr("sim", "patrol_outcome")
-    bandit = _module("patrol.bandit")
-    site_value = _attr("fuse.learn", "site_value")
-    if (
-        outcome is None
-        or site_value is None
-        or not all(hasattr(bandit, f) for f in ("prior", "update", "sample"))
-    ):
-        return None
-    return _Deps(world=_real_world, outcome=outcome, bandit=bandit)
-
-
-def _real_world(regime: str, seed: int) -> _Season:  # pragma: no cover - runs once #150-#152 land
+def _real_world(regime: str, seed: int) -> _Season:
     """Simulate one season into a temporary data root and keep everything the weekly loop needs in memory."""
     patrol = importlib.import_module("patrol")
     fuse = importlib.import_module("fuse")
-    site_value = importlib.import_module("fuse.learn").site_value
+    learn = importlib.import_module("fuse.learn")
     simulate = importlib.import_module("sim.simulate").simulate
     cfg, _ = load(io.CONFIG_PATH)
-    model_path = io.ROOT / "models" / "site_model.json"
-    model = json.loads(model_path.read_text()) if model_path.exists() else None  # None: rung 0
+    # fuse.learn.site_model_path() (#429), read before the scratch root below; None: rung 0
+    model = learn.load_model()
     old = {k: os.environ.get(k) for k in ("NARCO_DATA", "NARCO_RAW")}
     with tempfile.TemporaryDirectory(prefix="narco-policy-") as tmp:
         os.environ["NARCO_DATA"], os.environ["NARCO_RAW"] = f"{tmp}/data", f"{tmp}/raw"
@@ -268,7 +244,7 @@ def _real_world(regime: str, seed: int) -> _Season:  # pragma: no cover - runs o
             frames["reference/travel_hours"],
             ev[ev["time_utc"] < end],
         )
-        sites = sites.assign(p_site=site_value(sites, model))
+        sites = sites.assign(p_site=learn.site_value(sites, model))
         return sites.nlargest(int(cfg["learn"]["alert_budget"]), "p_site")  # the bandit's arms (L5)
 
     def route(cands: pd.DataFrame, weights: np.ndarray, cutoff: pd.Timestamp) -> tuple[dict, float]:

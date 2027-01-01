@@ -186,6 +186,7 @@ button { font: inherit; color: inherit; }
 #banner[data-label="real"] { background: var(--label-real); }
 #banner[data-label="mixed"] { background: var(--label-mixed); }
 #banner .sub { font: var(--t-label-medium); opacity: 0.9; }
+#banner .demo { font: var(--t-label-medium); padding: 0 var(--sp-2); border: 1px solid currentColor; border-radius: var(--shape-sm); }
 .icon-btn { width: 40px; height: 40px; border-radius: var(--shape-full); display: inline-grid; place-items: center; color: var(--md-on-surface-variant); }
 
 /* headline figures (#279) */
@@ -750,6 +751,7 @@ const PHRASES = {
   s3_none: "This snapshot has no 3D scene yet. Run make all again to add it.",
   s3_no_webgl: "The 3D view needs WebGL, which this browser or computer has turned off. Every other screen works without it.",
   s3_failed: "The 3D view could not load its files from the dashboard folder. Every other screen still works.",
+  s3_start_failed: "The 3D view could not start in this browser. Every other screen still works.",
 };
 // phrases:end
 const t = (key, vars = {}) => String(PHRASES[key]).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
@@ -786,8 +788,8 @@ function route() {
   if (name === "plan" && snap && window.NPPLAN) window.NPPLAN.open(document.getElementById("planner"), snap, "sec");
   nextStep(name);
 }
-// Two services in one app: Coastal Security (government) and Fisheries Watch (free for crews). Fisheries reports feed
-// Coastal Security. Each overview (ops.js) is built once per snapshot and refreshed when its plan or reports change.
+// Two services in one app: Coastal Security (government) and Fisheries Watch (free for crews). Fisheries reports show
+// on Coastal Security in the same browser only (localStorage, nothing is sent). Each overview (ops.js) is built once per snapshot and refreshed when its plan or reports change.
 const PRODUCT_OF = { ops: "sec", dropoff: "sec", plan: "sec", scene3d: "sec", "this-week": "sec", fish: "fish", fisheries: "fish", fplan: "fish", freports: "fish" };
 const opsViews = {};
 function openOps(product = "sec") {
@@ -847,14 +849,17 @@ async function openScene3d() {
   scene3d = "loading";
   try {
     for (const f of SCENE_FILES) {
-      await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = fail; document.head.append(s); });
+      await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = () => fail(new Error("load")); document.head.append(s); });
     }
     scene3d = window.NP3D.start(box, snap, { lens: view.lens, planRoute: () => window.NPPLAN?.route(snap), planHas: s => window.NPPLAN?.has(snap, s),
       planToggle: s => window.NPPLAN?.toggle(snap, s), open: () => go("ops"),
       europe: () => fetch("europe.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
       euTiles: { index: () => fetch("eu_tiles/index.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
         tile: id => fetch(`eu_tiles/${id}.json`).then(r => (r.ok ? r.json() : null)).catch(() => null) } });
-  } catch (e) { scene3d = "none"; box.replaceChildren(empty(t("s3_failed"), "warning")); }
+  } catch (e) { // a missing file and a start-up error get different messages (#510)
+    scene3d = "none"; box.replaceChildren(empty(t(e?.message === "load" ? "s3_failed" : "s3_start_failed"), "warning"));
+    if (e?.message !== "load") console.error(e);
+  }
 }
 function go(name) { if (location.hash.slice(1).split("&")[0] === name) route(); else location.hash = name; }
 addEventListener("hashchange", route);
@@ -880,7 +885,7 @@ const ICONS = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
 // Overview, planner and their styles (#415): loaded by relative path, nothing from the internet.
-const EXTRA_FILES = ["ops.css", "reports.js", "planner.js", "ops.js"];
+const EXTRA_FILES = ["ops.css", "util.js", "reports.js", "planner.js", "ops.js"]; // util.js first: the others use it
 async function loadExtras() {
   for (const f of EXTRA_FILES) {
     await new Promise(ok => {
@@ -895,7 +900,13 @@ async function loadSnapshot() {
     await new Promise(r => { addEventListener("pywebviewready", r, { once: true }); setTimeout(r, 300); });
   if (window.pywebview?.api) return window.pywebview.api.get_snapshot();
   for (const url of ["snapshot.json", "/snapshot.json", "../data/export/snapshot.json"]) {
-    try { const r = await fetch(url); if (r.ok) return r.json(); } catch (e) { /* try the next place */ }
+    try {
+      const r = await fetch(url);
+      if (!r.ok) continue;
+      const s = await r.json();
+      if (url === "snapshot.json" && location.protocol === "file:") s.meta.demo = true; // the file shipped beside the page (#440)
+      return s;
+    } catch (e) { /* try the next place */ }
   }
   throw new Error("no snapshot found");
 }
@@ -1246,7 +1257,7 @@ function selectSite(id, { fromMap = false } = {}) {
   if (!fromMap) { const prod = s.lens === "fisheries" ? "fish" : "sec"; go(prod === "fish" ? "fish" : "ops"); setTimeout(() => opsViews[prod]?.view.focus?.(s.id), 60); }
 }
 
-const nameOf = s => (window.NPNAME ? window.NPNAME(snap, s) : s.id); // "32 km NE of Drogheda"
+const nameOf = s => (window.NPU ? window.NPU.place(s) : s.id); // export's "32 km NE of Drogheda"
 // A site card for This week and Fisheries watch (#313): plain reason first, numbers behind "Why, in detail".
 function siteCard(s, i) {
   if (s.lens === "fisheries") return fisheriesCard(s, i);
@@ -1637,8 +1648,10 @@ function siteTimeline(s) {
   if (!s.links?.length) return h("p", {}, "No individual links recorded for this site.");
   const w = 320, hgt = 120, m = { l: 30, r: 10, t: 8, b: 26 }, svg = chartSvg(w, hgt);
   const maxAge = Math.max(30, ...s.links.map(k => k.age_days)), maxW = Math.max(...s.links.map(k => k.weight), 1e-9);
-  const x = lin(maxAge, 0, m.l, w - m.r), y = lin(0, 1, hgt - m.b, m.t);
-  yAxis(svg, y, [0, 0.5, 1], m.l, w - m.r, v => v.toFixed(1));
+  // L can exceed 1 (#509): the y axis reaches the largest link score so no mark is drawn outside the chart
+  const maxL = Math.max(1, ...s.links.map(k => k.L ?? 0)), yt = ticks(0, maxL, 3), top = Math.max(maxL, yt[yt.length - 1]);
+  const x = lin(maxAge, 0, m.l, w - m.r), y = lin(0, top, hgt - m.b, m.t);
+  yAxis(svg, y, yt, m.l, w - m.r, v => v.toFixed(1));
   for (const t of ticks(0, maxAge, 4)) el("text", { x: x(t), y: hgt - m.b + 14, "text-anchor": "middle" }, svg).textContent = t ? `${t} d` : "T";
   for (const k of s.links) {
     el("line", { x1: x(k.age_days), x2: x(k.age_days), y1: y(0), y2: y(k.L), class: "whisker s1", "stroke-opacity": 0.35 + 0.65 * (k.weight / maxW) }, svg);
@@ -1817,6 +1830,8 @@ function drawBanner() {
   const b = document.getElementById("banner");
   b.dataset.label = snap.meta.data_label;
   b.replaceChildren(`Updated ${snap.meta.T}`, h("span", { className: "sub" }, snap.meta.data_label === "real" ? "" : ` · ${snap.meta.data_label} data`));
+  // #440: the app fell back to the snapshot shipped with the dashboard, not this machine's own run
+  if (snap.meta.demo) b.append(h("span", { className: "demo", title: "No local run found: showing the demo snapshot shipped with the dashboard." }, "Demo data"));
 }
 
 // A radio group with roving focus: arrow keys move, Enter or a click selects (WAI-ARIA radio pattern).

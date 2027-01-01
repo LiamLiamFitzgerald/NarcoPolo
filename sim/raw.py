@@ -2,8 +2,9 @@
 Also writes the stage file reference/presence_2km (#208) from the same presence draws, so it matches raw/.
 
 Shaped like docs/shared.md "Raw inputs": positions in lon/lat (as the sources deliver them), times in UTC.
-- gfw_sar.parquet: scene_id, timestamp, lon, lat, matched, length_m. matched = an AIS-carrying ship.
-- gfw_presence.parquet: lon, lat (south-west corner of a 0.01 degree cell), date, speed_bin (knots), vessel_type, hours.
+- gfw_sar.parquet: scene_id, timestamp, lon, lat, matched, length_m, gridded. matched = an AIS-carrying ship;
+  gridded False: one row per detection at its own position (real 4Wings SAR is gridded, see ingest.gfw).
+- gfw_presence.parquet: lon, lat (rounded to the nearest 0.01 degree, as GFW does: #636), date, speed_bin (knots), vessel_type, hours.
 - era5.nc: u10, v10 (m/s), swh (m) on (time, latitude, longitude); 0.25 degree grid, latitude descending, swh NaN on land.
 - manifest.json: per file request, sha256, download_time, licence; plus `latest` (A11).
 """
@@ -19,7 +20,7 @@ from scipy.io import netcdf_file
 
 from core import io
 from core.crs import to_utm, to_wgs84
-from core.grid import FINE, _origin, cell_id, cell_index
+from core.grid import FINE, cell_id, cell_index, origin
 from sim.world import SimWorld
 
 # TODO(P1): not in the spec; move into config.yaml sim: once the raw issue settles
@@ -28,7 +29,6 @@ _GFW_LARGE_M = (
     12.0  # small boats this long or longer also show in GFW SAR (the sim's "large" size class)
 )
 _LANE_HOURS = 1.0  # mean transit presence-hours per lane cell-day
-_PRESENCE_DEG = 0.01  # GFW presence grid
 _ERA5_DEG = 0.25
 _SLOW, _FAST = "0-2", "8+"  # speed bins in knots: slowdowns, lane transit
 _TYPES = np.array(["cargo", "tanker"])
@@ -41,7 +41,7 @@ def _ll(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _gfw_sar(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
     """Ships inside a pass footprint on the pass day (the rule simulate uses for ghosts), plus long detected boats."""
-    x0, _ = _origin()
+    x0, _ = origin()
     p, sh = world.passes, world.ships
     k = (
         sh["day"]
@@ -71,13 +71,14 @@ def _gfw_sar(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
             "lat": lat,
             "matched": out["matched"].to_numpy(bool),
             "length_m": np.round(out["length_m"].to_numpy(float), 1),
+            "gridded": False,
         }
     ).sort_values(["timestamp", "lon", "lat"], ignore_index=True)
 
 
 def _presence_rows(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
     """Slowdown hours in the slow bin where each ship stopped; transit hours in the fast bin along the lane."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     sh = world.ships
     lane = world.fine[world.fine["lane"]]
     span = np.arange(world.history_start, world.days)  # presence covers the ship history (#273)
@@ -105,8 +106,8 @@ def _presence_rows(world: SimWorld, rng: np.random.Generator) -> pd.DataFrame:
 def _gfw_presence(rows: pd.DataFrame) -> pd.DataFrame:
     rows = rows.copy()
     lon, lat = to_wgs84(rows["x"].to_numpy(), rows["y"].to_numpy())
-    rows["lon"] = np.round(np.floor(lon / _PRESENCE_DEG) * _PRESENCE_DEG, 2)
-    rows["lat"] = np.round(np.floor(lat / _PRESENCE_DEG) * _PRESENCE_DEG, 2)
+    rows["lon"] = np.round(lon, 2)
+    rows["lat"] = np.round(lat, 2)
     keys = ["lon", "lat", "date", "speed_bin", "vessel_type"]
     out = rows.groupby(keys, as_index=False, sort=True)["hours"].sum()
     out["hours"] = out["hours"].round(3)
@@ -141,7 +142,7 @@ def _era5(world: SimWorld, rng: np.random.Generator, path: Path) -> None:
     u, v = hour(w["wind_ms"] * np.sin(theta)), hour(w["wind_ms"] * np.cos(theta))
     swh = hour(w["hs_m"])
     # land: north of the simulated shore line
-    _, y0 = _origin()
+    _, y0 = origin()
     shore = world.fine[world.fine["iy"] == world.fine["iy"].max()]
     shore_y = y0 + (shore["iy"].iloc[0] + shore["sea_frac"].iloc[0]) * FINE
     glon, glat = np.meshgrid(lon, lat)

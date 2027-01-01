@@ -6,10 +6,10 @@ to find the crashes real data will hit before it arrives.
 2. Rewrite raw/ through P2's own writers with fake network clients:
    - era5.nc: ingest.era5.fetch_era5 fed by ingest's FakeCDS (CDS netCDF4 layout, valid_time in seconds).
    - gfw_sar / gfw_presence: ingest.gfw._write with P2's schemas; SAR gridded the way the 4Wings report is
-     (scene_id null, length_m NaN, 0.01 degree cell, whole hour); presence with config `gfw` labels.
+     (scene_id null, length_m NaN, gridded True, 0.01 degree cell, whole hour); presence with config `gfw` labels.
    - s1: ingest.s1.fetch_scene with a fake openEO connection, so the .tif comes from _to_db100 (nodata -32768
      outside the swath, on the whole chip) and the .json from P2's code (request-hash name, pass_id only in
-     the .json, WGS84 footprint, prf/slant/incidence/satellite_speed_ms null, heading_deg null on every 3rd
+     the .json, WGS84 footprint, no prf/slant/incidence/satellite_speed_ms keys, heading_deg null on every 3rd
      pass); s1_passes.json from select_passes.
    The manifest holds no "simulated" entry, so reference/coverage take their real path and sim refuses to
    overwrite the folder (#331); the copied static layers are marked {"real_smoke": True}.
@@ -99,6 +99,7 @@ def _gfw(raw: Path) -> None:
             "lat": (sar["lat"] / 0.01).round() * 0.01,
             "matched": sar["matched"],
             "length_m": float("nan"),
+            "gridded": True,
         }
     )
     d = pd.to_datetime(sar["timestamp"]).dt.date
@@ -288,13 +289,8 @@ def main() -> int:
     if "--stand-in" in sys.argv:
         _stand_ins()
 
-    decisions = io.ROOT / "DECISIONS.md"  # forecast appends its baseline choice there on real data
-    kept = decisions.read_text()
-    try:
-        for name in STEPS:
-            _step(name, lambda name=name: importlib.import_module(name).run(), table)
-    finally:
-        decisions.write_text(kept)
+    for name in STEPS:
+        _step(name, lambda name=name: importlib.import_module(name).run(), table)
     print("\nstage                 result  detail")
     for name, res, detail in table:
         print(f"{name:<21} {res:<7} {detail}")

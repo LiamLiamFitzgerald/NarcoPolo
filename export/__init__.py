@@ -12,14 +12,13 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 from shapely import transform, unary_union
-from shapely.geometry import mapping
+from shapely.geometry import Point, mapping
 from shapely.geometry.base import BaseGeometry
 
 from core import io
 from core.config import load
-from core.crs import to_wgs84
+from core.crs import to_utm, to_wgs84
 from core.schemas import SCHEMAS
 from core.time import iso_week
 
@@ -44,23 +43,8 @@ _IDENTITY = re.compile(
 )
 
 
-def _data_root() -> Path:
-    return io.stage_path("aggregate/observed").parent.parent  # NARCO_DATA, default data/
-
-
 def _num(v: Any) -> float | None:
     return None if v is None or pd.isna(v) else round(float(v), 4)
-
-
-def _provenance(name: str) -> str:
-    """'simulated' or 'real', from the stamp core.io wrote into the stage file.
-    shortcut: reads core.io's stamp layout directly; ask P1 for a public read_stamp."""
-    path = io.stage_path(name)
-    if name.startswith("reference/"):  # a GeoPackage layer: the stamp is a sidecar file
-        raw = path.with_name(f"layers.{name.split('/')[1]}.stamp.json").read_bytes()
-    else:
-        raw = (pq.read_schema(path).metadata or {})[b"narco"]
-    return json.loads(raw)["provenance"]
 
 
 def _weeks(t: date) -> list[str]:
@@ -100,7 +84,8 @@ def heatmap_values(
 
     dates = pd.to_datetime(cells["date"]).dt.date
     week_rows = cells[in_week(dates)]
-    top = week_rows.loc[week_rows.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
+    scored = week_rows[week_rows["U"].notna()]  # NaN U: unscored row (#439), not a low score
+    top = scored.loc[scored.groupby("cell_id")["U"].idxmax()].set_index("cell_id")
     small_rows = week_rows[week_rows["event_type"] == "dark_small"]
     # y_week is the same on every observed day of a cell's week (P6); a cell with no dark_small row has none
     y_week = (
@@ -153,10 +138,11 @@ def _basemap(
 
 
 def _read_land() -> BaseGeometry | None:
-    try:
-        return unary_union(list(io.read_stage("reference/land").geometry))
-    except ValueError:  # the layer is optional (#133): no stamp means no land layer was written
+    """reference/land, an optional layer (#133): None when P3 has not written it. A stale or broken layer
+    fails loudly (#442), never reads as "no land"."""
+    if not io.has_stage("reference/land"):
         return None
+    return unary_union(list(io.read_stage("reference/land").geometry))
 
 
 def data_label(provenance: Iterable[str]) -> str:
@@ -410,7 +396,6 @@ def _timeline(
                     {
                         "date": p["day"].isoformat(),
                         "state": "calm" if p["exposure_small"] > 0 else "rough",
-                        "seen": None,  # PLACEHOLDER (#320): needs detect events per pass
                     }
                     for p in after.to_dict("records")
                 ],
@@ -500,6 +485,7 @@ def _sites(
             if pd.isna(r.get("agreement_merged"))
             else int(r["agreement_merged"]),
             "followup_unobserved": int(r["followup_unobserved"]),
+            "followup_pending": int(r["followup_pending"]),
             # D1 (#176): the dashboard ranks sites by p_site; None where the site model gave none
             "p_site": _num(r.get("p_site")),
             "links": links.get(str(r["site_id"]), []),
@@ -563,7 +549,7 @@ def _fisheries_sites(fish: pd.DataFrame, ref: pd.DataFrame) -> list[dict]:
                 "top_piers": [str(x) for x in r["top_harbours"]][:3],
                 "top_pier_minutes": _minutes(r["top_harbours_hours"], len(r["top_harbours"])),
                 "S": None, "p_perm": None, "bh_flag": None, "recurrence": None, "agreement": None,
-                "agreement_merged": None, "followup_unobserved": None, "p_site": None,
+                "agreement_merged": None, "followup_unobserved": None, "followup_pending": None, "p_site": None,
                 "links": [], "timeline": [], "checks": {k: None for k, _ in _CHECKS},
             }
         )  # fmt: skip
@@ -572,16 +558,11 @@ def _fisheries_sites(fish: pd.DataFrame, ref: pd.DataFrame) -> list[dict]:
 
 def _read_optional(name: str) -> pd.DataFrame | None:
     """A stage file other modules add later (#360): None until core.schemas declares it and it exists."""
-    if name not in SCHEMAS or not io.stage_path(name).exists():
+    if name not in SCHEMAS or not io.has_stage(name):
         return None
-    if name.startswith(
-        "reference/"
-    ):  # a layer of layers.gpkg: written once its stamp sidecar exists
-        try:
-            return io.read_stage(name)
-        except ValueError:  # no stamp, so P3 has not written the layer
-            return None
-    return io.read_stage(name)  # a stale or broken file fails loudly, never reads as "no data"
+    return io.read_stage(
+        name
+    )  # a stale or broken file fails loudly (#442), never reads as "no data"
 
 
 def _closed_area_features(areas: pd.DataFrame) -> list[dict]:
@@ -612,8 +593,78 @@ def _mission_mix(cfg: Any, mixes: dict | None, t: date, lens: dict[str, str]) ->
     return {"wanted": sorted({0, *wanted}), "ready": ready, "plans": plans}
 
 
+def _read_planner(t: date) -> dict | None:
+    """patrol's plan_hours.json (#441), the travel hours the dashboard's planner adds up, when it was made
+    for this T; None otherwise, and the dashboard then says the route cannot be changed."""
+    path = io.data_root() / "patrol" / "plan_hours.json"
+    hours = json.loads(path.read_text()) if path.exists() else None
+    if hours is None or hours.get("T") != t.isoformat():
+        return None
+    return {k: hours[k] for k in ("keys", "assets", "hours")}
+
+
+_COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+
+def _site_kind(s: dict, coast_km: float | None, harbour_km: float | None, k: Any) -> str:
+    """What a drop-off place could be (#441, moved from the dashboard): routine inside a known harbour or
+    anchorage area, inshore near the coast or a harbour, a drop-off where links run far above normal,
+    else a ship-to-ship meeting. A rough guess from position and the card's own numbers."""
+    reasons = s["reasons"]
+    if len(reasons) > 2 and "Inside the known" in reasons[2]:
+        return "routine"
+    if (coast_km is not None and coast_km < k["coast_km"]) or (
+        harbour_km is not None and harbour_km < k["harbour_km"]
+    ):
+        return "inshore"
+    seen, normal = s.get("seen"), s.get("normal")
+    if seen is not None and normal and seen / normal >= k["dropoff_ratio"]:
+        return "dropoff"
+    return "meeting"
+
+
+def dashboard_extras(snap: dict, land: BaseGeometry | None, cfg: Any) -> None:
+    """In place, the numbers the dashboard used to work out itself (#441): each site's readable place
+    ("12 km NE of Drogheda", from the nearest road-access pier), its area (that pier's name), the distance
+    to the coast, for drop-off sites the seen and normal counts of the first reason with their ratio and
+    the kind of place; and the unusual-score shading threshold. Distances are in UTM metres; land is in
+    UTM too, None without a land layer (then coast_km is None, never a made-up distance)."""
+    k = cfg["export"]["site_kind"]
+    piers = [(p["name"], *map(float, to_utm(p["lon"], p["lat"]))) for p in snap["piers"]]
+    for s in snap["sites"]:
+        x, y = map(float, to_utm(s["lon"], s["lat"]))
+        pt = Point(x, y)
+        near = min(
+            ((np.hypot(px - x, py - y) / 1000, n, px, py) for n, px, py in piers), default=None
+        )
+        if near is None:
+            s["place"], s["area"], harbour_km = None, None, None
+        else:
+            harbour_km, name, px, py = near
+            compass = _COMPASS[
+                int(np.floor(np.degrees(np.arctan2(x - px, y - py)) % 360 / 45 + 0.5)) % 8
+            ]
+            s["area"] = name
+            s["place"] = (
+                f"At {name}"
+                if harbour_km < k["at_km"]
+                else f"{int(harbour_km + 0.5)} km {compass} of {name}"
+            )
+        s["coast_km"] = None if land is None else _num(land.distance(pt) / 1000)
+        if s["lens"] != "fisheries":
+            first = s["reasons"][0] if s["reasons"] else ""
+            seen, normal = re.match(r"(\d+) ", first), re.search(r"against (\d+(?:\.\d+)?)", first)
+            s["seen"] = int(seen.group(1)) if seen else None
+            s["normal"] = float(normal.group(1)) if normal else None
+            s["times_normal"] = (
+                _num(s["seen"] / s["normal"]) if s["seen"] is not None and s["normal"] else None
+            )
+            s["kind"] = _site_kind(s, s["coast_km"], harbour_km, k)
+    snap["cells"]["legends"]["unusual"]["min"] = _UNUSUAL_U
+
+
 def _read_mixes() -> dict | None:
-    path = _data_root() / "patrol" / "plan_mixes.json"
+    path = io.data_root() / "patrol" / "plan_mixes.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 
@@ -658,7 +709,7 @@ _SCENE_SIMPLIFY_M = 250
 # The only activity labels the scene may carry: hypotheses worded per the language rule, never findings.
 ACTIVITIES = (
     "Pattern consistent with a drop-off",
-    "Pattern consistent with illegal fishing",
+    "Pattern consistent with unusual dark fishing",
     "Routine (harbour / anchorage / lane)",
     "Unexplained",
 )
@@ -736,26 +787,28 @@ def _event_activity(
     fishing pattern; inside a known area (harbour, anchorage, lane, pier cell) -> routine, even when linked
     (ships stop there routinely; the link is named in `why`); else unexplained."""
     kind, day = _EVENT_TYPE[e["event_type"]], e["time_utc"].date()
+    no_ais = "with no AIS" if e["ais_checked"] else "(AIS not checked)"  # #435: gridded GFW SAR
     radius, lag_max = float(p6["link_radius_m"]), int(p6["link_days"])
     best = None
     if kind in ("small", "slowdown") and len(sites):
         dist = np.hypot(sites["x_m"].to_numpy() - e["x_m"], sites["y_m"].to_numpy() - e["y_m"])
         for k in np.flatnonzero(dist <= radius):
-            sid = sites["site_id"].iat[k]
+            sid = str(sites["site_id"].iat[int(k)])
             ls = links[links["site_id"] == sid]
             lag = np.array([(day - (t - timedelta(days=int(a)))).days for a in ls["age_days"]])
             ok = (lag == 0) if kind == "slowdown" else (lag >= 0) & (lag <= lag_max)
             if ok.any():
-                j = int(np.argmax(np.where(ok, ls["L"].to_numpy(), -1)))
-                if best is None or ls["L"].iat[j] > best[2]:
-                    best = (sid, dist[k], float(ls["L"].iat[j]), int(lag[j]))
+                L = ls["L"].to_numpy(float)
+                j = int(np.argmax(np.where(ok, L, -1)))
+                if best is None or L[j] > best[2]:
+                    best = (sid, dist[k], float(L[j]), int(lag[j]))
         if best and grid.ij(e["x_m"], e["y_m"]) not in known:
             sid, d, link, lag = best
             if kind == "slowdown":
                 why = (f"Ship slowed {d / 1000:.1f} km from site {sid}; small boats were seen nearby within "
                        f"{lag_max} days (link score L = {link:.2f})")  # fmt: skip
             else:
-                why = (f"Small boat with no AIS {d / 1000:.1f} km from site {sid}, {lag} day(s) after a ship "
+                why = (f"Small boat {no_ais} {d / 1000:.1f} km from site {sid}, {lag} day(s) after a ship "
                        f"slowed there (link score L = {link:.2f})")  # fmt: skip
             return ACTIVITIES[0], why, str(sid)
     ij = grid.ij(e["x_m"], e["y_m"])
@@ -763,7 +816,7 @@ def _event_activity(
         monday = day - timedelta(days=day.weekday())
         f = fish.get((grid.cell.get(ij, ""), monday))
         if f is not None:
-            parts = ["Fishing-size vessel with no AIS"]
+            parts = [f"Fishing-size vessel {no_ais}"]
             if f["in_closed_area"] is True:
                 parts.append("inside a closed or protected area")
             parts.append(
@@ -788,7 +841,8 @@ def _event_activity(
         )
     return (
         ACTIVITIES[3],
-        "No AIS; away from known areas, not linked to a slowdown or a flagged fishing cell",
+        ("No AIS" if e["ais_checked"] else "AIS not checked")
+        + "; away from known areas, not linked to a slowdown or a flagged fishing cell",
         None,
     )
 
@@ -836,7 +890,9 @@ def _scene3d(
     ]  # fmt: skip
     lanes = [grid.km(centre[c].x, centre[c].y) for c in fine.loc[fine["lane"], "cell_id"]]
 
-    flagged = fc[fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U)]
+    flagged = fc[
+        fc["U"].notna() & (fc["bh_flag"] | (fc["U"] >= _UNUSUAL_U))
+    ]  # NaN U: unscored (#439)
     outliers = []
     for c, g in flagged.groupby("cell_id"):
         top = g.loc[g["U"].idxmax()]
@@ -891,7 +947,7 @@ def _scene3d(
             tt = round((e["time_utc"] - t0).total_seconds() / 86400, 3)
             out_events.append({
                 "t": tt, "time": e["time_utc"].strftime("%Y-%m-%dT%H:%M:%SZ"), "x": xy[0], "y": xy[1],
-                "type": _EVENT_TYPE[e["event_type"]], "ais": bool(e["matched"]), "activity": activity, "why": why,
+                "type": _EVENT_TYPE[e["event_type"]], "ais": bool(e["matched"]) if e["ais_checked"] else None, "activity": activity, "why": why,
             })  # fmt: skip
             if sid is not None and e["event_type"] != "slowdown":
                 s = sdf.loc[sdf["site_id"] == sid].iloc[0]
@@ -934,7 +990,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
         validation_path
         or Path(os.environ.get("NARCO_REPORTS", io.ROOT / "reports")) / "validation.json"
     )
-    label = data_label(_provenance(n) for n in _INPUTS)
+    label = data_label(io.read_provenance(n) for n in _INPUTS)
 
     year, wk = weeks[0].split("-W")
     first = date.fromisocalendar(int(year), int(wk), 1)
@@ -947,7 +1003,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
     top = int(cfg.get("patrol", {}).get("top_sites", 15))  # the spec's default
     fish = _read_optional("fuse/fisheries")  # #321: switches on when P6's file exists
     if fish is not None:
-        label = data_label([label, _provenance("fuse/fisheries")])
+        label = data_label([label, io.read_provenance("fuse/fisheries")])
         sites += _fisheries_sites(_fisheries_candidates(fish, t, top), ref)
     areas = _read_optional("reference/closed_areas")  # #322
     raw_plan = io.read_json_stage("patrol/plan")
@@ -956,7 +1012,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
     # #409 (Liam, 29 Nov): the 3D view's events come from match/events, the one extra input it reads
     events = _read_optional("match/events")
     if events is not None:
-        label = data_label([label, _provenance("match/events")])
+        label = data_label([label, io.read_provenance("match/events")])
     cell_weeks = {
         w: heatmap_values(f["forecast/expected"], f["fuse/cells"], f["coverage/exposure"], w)
         for w in weeks
@@ -970,6 +1026,8 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
             "top_sites": top,
             "figures": _figures(sites, cell_weeks[weeks[-1]], plan, cfg),
             "mission_mix": _mission_mix(cfg, _read_mixes(), t, lens),
+            # the planner's travel hours (#441); None until patrol wrote them for this T
+            "planner": _read_planner(t),
             "week": weeks[-1],
             "weeks": weeks,
             "config_hash": cfg_hash,
@@ -1005,6 +1063,7 @@ def build_snapshot(*, validation_path: Path | None = None) -> dict:
         "plan": plan,
         "validation": json.loads(vpath.read_text()) if vpath.exists() else None,  # not run yet
     }
+    dashboard_extras(snap, land, cfg)
     _scan(snap)
     # the stamp only decides which config keys make the file stale: a mixed snapshot uses the
     # simulated set, which is a superset of the real one

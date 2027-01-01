@@ -13,7 +13,7 @@ from core.grid import centroid
 from fuse import permutation, recurrence, site_score, suppress
 from fuse._common import PARAMS
 from fuse.link import LinkTable, sites
-from sim.simulate import simulate
+from sim.tests.season import scored, simulate
 
 
 def test_site_score_halves_every_half_life_and_skips_missing_L():
@@ -46,6 +46,7 @@ def test_sites_one_row_per_cell_with_unobserved_counted():
             "X": [1.0, 0.0, np.nan],
             "L": [0.6, np.nan, np.nan],
             "age_days": [0.0, 1.0, 5.0],
+            "pending": False,
         }
     )
     from fuse import link
@@ -103,10 +104,7 @@ def sim_sites(tmp_path_factory):
     cfg = tmp / "config.yaml"
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
-    simulate(load(cfg)[0], 20261127)
-    import fuse
-
-    fuse.run()
+    scored(load(cfg)[0], 20261127)  # detectors and fuse too: the simulator writes no fuse/* (#428)
     out = io.read_stage("fuse/sites"), pd.read_parquet(io.truth_path())
     yield out
     mp.undo()
@@ -141,8 +139,9 @@ def _visible_pickups(frames, site):
 
 @pytest.fixture(scope="module")
 def planted(tmp_path_factory):
-    """Simulator run with the planted pick-ups made visible (positive control), scored by the pure path."""
-    from fuse.link import _run
+    """Simulator run with the planted pick-ups made visible (positive control), scored by the pure path. The cell
+    scores are the real detectors' over the radar history, as fuse.run scores them for the link (#428)."""
+    from fuse.link import _history_cells, _run
 
     tmp = tmp_path_factory.mktemp("p6plant")
     mp = pytest.MonkeyPatch()
@@ -154,15 +153,16 @@ def planted(tmp_path_factory):
         simulate(load(cfg)[0], 20261127)
         truth = pd.read_parquet(io.truth_path())
         site = str(truth.loc[truth["kind"] == "drop", "cell_id"].iloc[0])
+        T = io.read_snapshot()["T"]
+        obs, events = io.read_stage("aggregate/observed"), io.read_stage("match/events")
+        exp, layers = io.read_stage("forecast/expected"), io.read_stage("reference/cells")
         frames = {
-            "obs": io.read_stage("aggregate/observed"),
-            "cells": io.read_stage("fuse/cells"),
-            "events": io.read_stage("match/events"),
+            "obs": obs,
+            "cells": _history_cells(obs, exp, layers, events, T, None),
+            "events": events,
         }
         obs, cells = _visible_pickups(frames, site)
-        _, out = _run(
-            obs, None, None, None, frames["events"], cells=cells, T=io.read_snapshot()["T"]
-        )
+        _, out = _run(obs, None, None, None, events, cells=cells, T=T)
     finally:
         mp.undo()
     return site, out
@@ -180,9 +180,9 @@ def test_busy_areas_are_not_flagged_and_planted_site_scores_high(planted):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="#177: one shared shift can only make as many shuffles as there are scored days (~40-120), so the "
-    "smallest p (~0.01-0.02) can't pass BH even over the top 15; with a short history the planted site is a "
-    "candidate (test_planted_site_is_a_patrol_candidate) but not the lowest p. Decision: options 1 + 3.",
+    reason="#428: run for real (real detectors over the radar history, pick-ups made visible): the planted site "
+    "is a top-k candidate but a busy anchorage cell (2000_33_6 on seed 20261127) has a lower p_perm, and "
+    "p6.site_flags is false (#269), so no site gets a BH flag. #177: one shared shift gives too few shuffles.",
 )
 def test_planted_site_has_lowest_p_perm_and_bh_flag(planted):
     site, out = planted
@@ -222,7 +222,9 @@ def test_site_flags_off_gives_no_flags_and_says_why(monkeypatch):
     """#269: while the shift test is replaced, no site is flagged and every reason says so."""
     from fuse import link
 
-    monkeypatch.setitem(link.PARAMS, "site_flags", False)
+    monkeypatch.setattr(
+        link.PARAMS, "_block", {**link.PARAMS, "site_flags": False}
+    )  # read-only (#425)
     site = pd.Series(
         {
             "site_id": "a",
@@ -231,6 +233,7 @@ def test_site_flags_off_gives_no_flags_and_says_why(monkeypatch):
             "n_slowdowns": 3,
             "recurrence": 1,
             "followup_unobserved": 0,
+            "followup_pending": 0,
         }
     )
     text = " ".join(link.reasons(site, {"flags_off": True, "n_tested": 15, "significant": False}))

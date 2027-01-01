@@ -27,8 +27,10 @@ def test_go_when_both_answer(raw, fake_gfw, monkeypatch):
     assert list(raw.glob("gfw/*.parquet"))  # the query is on disk, through the cache
 
 
-def test_no_go_when_s1_lists_nothing(fake_gfw):
-    s1_ok, gfw_ok, _ = probe.probe()  # the current s1 stub lists no passes
+def test_no_go_when_s1_lists_nothing(fake_gfw, monkeypatch):
+    monkeypatch.setattr(s1, "list_passes", lambda bbox, a, b: pd.DataFrame({"pass_id": []}))
+    s1_ok, gfw_ok, notes = probe.probe()
+    assert "s1: 0 passes" in notes  # an empty answer, not a blocked socket (#432)
     assert (s1_ok, gfw_ok) == (False, True)
 
 

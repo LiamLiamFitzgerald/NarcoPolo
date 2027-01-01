@@ -61,12 +61,21 @@ def load_scene(
     return vv, vh, meta
 
 
+Stack = tuple[
+    np.ndarray, np.ndarray, float, float
+]  # vv, vh (float32), x_left, y_top of one earlier scene
+
+
 def _earlier_median(
-    meta: dict[str, Any], raw_dir: Path, n: int
+    meta: dict[str, Any], raw_dir: Path, n: int, cache: dict[str, Stack] | None = None
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Per-pixel median (VV, VH) of the n latest scenes of the same relative orbit strictly before this pass
     (#341, fixed-target suppression). Only scenes on this scene's exact grid window count. None if fewer than n:
-    never this pass itself or a later one."""
+    never this pass itself or a later one.
+
+    cache (#436): scenes loaded for the previous call; afterwards it holds only this call's stack, so the next pass
+    of the same orbit reloads one scene instead of n, and memory stays at n scenes."""
+    cache = {} if cache is None else cache
     t = pd.Timestamp(meta["start_time"])
     earlier = []
     for js in sorted((raw_dir / "s1").glob("*.json")):
@@ -76,17 +85,19 @@ def _earlier_median(
             and pd.Timestamp(m["start_time"]) < t
         ):
             earlier.append((pd.Timestamp(m["start_time"]), m["pass_id"]))
-    stack: list[tuple[np.ndarray, np.ndarray]] = []
+    stack: dict[str, Stack] = {}
     for _, pid in sorted(earlier, reverse=True):
-        vv, vh, m = load_scene(pid, raw_dir)
-        if (m["x_left"], m["y_top"]) == (meta["x_left"], meta["y_top"]) and vv.shape == meta[
-            "shape"
-        ]:
-            stack.append((vv.astype(np.float32), vh.astype(np.float32)))
+        if (s := cache.get(pid)) is None:
+            vv, vh, m = load_scene(pid, raw_dir)
+            s = (vv.astype(np.float32), vh.astype(np.float32), m["x_left"], m["y_top"])
+        if s[2:] == (meta["x_left"], meta["y_top"]) and s[0].shape == meta["shape"]:
+            stack[pid] = s
         if len(stack) == n:
+            cache.clear()
+            cache.update(stack)
             return (
-                np.nanmedian([a for a, _ in stack], axis=0),
-                np.nanmedian([b for _, b in stack], axis=0),
+                np.nanmedian([a for a, _, _, _ in stack.values()], axis=0),
+                np.nanmedian([b for _, b, _, _ in stack.values()], axis=0),
             )
     return None
 

@@ -11,7 +11,7 @@ from core.config import load
 from core.grid import FINE
 from reference.cells import build_cells
 from reference.land import land
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 REGION = box(0, 0, 10_000, 10_000)
 

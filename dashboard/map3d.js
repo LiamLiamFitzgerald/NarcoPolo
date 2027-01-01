@@ -4,15 +4,12 @@
 (() => {
 "use strict";
 const THREE = window.THREE;
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const { esc, place, latlon } = window.NPU;
 const LON0 = -8, LAT0 = 53.5, KX = 111.32 * Math.cos(LAT0 * Math.PI / 180), KY = 111.32;
 const X = lon => (lon - LON0) * KX, Z = lat => -(lat - LAT0) * KY;
 const IE = [-11.1, 51.0, -5.3, 55.6]; // Ireland detail box: Europe layers stay outside it
 const inIE = (lon, lat) => lon > IE[0] && lon < IE[2] && lat > IE[1] && lat < IE[3];
 const R = Math.PI / 180;
-const km = (a, b) => Math.hypot((b.lon - a.lon) * 111.32 * Math.cos(((a.lat + b.lat) / 2) * R), (b.lat - a.lat) * 111.32);
-const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-const bearing = (a, b) => { const y = Math.sin((b.lon - a.lon) * R) * Math.cos(b.lat * R), x = Math.cos(a.lat * R) * Math.sin(b.lat * R) - Math.sin(a.lat * R) * Math.cos(b.lat * R) * Math.cos((b.lon - a.lon) * R); return (Math.atan2(y, x) / R + 360) % 360; };
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const PAL = () => ({ bg: tok("--s3-bg"), sea: tok("--s3-sea"), land: tok("--s3-land-flat"), landEU: tok("--s3-land-eu"), edge: tok("--s3-coast"),
   col: [tok("--s3-col-lo"), tok("--s3-col-hi")], eu: [tok("--s3-col-lo"), tok("--s3-hot")],
@@ -23,10 +20,7 @@ function start(host, snap, opts = {}) {
   host.classList.add("m3");
   const P = PAL();
   const sites = snap.sites.filter(s => s.lon != null), piers = (snap.piers ?? []).filter(p => p.lon != null);
-  for (const s of sites) { // the same readable names as the overview
-    const p = piers.map(p => [km(s, p), p]).sort((a, b) => a[0] - b[0])[0];
-    s._name ??= p ? (p[0] < 2 ? `At ${p[1].name}` : `${Math.round(p[0])} km ${COMPASS[Math.round(bearing(p[1], s) / 45) % 8]} of ${p[1].name}`) : esc(s.id);
-  }
+  for (const s of sites) s._name ??= place(s); // export's readable names, as on the overview
   const ranked = [...sites].sort((a, b) => (b.S ?? 0) - (a.S ?? 0)); ranked.forEach((s, i) => { s._rank ??= i + 1; });
   let lens = opts.lens || "both";
 
@@ -77,23 +71,20 @@ function start(host, snap, opts = {}) {
   // ---------- Ireland: ship-activity columns on the 5 km grid ----------
   const wk = snap.cells.weeks?.[snap.meta.week] ?? [], geom = snap.cells.geometry;
   const colCells = wk.filter(c => c.observed !== false && c.normal > 0 && geom[c.cell_id]);
-  const vals = colCells.map(c => Math.log10(c.normal + 1e-4)), vmin = Math.min(...vals), vmax = Math.max(...vals);
+  // height and colour: the bin of export's legend breaks the value falls in (#441: no scaling worked out here)
+  const br = snap.cells.legends?.normal?.breaks ?? [], qs = colCells.map(c => { let i = 0; while (i < br.length - 1 && c.normal > br[i]) i++; return br.length > 1 ? i / (br.length - 1) : 0; });
   const colGeo = new THREE.BoxGeometry(1, 1, 1); colGeo.translate(0, 0.5, 0);
   const cols = new THREE.InstancedMesh(colGeo, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), Math.max(1, colCells.length));
   const dummy = new THREE.Object3D(), cA = new THREE.Color(P.col[0]), cB = new THREE.Color(P.col[1]), tmp = new THREE.Color();
   colCells.forEach((c, i) => {
-    const b = geom[c.cell_id], q = (vals[i] - vmin) / Math.max(1e-6, vmax - vmin), w = (b[2] - b[0]) * KX * 0.86, d = (b[3] - b[1]) * KY * 0.86;
+    const b = geom[c.cell_id], q = qs[i], w = (b[2] - b[0]) * KX * 0.86, d = (b[3] - b[1]) * KY * 0.86;
     dummy.position.set(X((b[0] + b[2]) / 2), -0.5, Z((b[1] + b[3]) / 2)); dummy.scale.set(w, 0.3 + 8 * q * q, d); dummy.updateMatrix();
     cols.setMatrixAt(i, dummy.matrix); cols.setColorAt(i, tmp.copy(cA).lerp(cB, q));
   });
   scene.add(cols);
 
-  // ---------- Ireland: radar vessels (30 days) ----------
-  const pts = snap.cells.radar?.pts ?? [];
+  // radar vessels come only from the Europe tiles: no export writes Ireland's own (#440)
   const dotGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.6, 10);
-  const dots = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial(), Math.max(1, pts.length));
-  pts.forEach((p, i) => { dummy.position.set(X(p[0]), 0.3, Z(p[1])); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); dots.setMatrixAt(i, dummy.matrix); dots.setColorAt(i, tmp.set(p[3] ? P.ais : P.dark)); });
-  scene.add(dots);
 
   // ---------- harbours ----------
   const harbours = piers.map(p => { const m = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 1.4), new THREE.MeshLambertMaterial({ color: P.pier })); m.position.set(X(p.lon), 2.7, Z(p.lat)); scene.add(m); return { p, m }; });
@@ -158,10 +149,11 @@ function start(host, snap, opts = {}) {
     Promise.resolve(opts.euTiles.tile(t.id)).then(T => {
       if (!T) return;
       const grp = new THREE.Group(); scene.add(grp);
-      const v = T.cells.map(c => Math.log10(c[2] + 1e-4)), lo = Math.min(...v), hi = Math.max(...v);
+      const n = T.cells.length, rank = new Array(n); // a tile has no legend: height and colour follow the rank within it
+      T.cells.map((c, i) => i).sort((a, b) => T.cells[a][2] - T.cells[b][2]).forEach((j, r) => { rank[j] = n > 1 ? r / (n - 1) : 0; });
       const m = new THREE.InstancedMesh(colGeo, new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8 }), Math.max(1, T.cells.length));
       T.cells.forEach((c, i) => {
-        const q = (v[i] - lo) / Math.max(1e-6, hi - lo);
+        const q = rank[i];
         dummy.position.set(X(c[0]), -0.5, Z(c[1])); dummy.scale.set(T.cell[0] * 111.32 * Math.cos(c[1] * R) * 0.86, 0.3 + 8 * q * q, T.cell[1] * KY * 0.86); dummy.updateMatrix();
         m.setMatrixAt(i, dummy.matrix); m.setColorAt(i, tmp.copy(cA).lerp(cB, q));
       });
@@ -174,7 +166,7 @@ function start(host, snap, opts = {}) {
       grp.add(an);
       const bs = T.sites.map((s, i) => {
         s._rank = i + 1; s._area = T.name;
-        s._name = `${s.lat.toFixed(2)}° N ${Math.abs(s.lon).toFixed(2)}° ${s.lon < 0 ? "W" : "E"}`;
+        s._name = latlon(s);
         return makeBeacon(s, T.sites.length);
       });
       tiles.set(t.id, { grp, dots: d, bs, T });
@@ -204,7 +196,7 @@ function start(host, snap, opts = {}) {
   const layer = { cols: true, eu: true, radar: true, route: true };
   host.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
     const k = b.dataset.t; layer[k] = !layer[k]; b.setAttribute("aria-pressed", layer[k]);
-    cols.visible = layer.cols; dots.visible = layer.radar; if (euCols) euCols.visible = layer.eu; if (routeObj) routeObj.visible = layer.route;
+    cols.visible = layer.cols; if (euCols) euCols.visible = layer.eu; if (routeObj) routeObj.visible = layer.route;
   });
 
   // ---------- picking ----------
@@ -214,7 +206,6 @@ function start(host, snap, opts = {}) {
     ray.setFromCamera(ndc, camera);
     const h = ray.intersectObjects(beacons.filter(b => b.g.visible).map(b => b.head))[0]; if (h) return { site: h.object.userData.site };
     if (layer.radar) {
-      const d = ray.intersectObject(dots)[0]; if (d) return { pt: pts[d.instanceId] };
       for (const tl of tiles.values()) if (tl?.dots.visible) { const h2 = ray.intersectObject(tl.dots)[0]; if (h2) return { pt: tl.T.radar[h2.instanceId] }; }
     }
     return null;
@@ -261,7 +252,7 @@ function start(host, snap, opts = {}) {
   function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
   new ResizeObserver(resize).observe(host); resize(); drawRoute();
   const v3 = new THREE.Vector3(), clock = new THREE.Clock();
-  function place(el, pos, show) {
+  function placeLabel(el, pos, show) {
     if (!show) { el.style.display = "none"; return; }
     v3.copy(pos).project(camera);
     const x = (v3.x + 1) / 2 * host.clientWidth, y = (1 - v3.y) / 2 * host.clientHeight;
@@ -286,14 +277,13 @@ function start(host, snap, opts = {}) {
       for (const t of tileIndex) if (!tiles.has(t.id) && lon >= t.bbox[0] - 2 && lon < t.bbox[2] + 2 && lat >= t.bbox[1] - 1.5 && lat < t.bbox[3] + 1.5) loadTile(t);
     }
     for (const tl of tiles.values()) if (tl) { tl.grp.visible = dist < 1100; tl.dots.visible = layer.radar && dist < 900; tl.grp.children[0].visible = layer.cols; tl.grp.children[0].material.opacity = dist < 320 ? 0.28 : 0.8; for (const b of tl.bs) { b.g.visible = dist < 1100 && (lens !== "fisheries"); } }
-    dots.visible = layer.radar && dist < 900;
     cols.material.opacity = dist < 320 ? 0.28 : 0.8; // columns fade close up so places and vessels stay visible
     for (const b of beacons) {
       b.beam.material.opacity = 0.25 + 0.15 * Math.sin(t * 2 + b.s._rank);
       const s = Math.max(0.12, Math.min(12, dist / 260)); // about the same size on screen at every zoom
       b.head.scale.setScalar(s); b.head.position.y = b.h * Math.max(0.35, Math.min(2, s)); b.beam.scale.set(Math.max(0.15, Math.min(3, s)), b.head.position.y, Math.max(0.15, Math.min(3, s)));
       v3.set(b.g.position.x, b.head.position.y + 3 * s, b.g.position.z);
-      place(b.lbl, v3, b.g.visible && dist < 2000);
+      placeLabel(b.lbl, v3, b.g.visible && dist < 2000);
       b.lbl.classList.toggle("named", dist < 260);
     }
     // labels: higher-ranked names win; a name that would overlap another is shortened to its number
@@ -303,7 +293,7 @@ function start(host, snap, opts = {}) {
       const r = b.lbl.getBoundingClientRect(), clash = taken.some(q => r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom);
       if (clash) b.lbl.classList.remove("named"); else taken.push(r);
     }
-    harbours.forEach((h, i) => { h.m.visible = dist < 700; place(harbourLbls[i], h.m.position, dist < 180); });
+    harbours.forEach((h, i) => { h.m.visible = dist < 700; placeLabel(harbourLbls[i], h.m.position, dist < 180); });
     renderer.render(scene, camera);
   })();
   return { setLens, refresh: drawRoute };

@@ -1,8 +1,7 @@
-# coverage/ — owned by P3 (Reference and coverage)
+# coverage/ — area P3 (Reference and coverage)
 
-Your spec: `docs/specs/P3.md`. Shared context: `docs/shared.md`. Rules: `AGENTS.md`.
+Spec: `docs/specs/P3.md`. Shared context: `docs/shared.md`. Rules: `AGENTS.md`.
 
-- Only P3 edits this folder and reference/.
-- Public functions are exactly those listed for this folder in the spec's pseudo-codebase block; keep their names and signatures. Everything else is private (leading underscore).
+- Anyone may edit this folder, and any other (#450). `P3` is only the area label for issues and the optional `[P3]` commit tag.
+- Refactors may rename or move public functions (#448). Update the spec's pseudo-codebase block in the same PR so it stays true.
 - Tests live in `coverage/tests/` and run on the simulator first.
-- If you need something from another module, open an issue labelled with its module; never edit its files.

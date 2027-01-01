@@ -55,6 +55,123 @@ VALID = {
         lens="fisheries",
     ),
     "reference/travel_hours": row(cell_id="2000_0_0", pier_id="p1", hours=0.5),
+    "engine/looks": row(
+        cell_id="2000_0_0",
+        date=pd.Timestamp("2026-11-23").date(),
+        exposure=0.8,
+        p_detect=0.3,
+        y=2.0,
+        y_fixed=0.0,
+        y_no_ais=1.0,
+        ais_hours=1.5,
+    ),
+    "engine/regions": row(cell_id="2000_0_0", region_id="r1"),
+    "engine/findings": row(
+        view="no_ais",
+        region_id="r3",
+        kind="cluster",
+        lon=-9.2,
+        lat=51.3,
+        km2=8.0,
+        boats=9,
+        times_bar=1.4,
+        chance=0.001,
+        text="One spot is busier than the rest of its area.",
+    ),
+    "engine/places": row(view="all", cell_id="2000_0_0", category="quiet", boats=0.0),
+    "engine/forecast": row(
+        view="no_ais",
+        cell_id="2000_0_0",
+        date=pd.Timestamp("2026-11-28").date(),
+        known=0.001,
+        residual=0.02,
+        residual_lo=0.01,
+        residual_hi=0.03,
+    ),
+    "engine/maps": row(
+        view="all",
+        cell_id="2000_0_0",
+        season="all",
+        known_rate=0.2,
+        residual_rate=0.05,
+        residual_lo=0.01,
+        residual_hi=0.1,
+        looks=80,
+        trusted=True,
+    ),
+    "engine/sightings": row(
+        cell_id="2000_0_0",
+        region_id="r1",
+        date=pd.Timestamp("2026-11-27").date(),
+        time_utc=T,
+        x_m=1.0,
+        y_m=2.0,
+        weight=1.0,
+        length_m=np.nan,
+        matched=False,
+        scene=None,
+        object=None,
+        dist_coast_m=500.0,
+        sea_frac=0.9,
+        inshore_frac=np.nan,
+        static_frac=np.nan,
+        lane=None,
+        anchorage=None,
+        port_zone=True,
+        exclusion=False,
+        sun_up=None,
+        moon_phase=0.6,
+        mu_known=0.1,
+        mu_residual=0.05,
+    ),
+    "engine/suspects": row(
+        lon=-10.55,
+        lat=51.22,
+        cell_id="2000_0_0",
+        days=4,
+        first_date=pd.Timestamp("2025-01-01").date(),
+        last_date=pd.Timestamp("2026-11-01").date(),
+        dist_coast_m=500.0,
+        looked_days=280,
+    ),
+    "engine/evidence": row(
+        view="no_ais",
+        region_id="r1",
+        kind="recurrence",
+        llr=12.0,
+        threshold=9.5,
+        chance=0.001,
+        flag=True,
+        start_date=None,
+        period_days=29.5,
+        phase_days=3.0,
+        window_days=3.0,
+        cycles=6.0,
+        cells=None,
+    ),
+    "engine/behaviours": row(
+        period_start=pd.Timestamp("2026-11-01").date(),
+        vessel_type="cargo",
+        activity="stopped",
+        cell_id="2000_0_0",
+        hours=12.0,
+        shape_id=None,
+    ),
+    "engine/shapes": row(
+        period_start=pd.Timestamp("2026-11-01").date(),
+        days=26,
+        vessel_type="cargo",
+        activity="stopped",
+        shape_id="cargo-stopped-1",
+        cells=3,
+        hours=40.0,
+        share=0.7,
+        x_m=1000.0,
+        y_m=1000.0,
+        moved_m=np.nan,
+        before="appeared",
+        after=None,
+    ),
     "coverage/exposure": row(
         cell_id="2000_0_0",
         pass_id="s1",
@@ -91,6 +208,7 @@ VALID = {
         duration_min=30.0,
         ship_key="abc",
         matched=False,
+        ais_checked=True,
     ),
     "aggregate/observed": row(
         cell_id="2000_0_0",
@@ -135,6 +253,7 @@ VALID = {
         bh_flag=True,
         recurrence=2,
         followup_unobserved=0,
+        followup_pending=0,
         agreement=3,
         reasons=["recurs"],
         top_piers=["p1"],
@@ -144,6 +263,7 @@ VALID = {
     "reference/presence_2km": row(
         cell_id="2000_0_0", date="2026-11-27", vessel_type="cargo", speed_bin="0-2", hours=1.5
     ),
+    "reference/gfw_spots": row(lon=-9.0, lat=51.4, cell_id="2000_0_0", share=0.19, dist_m=5000.0),
     "coverage/weather_daily": row(
         cell_id="2000_0_0", date="2026-11-27", wind_max_ms=7.0, hs_max_m=1.2
     ),
@@ -211,6 +331,19 @@ def test_every_schema_has_a_valid_example():
         ("fuse/sites", {"top_piers_hours": [0.5, 1.0]}),  # top_piers has one pier
         ("fuse/sites", {"check_outside_fishing": "maybe"}),
         ("fuse/sites", {"check_rare_slowdown": None}),  # only check_outside_fishing may be unknown
+        ("engine/looks", {"exposure": -0.5}),
+        ("engine/looks", {"y_no_ais": 3.0}),  # more than y
+        ("engine/maps", {"view": "ais"}),
+        ("engine/maps", {"residual_lo": 1.0}),  # above residual_hi
+        ("engine/maps", {"season": "winter"}),
+        ("engine/forecast", {"residual_lo": 1.0}),  # above residual_hi
+        ("engine/places", {"category": "suspicious"}),
+        ("engine/findings", {"times_bar": 0.9}),  # not a flag
+        ("engine/evidence", {"kind": "smuggling"}),
+        ("engine/sightings", {"length_m": -1.0}),
+        ("engine/sightings", {"moon_phase": 1.5}),
+        ("engine/behaviours", {"activity": "loitering"}),
+        ("engine/shapes", {"before": "vanished"}),
     ],
 )
 def test_broken_rule_is_rejected(name, bad):
@@ -219,7 +352,7 @@ def test_broken_rule_is_rejected(name, bad):
 
 
 def test_extra_column_rejected_so_ship_ids_cannot_leak_past_match():
-    for name in ("fuse/cells", "fuse/sites"):
+    for name in ("fuse/cells", "fuse/sites", "engine/sightings"):
         with pytest.raises(pa.errors.SchemaErrors):
             check(name, frame(name).assign(ship_key="abc"))
 
@@ -241,7 +374,22 @@ def test_learning_columns_are_optional_but_checked():
         check("fuse/sites", frame("fuse/sites", p_site=1.5))
 
 
-@pytest.mark.parametrize("name", ["reference/presence_2km", "coverage/weather_daily"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "reference/presence_2km",
+        "coverage/weather_daily",
+        "engine/looks",
+        "engine/maps",
+        "engine/forecast",
+        "engine/findings",
+        "engine/places",
+        "engine/evidence",
+        "engine/behaviours",
+        "engine/shapes",
+        "engine/suspects",
+    ],
+)
 def test_one_row_per_key(name):  # #208
     with pytest.raises(SchemaErrors):
         check(name, pd.concat([frame(name)] * 2))

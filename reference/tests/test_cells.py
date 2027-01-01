@@ -1,7 +1,7 @@
 """reference/cells (#34) against the simulator's planted map: lane rows, the anchorage, the port and inshore grounds.
 
-Until the simulator writes raw/gfw_presence.parquet (#93), the presence here is built in GFW's raw shape (lon, lat of a
-0.01 degree cell's south-west corner) from the simulator's planted layers, then run through regrid_presence."""
+Until the simulator writes raw/gfw_presence.parquet (#93), the presence here is built in GFW's raw shape (lon, lat rounded
+to the nearest 0.01 degree) from the simulator's planted layers, then run through regrid_presence."""
 
 import geopandas as gpd
 import numpy as np
@@ -11,10 +11,10 @@ from shapely.geometry import Point, box
 
 from core import io
 from core.config import load
-from core.crs import to_wgs84
-from core.grid import FINE, _origin
+from core.crs import to_utm, to_wgs84
+from core.grid import FINE, cell_id, cell_ids, cell_index, centroid, gfw_spots, origin
 from reference import cells as rc
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 @pytest.fixture(scope="module")
@@ -51,8 +51,8 @@ def _raw_presence(truth: gpd.GeoDataFrame, days: int = 30) -> pd.DataFrame:
     lon, lat = to_wgs84(df["x"].to_numpy(), df["y"].to_numpy())
     return pd.DataFrame(
         {
-            "lon": np.round(np.floor(lon / 0.01) * 0.01, 2),
-            "lat": np.round(np.floor(lat / 0.01) * 0.01, 2),
+            "lon": np.round(lon, 2),
+            "lat": np.round(lat, 2),
             "date": pd.Timestamp("2026-08-01") + pd.to_timedelta(df["day"], unit="D"),
             "speed_bin": df["speed_bin"],
             "vessel_type": df["vessel_type"],
@@ -68,6 +68,28 @@ def test_regrid_keeps_every_hour(truth):
     # area weights of each presence cell sum to 1 over the 2 km cells it overlaps
     assert out["hours"].sum() == pytest.approx(raw["hours"].sum(), rel=1e-6)
     assert out["cell_id"].str.startswith("2000_").all()
+
+
+def test_a_spot_is_the_middle_of_its_grid_cell():
+    """#636: GFW rounds to the nearest 0.01 degree. A grid cell of 0.7 x 1.1 km around the middle of a 2 km cell stays
+    inside it; read as a corner it would spill over the edge."""
+    lon, lat = -9.0, 51.5
+    x, y = (float(v[0]) for v in to_utm([lon], [lat]))
+    ix, iy = cell_index(np.array([x]), np.array([y]), FINE)
+    middle = cell_id(int(ix[0]), int(iy[0]), FINE)
+    spots = [
+        (round(lon + i / 100, 2), round(lat + j / 100, 2))
+        for i in range(-9, 10)
+        for j in range(-9, 10)
+    ]
+    raw = pd.DataFrame(spots, columns=["lon", "lat"]).assign(
+        date=pd.Timestamp("2026-08-01"), speed_bin="<2", vessel_type="cargo", hours=1.0
+    )
+    out = rc.regrid_presence(raw)
+    # hours are balanced about the spots: their centre of mass is the spots' own middle, not 650 m north-east of it
+    centre = np.array([centroid(c) for c in out["cell_id"]])
+    assert np.average(centre, axis=0, weights=out["hours"]) == pytest.approx([x, y], abs=150)
+    assert middle in set(out["cell_id"])
 
 
 def test_planted_lane_and_anchorage_recovered(truth):
@@ -107,7 +129,7 @@ def test_exclusion_grows_by_one_cell():
 
 
 def test_build_cells_keeps_cells_at_least_one_fifth_sea():
-    x0, y0 = _origin()
+    x0, y0 = origin()
     region = box(x0, y0, x0 + 3 * FINE, y0 + FINE)
     # land covers all of cell 0, 90% of cell 1 and none of cell 2
     land = box(x0, y0, x0 + FINE, y0 + FINE).union(box(x0 + FINE, y0, x0 + 1.9 * FINE, y0 + FINE))
@@ -119,7 +141,7 @@ def test_build_cells_keeps_cells_at_least_one_fifth_sea():
 
 
 def test_inshore_is_nan_outside_the_survey_not_zero():
-    x0, y0 = _origin()
+    x0, y0 = origin()
     region = box(x0, y0, x0 + 3 * FINE, y0 + FINE)
     cells = rc.build_cells(region, Point(0, 0).buffer(1))
     inshore = gpd.GeoDataFrame(geometry=[box(x0, y0, x0 + 0.5 * FINE, y0 + FINE)], crs=32629)
@@ -132,7 +154,7 @@ def test_inshore_is_nan_outside_the_survey_not_zero():
 
 def test_to_coarse_rules():
     ids = [f"2000_{i}_0" for i in range(5)]
-    x0, y0 = _origin()
+    x0, y0 = origin()
     fine = gpd.GeoDataFrame(
         {
             "cell_id": ids,
@@ -160,7 +182,7 @@ def test_dist_coast_is_the_distance_from_cell_centre_to_the_shore(truth):
     """Known answer on the simulator's cells: its shore is a straight line along +y, at sea_frac of the shore row."""
     shore = truth[truth["sea_frac"] < 1]
     shore_y = shore.geometry.bounds["miny"].min() + float(shore["sea_frac"].iloc[0]) * FINE
-    x0, _ = _origin()
+    x0, _ = origin()
     land = box(x0 - 10 * FINE, shore_y, x0 + 200 * FINE, shore_y + 20 * FINE)
     d = rc.dist_coast(truth, land)
     want = shore_y - truth.geometry.centroid.y
@@ -177,3 +199,31 @@ def test_bin_low_reads_the_real_gfw_labels() -> None:
     labels = ["<2", "2-4", "4-6", "10-15", ">25", "0-2", "8+"]
     assert [_bin_low(x) for x in labels] == [0.0, 2.0, 4.0, 10.0, 25.0, 0.0, 8.0]
     assert min(["2-4", ">25", "<2"], key=_bin_low) == "<2"
+
+
+def test_an_even_sea_has_the_same_rate_in_every_cell_once_spots_are_counted():
+    """#649: boats spread evenly, rounded as GFW rounds them. Per spot area every 2 km cell sees the same rate; per
+    cell area, as before, the ones with fewer spots looked quieter and the ones with more looked busy."""
+    bbox = {"lon_min": -9.6, "lon_max": -8.8, "lat_min": 51.0, "lat_max": 51.4}
+    rng = np.random.default_rng(3)
+    lon, lat = rng.uniform(-9.6, -8.8, 400_000), rng.uniform(51.0, 51.4, 400_000)
+    x, y = to_utm(np.round(lon, 2), np.round(lat, 2))
+    boats = pd.Series(cell_ids(x, y, FINE)).value_counts()
+    land = Point(0, 0).buffer(1)  # far away
+    spots = gfw_spots(pd.DataFrame({"cell_id": boats.index}), land, bbox, 0.01)
+    # only cells well inside the box, whose spots are all filled
+    edge = (
+        (spots["lon"] < -9.55)
+        | (spots["lon"] > -8.85)
+        | (spots["lat"] < 51.03)
+        | (spots["lat"] > 51.37)
+    )
+    share = spots.groupby("cell_id")["share"].sum().drop(spots.loc[edge, "cell_id"].unique())
+    n = boats[share.index]
+    assert share.min() < 0.8 and share.max() > 1.1 and share.mean() == pytest.approx(1, abs=0.02)
+
+    def spread(mu):  # 1 when only chance differs
+        return (((n - mu) ** 2) / mu).mean()
+
+    assert spread(share * n.sum() / share.sum()) == pytest.approx(1, abs=0.25)
+    assert spread(pd.Series(n.mean(), n.index)) > 5

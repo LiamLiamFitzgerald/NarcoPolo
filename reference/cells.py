@@ -13,8 +13,8 @@ from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 
 from core.config import load
-from core.crs import to_utm
-from core.grid import COARSE, FINE, _origin, cell_id, parent
+from core.crs import EPSG, to_utm
+from core.grid import COARSE, FINE, cell_id, origin, parent
 
 _PRESENCE_COLS = ["cell_id", "date", "vessel_type", "speed_bin", "hours"]
 _FISHING = "fishing"  # GFW vessel_type of fishing vessels; lanes count every other type
@@ -28,7 +28,7 @@ def _ref() -> dict:
 
 def _grid(bounds: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
     """Every 2 km cell of the core grid that touches `bounds`, indexed by cell_id."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     xmin, ymin, xmax, ymax = bounds
     ix = np.arange(int((xmin - x0) // FINE), int(np.ceil((xmax - x0) / FINE)))
     iy = np.arange(int((ymin - y0) // FINE), int(np.ceil((ymax - y0) / FINE)))
@@ -38,7 +38,7 @@ def _grid(bounds: tuple[float, float, float, float]) -> gpd.GeoDataFrame:
         box(x0 + i * FINE, y0 + j * FINE, x0 + (i + 1) * FINE, y0 + (j + 1) * FINE)
         for i, j in zip(ii, jj, strict=True)
     ]
-    return gpd.GeoDataFrame({"cell_id": ids}, geometry=geom, crs=32629, index=pd.Index(ids))
+    return gpd.GeoDataFrame({"cell_id": ids}, geometry=geom, crs=EPSG, index=pd.Index(ids))
 
 
 def build_cells(
@@ -72,7 +72,7 @@ def inshore_frac(
 
 
 def _res_deg(values: pd.Series) -> float:
-    """GFW's grid step in degrees, read off the data: the smallest gap between distinct corner coordinates."""
+    """GFW's grid step in degrees, read off the data: the smallest gap between distinct coordinates."""
     gaps = np.diff(np.unique(np.round(values.to_numpy(float), 6)))
     if not len(gaps):
         raise ValueError("cannot read GFW's grid step from a single presence cell")
@@ -80,19 +80,21 @@ def _res_deg(values: pd.Series) -> float:
 
 
 def regrid_presence(presence: pd.DataFrame) -> pd.DataFrame:
-    """GFW presence (lon, lat of each grid cell's south-west corner) regridded to 2 km cells, area-weighted (issue 4).
+    """GFW presence (lon, lat rounded to GFW's grid, so the middle of each grid cell: #636) regridded to 2 km cells,
+    area-weighted (issue 4).
     Each presence cell's hours are split over the 2 km cells it overlaps by overlap area, so no hour is lost."""
     if presence.empty:
         return pd.DataFrame(
             {c: pd.Series(dtype=float if c == "hours" else object) for c in _PRESENCE_COLS}
         )
     step = min(_res_deg(presence["lon"]), _res_deg(presence["lat"]))
-    corners = presence[["lon", "lat"]].drop_duplicates().reset_index(drop=True)
+    spots = presence[["lon", "lat"]].drop_duplicates().reset_index(drop=True)
+    h = step / 2
     polys = []
-    for lon, lat in corners.itertuples(index=False):
-        xs, ys = to_utm([lon, lon + step, lon + step, lon], [lat, lat, lat + step, lat + step])
+    for lon, lat in spots.itertuples(index=False):
+        xs, ys = to_utm([lon - h, lon + h, lon + h, lon - h], [lat - h, lat - h, lat + h, lat + h])
         polys.append(Polygon(zip(xs, ys, strict=True)))  # a degree cell is a quadrilateral in UTM
-    src = gpd.GeoDataFrame(corners, geometry=polys, crs=32629)
+    src = gpd.GeoDataFrame(spots, geometry=polys, crs=EPSG)
     src["area"] = src.area
     xmin, ymin, xmax, ymax = (float(v) for v in src.total_bounds)
     grid = _grid((xmin, ymin, xmax, ymax))
@@ -211,10 +213,10 @@ def to_coarse(cells2km: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
             "sea_frac": g["sea_frac"].mean(),
         }
     ).reset_index(names="cell_id")
-    x0, y0 = _origin()
+    x0, y0 = origin()
     ij = [tuple(int(p) for p in c.split("_")[1:]) for c in out["cell_id"]]
     geom = [
         box(x0 + i * COARSE, y0 + j * COARSE, x0 + (i + 1) * COARSE, y0 + (j + 1) * COARSE)
         for i, j in ij
     ]
-    return gpd.GeoDataFrame(out.assign(level=COARSE), geometry=geom, crs=32629)
+    return gpd.GeoDataFrame(out.assign(level=COARSE), geometry=geom, crs=EPSG)

@@ -14,11 +14,11 @@ from core import io
 from core.config import load
 from fuse import pier_scores, reasons
 from fuse.link import _NO_PIER, _finish
-from sim.simulate import simulate
+from sim.tests.season import scored
 
 _SITE = {
     "site_id": "a", "x_m": 0.0, "y_m": 0.0, "n_slowdowns": 3, "S": 1.0, "p_perm": 0.001, "bh_flag": True,
-    "recurrence": 2, "followup_unobserved": 1, "agreement": 3, "reasons": [], "top_piers": [],
+    "recurrence": 2, "followup_unobserved": 1, "followup_pending": 0, "agreement": 3, "reasons": [], "top_piers": [],
 }  # fmt: skip
 
 
@@ -73,6 +73,9 @@ def test_reasons_mention_unobserved_followup_and_follow_language_rule():
                         "inshore_frac": 0.0, "significant": True, "n_tested": 40})  # fmt: skip
     text = " ".join(r).lower()
     assert "follow-up unobserved" in text and "1.8" in text and "0.1" in text and "14 km" in text
+    assert "still inside" not in text
+    pend = " ".join(reasons({**_SITE, "followup_pending": 2}, {}))
+    assert "2 slowdown(s) still inside their follow-up window." in pend
     assert "smuggling" not in text and "detected" not in text.replace("detection", "")
     assert "angles" in text and "%" not in text  # agreement as angles, never a probability
 
@@ -85,10 +88,7 @@ def sim_out(tmp_path_factory):
     cfg = tmp / "config.yaml"
     shutil.copy(io.ROOT / "config.yaml", cfg)
     mp.setattr(io, "CONFIG_PATH", cfg)
-    simulate(load(cfg)[0], 20261127)
-    import fuse
-
-    fuse.run()
+    scored(load(cfg)[0], 20261127)  # detectors and fuse too: the simulator writes no fuse/* (#428)
     out = {
         n: io.read_stage(n)
         for n in ("fuse/sites", "fuse/piers", "fuse/links", "reference/travel_hours")

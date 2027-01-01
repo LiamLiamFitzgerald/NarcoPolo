@@ -12,7 +12,7 @@ from shapely.geometry import Polygon
 
 from core import io
 from core.config import load
-from core.crs import to_utm
+from core.crs import to_utm, to_wgs84
 from core.schemas import SCHEMAS, check_json
 from export import (
     ACTIVITIES,
@@ -26,17 +26,17 @@ from export import (
     _Grid,
     _legends,
     _mission_mix,
-    _provenance,
     _scan,
     _timeline,
     _weeks,
     basemap,
     build_snapshot,
+    dashboard_extras,
     data_label,
     heatmap_values,
     scan_identities,
 )
-from sim.simulate import simulate
+from sim.tests.season import scored
 
 WEEK = "2026-W48"  # Monday 2026-11-23 to Sunday 2026-11-29
 
@@ -178,7 +178,9 @@ def world(tmp_path_factory):
     root = tmp_path_factory.mktemp("w")
     mp.setenv("NARCO_DATA", str(root / "data"))
     mp.setenv("NARCO_REPORTS", str(root / "reports"))
-    simulate(load(io.CONFIG_PATH)[0], 20261127)
+    scored(
+        load(io.CONFIG_PATH)[0], 20261127
+    )  # detectors and fuse too: the simulator writes no fuse/* (#428)
     sites = io.read_stage("fuse/sites")
     s = sites.iloc[0]
     stop = lambda i, t, x, y: {"id": i, "arrival_utc": t, "dwell_h": 1.0, "x_m": x, "y_m": y}
@@ -201,7 +203,7 @@ def world(tmp_path_factory):
 
 
 def test_provenance_comes_from_the_stage_file_stamps(world):
-    assert {_provenance(n) for n in ("fuse/sites", "reference/cells")} == {"simulated"}
+    assert {io.read_provenance(n) for n in ("fuse/sites", "reference/cells")} == {"simulated"}
 
 
 def test_snapshot_has_the_spec_keys_and_a_data_driven_label(world):
@@ -251,7 +253,13 @@ def test_snapshot_positions_lie_in_the_region_and_plan_stops_have_positions(worl
     inside = lambda p: (
         r["lon_min"] <= p["lon"] <= r["lon_max"] and r["lat_min"] <= p["lat"] <= r["lat_max"]
     )
-    assert snap["sites"] and all(inside(s) for s in snap["sites"])
+    # real fuse sites (#428) can sit on the simulated grid's edge cells, which reach past region_bbox: on the grid
+    lo_x, lo_y, hi_x, hi_y = (
+        gpd.GeoDataFrame(io.read_stage("reference/cells")).to_crs(4326).total_bounds
+    )
+    assert snap["sites"] and all(
+        lo_x <= s["lon"] <= hi_x and lo_y <= s["lat"] <= hi_y for s in snap["sites"]
+    )
     assert all(inside(p) for p in snap["piers"])
     assert all(inside(s) for s in snap["plan"]["ship"])
     assert [s.get("exploration", False) for s in snap["plan"]["ship"]] == [False, True, False]
@@ -277,7 +285,9 @@ def test_snapshot_sites_match_the_stage_file(world):
     assert datetime.fromisoformat(snap["meta"]["generated_utc"])
     # D1 (#176): the merged agreement the dashboard shows comes from fuse/sites (None where it has none)
     merged = sites.set_index("site_id").get("agreement_merged")
-    for s in snap["sites"]:
+    for s in _dropoff(
+        snap
+    ):  # a fisheries card can share its cell_id with a drop-off site (#428: real fuse)
         want = None if merged is None or pd.isna(merged[s["id"]]) else int(merged[s["id"]])
         assert s["agreement_merged"] == want
 
@@ -412,7 +422,9 @@ def test_site_links_add_up_to_the_score_and_p_site_is_passed_on(world):
     _, snap = world
     sites = io.read_stage("fuse/sites")
     p_site = dict(zip(sites["site_id"], sites["p_site"], strict=True)) if "p_site" in sites else {}
-    for s in snap["sites"]:
+    for s in _dropoff(
+        snap
+    ):  # fisheries cards carry no S or p_site, and may share a drop-off site's id
         if s[
             "links"
         ]:  # S = sum of L with a 30-day half-life (Measures), so the weights add up to S
@@ -461,8 +473,8 @@ def test_timeline_lists_each_slowdown_with_the_passes_after_it():
                        "covered_frac": [0.6, 0.6, 0.0], "exposure_small": [0.5, 0.0, 0.0]})  # fmt: skip
     tl = _timeline(links, ex, date(2026, 11, 27), date(2026, 11, 10), 7)
     assert tl["a"] == [{"date": "2026-11-23", "L": 0.4, "passes": [
-        {"date": "2026-11-24", "state": "calm", "seen": None},
-        {"date": "2026-11-25", "state": "rough", "seen": None}]}]  # fmt: skip
+        {"date": "2026-11-24", "state": "calm"},
+        {"date": "2026-11-25", "state": "rough"}]}]  # fmt: skip
     assert tl["b"] == [
         {"date": "2026-11-25", "L": 0.0, "passes": []}
     ]  # no pass: an empty list, not "nothing seen"
@@ -487,7 +499,6 @@ def test_site_cards_carry_placeholder_checks_and_pier_times_until_p6_writes_them
         hours = row.get("top_piers_hours")
         want = [None] * len(s["top_piers"]) if hours is None else [round(h * 60, 4) for h in hours]
         assert s["top_pier_minutes"] == want[:3]
-        assert all(p["seen"] is None for e in s["timeline"] for p in e["passes"])
         assert all(e["date"] >= "2026-11-02" for e in s["timeline"])  # within the shown weeks
 
 
@@ -501,6 +512,70 @@ def test_plan_stops_carry_their_lens_and_only_the_zero_mix_is_ready(world):
     assert mm["ready"] == [0] and mm["plans"] == {} and 0 in mm["wanted"]
     want = load(io.CONFIG_PATH)[0]["patrol"].get("mission_mixes", [0])
     assert mm["wanted"] == sorted({0, *want})
+
+
+def _extras_snap(sites):
+    lon, lat = to_wgs84(500_000, 5_700_000)
+    return {"piers": [{"id": "p", "name": "Harbour", "lon": float(lon), "lat": float(lat)}], "sites": sites,
+            "cells": {"legends": {"unusual": {"breaks": [0.0, 1.0]}}}}  # fmt: skip
+
+
+def _at(dx, dy, **kw):
+    lon, lat = to_wgs84(500_000 + dx, 5_700_000 + dy)
+    return {"id": "s", "lon": float(lon), "lat": float(lat), "lens": "dropoff", **kw}
+
+
+def test_dashboard_extras_recover_hand_made_places_kinds_and_numbers():
+    # #441: what ops.js and planner.js used to work out, now from export, checked on known positions
+    cfg = load(io.CONFIG_PATH)[0]
+    k = cfg["export"]["site_kind"]
+    land = Polygon(
+        [(480_000, 5_650_000), (490_000, 5_650_000), (490_000, 5_750_000), (480_000, 5_750_000)]
+    )
+    far = 1000 * (k["harbour_km"] + 20)
+    drop = "59 radar vessels with no AIS appeared ... against 5.9 expected."
+    snap = _extras_snap([
+        _at(far * 0.7071, far * 0.7071, reasons=[drop, "x", "Not near a known harbour or anchorage."]),
+        _at(far, 0, reasons=["9 radar vessels ... against 5.9 expected.", "x", "Not near"]),
+        _at(0, 500, reasons=[drop, "x", "Not near"]),
+        _at(far, 0, reasons=[drop, "x", "Inside the known Harbour area: routine harbour traffic first."]),
+        _at(far, 0, lens="fisheries", reasons=["Dark fishing"]),
+    ])  # fmt: skip
+    dashboard_extras(snap, land, cfg)
+    ne, meet, at, routine, fish = snap["sites"]
+    assert ne["place"] == f"{round(far / 1000)} km NE of Harbour" and ne["area"] == "Harbour"
+    assert (ne["seen"], ne["normal"], ne["times_normal"]) == (59, 5.9, 10.0) and ne[
+        "kind"
+    ] == "dropoff"
+    assert ne["coast_km"] == pytest.approx((far * 0.7071 + 10_000) / 1000, rel=1e-3)
+    assert meet["kind"] == "meeting" and meet["coast_km"] == pytest.approx(
+        (far + 10_000) / 1000, rel=1e-3
+    )
+    assert at["place"] == "At Harbour" and at["kind"] == "inshore"
+    assert routine["kind"] == "routine"
+    assert "kind" not in fish and "seen" not in fish and fish["place"].endswith("km E of Harbour")
+    assert (
+        snap["cells"]["legends"]["unusual"]["min"] == 0.9
+    )  # export's own "unusual" threshold, not 0.6
+    snap = _extras_snap([_at(far, 0, reasons=[drop])])
+    dashboard_extras(snap, None, cfg)  # no land layer: the coast distance is unknown, not a number
+    assert snap["sites"][0]["coast_km"] is None and snap["sites"][0]["kind"] == "dropoff"
+
+
+def test_planner_hours_reach_the_snapshot_only_for_this_T(world, monkeypatch):
+    root, snap = world
+    assert (
+        snap["meta"]["planner"] is None
+    )  # the fixture's patrol wrote no hours: the planner says so
+    path = root / "data" / "patrol" / "plan_hours.json"
+    hours = {"keys": ["base"], "assets": {}, "hours": {"ship": [[0]], "aircraft": [[0]]}}
+    path.write_text(json.dumps({"T": "2000-01-03", **hours}))
+    assert (
+        build_snapshot()["meta"]["planner"] is None
+    )  # an older run's hours never pass as this week's
+    path.write_text(json.dumps({"T": snap["meta"]["T"], **hours}))
+    assert build_snapshot()["meta"]["planner"] == hours
+    path.unlink()
 
 
 def test_headline_figures_match_a_hand_count_on_the_simulator(world):
@@ -567,7 +642,16 @@ def test_fisheries_sites_carry_their_fields_and_no_made_up_drop_off_numbers():
     assert s["in_closed_area"] is None  # NA: no closed-areas layer covers the cell, never "outside"
     assert s["top_piers"] == ["p1", "p2"] and s["top_pier_minutes"] == [30.0, 75.0]
     assert abs(s["lon"] + 8.9857) < 1e-3  # the cell centre, 1 km east of its corner
-    for k in ("S", "p_perm", "bh_flag", "recurrence", "agreement", "followup_unobserved", "p_site"):
+    for k in (
+        "S",
+        "p_perm",
+        "bh_flag",
+        "recurrence",
+        "agreement",
+        "followup_unobserved",
+        "followup_pending",
+        "p_site",
+    ):
         assert s[k] is None, k
     assert s["links"] == [] and s["timeline"] == [] and set(s["checks"].values()) == {None}
 
@@ -621,15 +705,11 @@ def test_simulator_drop_site_card_recovers_p6_checks_and_pier_hours(tmp_path, mo
     # carries all three checks; every card's pier minutes are reference/travel_hours x 60, in top_piers order
     if "check_rare_slowdown" not in SCHEMAS["fuse/sites"].columns:
         pytest.skip("fuse/sites #320 columns (#360) not merged yet")
-    import detectors
-    import fuse
     from patrol import aircraft_plan, ship_plan
 
     monkeypatch.setenv("NARCO_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("NARCO_REPORTS", str(tmp_path / "reports"))
-    simulate(load(io.CONFIG_PATH)[0], 1)
-    detectors.run_cells()
-    fuse.run()
+    scored(load(io.CONFIG_PATH)[0], 1)
     ship_plan()
     aircraft_plan()
     snap = build_snapshot()
@@ -749,8 +829,8 @@ _SCENE_KEYS = {
 
 
 def _scene_text(scene: dict) -> str:
-    """The scene as text, with the one allowed hypothesis wording taken out, for the banned-word check."""
-    return json.dumps(scene).replace(ACTIVITIES[1], "")
+    """The scene as text for the banned-word check: no label is exempt (#442)."""
+    return json.dumps(scene)
 
 
 def test_scene3d_has_its_keys_allowed_labels_and_no_identities(world):
@@ -828,8 +908,8 @@ def test_event_activity_recovers_each_label_from_hand_made_evidence():
             "mu": 0.5,
         }
     }
-    ev = lambda kind, x, day, matched=False: {
-        "event_type": kind, "x_m": x, "y_m": 1000.0, "matched": matched, "duration_min": 40.0,
+    ev = lambda kind, x, day, matched=False, checked=True: {
+        "event_type": kind, "x_m": x, "y_m": 1000.0, "matched": matched, "ais_checked": checked, "duration_min": 40.0,
         "time_utc": pd.Timestamp(f"{day} 10:00", tz=UTC),
     }  # fmt: skip
     act = lambda e: _event_activity(e, known, grid, sites, links, fish, t, p6)
@@ -852,3 +932,9 @@ def test_event_activity_recovers_each_label_from_hand_made_evidence():
     a, why, _ = act(ev("dark_medium", 7000.0, "2026-11-25"))
     assert a == ACTIVITIES[1] and "closed" in why and "3.0×" in why
     assert act(ev("dark_medium", 7000.0, "2026-11-25", True))[0] == ACTIVITIES[3]
+    # #435: gridded GFW SAR, matching never ran: the text says "AIS not checked", never "no AIS"
+    for e in (ev("dark_small", 3000.0, "2026-11-24", checked=False),
+              ev("dark_medium", 7000.0, "2026-11-25", checked=False),
+              ev("dark_small", 3000.0, "2026-11-30", checked=False)):  # fmt: skip
+        why = act(e)[1]
+        assert "AIS not checked" in why and "no ais" not in why.lower()

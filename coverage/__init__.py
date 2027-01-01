@@ -5,6 +5,7 @@ swh as (time, lat, lon) arrays with NaN waves over land. era5=None means weather
 Thresholds come from config.yaml `coverage:`."""
 
 import json
+import logging
 import warnings
 from collections.abc import Mapping
 from pathlib import Path
@@ -21,26 +22,27 @@ from core import io
 from core.config import load
 from core.crs import to_utm, to_wgs84
 
+log = logging.getLogger(__name__)
+
 
 def _cfg() -> Mapping[str, Any]:
     return load(Path(__file__).resolve().parent.parent / "config.yaml")[0]
 
 
-def covered_frac(
-    footprint: BaseGeometry, cells: gpd.GeoDataFrame, sea: BaseGeometry | None = None
-) -> pd.Series:
-    """area(footprint & cell & sea) / full cell area, so a half-land cell reaches at most 0.5. Without a sea geometry
-    the cell's sea_frac stands in for it (exact when the sea spreads evenly across the part the footprint covers)."""
-    full = cells.area
-    if sea is not None:
-        part = cells.intersection(footprint.intersection(sea)).area
-    else:
-        part = cells.intersection(footprint).area
-        if "sea_frac" in cells:
-            part = part * cells["sea_frac"]
-    return pd.Series(
-        (part / full).clip(0, 1).to_numpy(float), index=cells.index, name="covered_frac"
-    )
+def sea_part(cells: gpd.GeoDataFrame, land: BaseGeometry) -> gpd.GeoSeries:
+    """Each cell's sea: the cell minus the land polygon (reference/land, UTM). Compute once, reuse for every pass."""
+    return gpd.GeoSeries(cells.geometry.difference(land), index=cells.index, crs=cells.crs)
+
+
+def covered_frac(footprint: BaseGeometry, sea: gpd.GeoSeries) -> pd.Series:
+    """area(footprint & cell & sea) / area(cell & sea), from geometry (`sea` is sea_part). A half-land cell whose sea is
+    fully under the footprint reads 1; exposure_small scales it by the cell's sea share. A cell with no sea has nothing
+    to cover: NaN, never 0 (Design principle 4)."""
+    full = sea.area.to_numpy(float)
+    part = sea.intersection(footprint).area.to_numpy(float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        frac = np.where(full > 0, np.clip(part / full, 0, 1), np.nan)
+    return pd.Series(frac, index=sea.index, name="covered_frac")
 
 
 def _read_era5(path: Path) -> dict[str, np.ndarray]:
@@ -183,10 +185,16 @@ def post_storm(
     return pd.Series((window > storm_hs_m).sum(0) >= hours, index=cells.index, name="post_storm")
 
 
-def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> pd.DataFrame:
-    """One row per 2 km cell and pass. `passes`: pass_id, time_utc, footprint (UTM), downloaded.
-    exposure_small = covered_frac x calm; a pass not downloaded gives 0 everywhere, even where calm. post_storm per A9."""
+def build_exposure(
+    passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any, land: BaseGeometry
+) -> pd.DataFrame:
+    """One row per 2 km cell and pass. `passes`: pass_id, time_utc, footprint (UTM), downloaded; `land`: the
+    reference/land polygon in UTM, so covered_frac is exact on the cell's sea (#434), with no sea_frac stand-in.
+    exposure_small = covered_frac x the cell's sea share x calm, i.e. area(footprint & sea) / full cell area, so rates
+    stay per full sea cell; a pass not downloaded gives 0 everywhere, even where calm. post_storm per A9."""
     fine = cells[cells["level"] == 2000]
+    sea = sea_part(fine, land)
+    sea_share = (sea.area / fine.area).to_numpy(float)
     rows = []
     for pass_id, time_utc, footprint, downloaded in zip(
         passes["pass_id"],
@@ -196,7 +204,7 @@ def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> 
         strict=True,
     ):
         time_utc = pd.Timestamp(time_utc)
-        cov = covered_frac(footprint, fine)
+        cov = covered_frac(footprint, sea)
         wind, hs = weather_at(era5, fine, time_utc)
         ok = calm(wind, hs)
         frame = pd.DataFrame(
@@ -208,59 +216,84 @@ def build_exposure(passes: pd.DataFrame, cells: gpd.GeoDataFrame, era5: Any) -> 
                 "wind_ms": wind.to_numpy(),
                 "hs_m": hs.to_numpy(),
                 "calm": ok.to_numpy(),
-                "exposure_small": (cov * ok * bool(downloaded)).to_numpy(),
+                "exposure_small": cov.to_numpy() * sea_share * ok.to_numpy() * bool(downloaded),
                 "post_storm": post_storm(era5, fine, time_utc).to_numpy(),
             }
         )
         rows.append(frame)
+    # no pass at all (e.g. ingest had no ERA5 to pick passes with): no rows, never a crash, but said loudly,
+    # since every cell then reads "no satellite look" and that may be an ingest failure, not the sky (#434)
+    if not rows:
+        log.warning(
+            "coverage: no Sentinel-1 passes in raw/s1: exposure is empty, so every cell is unobserved. "
+            "Check that ingest's S1 and ERA5 steps ran"
+        )
+        return pd.DataFrame(
+            {
+                "cell_id": pd.Series([], dtype=str),
+                "pass_id": pd.Series([], dtype=str),
+                "time_utc": pd.Series([], dtype="datetime64[ns, UTC]"),
+                **{c: pd.Series([], dtype=float) for c in ("covered_frac", "wind_ms", "hs_m")},
+                "calm": pd.Series([], dtype=bool),
+                "exposure_small": pd.Series([], dtype=float),
+                "post_storm": pd.Series([], dtype=bool),
+            }
+        )
     return pd.concat(rows, ignore_index=True)
 
 
+def _utm_footprint(wkt: str, crs: str = "EPSG:4326") -> BaseGeometry:
+    fp = shapely.from_wkt(wkt)
+    if crs != "EPSG:32629":
+        fp = shapely.transform(fp, lambda xy: np.column_stack(to_utm(xy[:, 0], xy[:, 1])))
+    return fp
+
+
 def _read_passes(s1: Path) -> pd.DataFrame:
-    """One row per raw/s1/<hash>.json: pass_id, time_utc, footprint in UTM, downloaded (a scene file exists)."""
+    """One row per raw/s1/<hash>.json: pass_id, time_utc, footprint in UTM, downloaded (a scene file exists).
+    Plus every pass in raw/s1_passes.json (next to s1/) without a scene JSON: listed but never downloaded, so it
+    is observed-but-unprocessed (downloaded False, exposure 0), not missing."""
     rows = []
     for meta_path in sorted(s1.glob("*.json")):
         m = json.loads(meta_path.read_text())
-        fp = shapely.from_wkt(m["footprint"])
-        if m.get("footprint_crs", "EPSG:4326") != "EPSG:32629":
-            fp = shapely.transform(fp, lambda xy: np.column_stack(to_utm(xy[:, 0], xy[:, 1])))
         rows.append(
             {
                 "pass_id": m.get("pass_id", m["scene_id"]),
                 "time_utc": pd.Timestamp(m["start_time"]).tz_convert("UTC"),
-                "footprint": fp,
+                "footprint": _utm_footprint(m["footprint"], m.get("footprint_crs", "EPSG:4326")),
                 "downloaded": meta_path.with_suffix(".tif").exists(),
             }
         )
+    listing = s1.parent / "s1_passes.json"
+    if listing.exists():
+        seen = {r["pass_id"] for r in rows}
+        for m in json.loads(listing.read_text()):
+            if m["pass_id"] not in seen:
+                rows.append(
+                    {
+                        "pass_id": m["pass_id"],
+                        "time_utc": pd.Timestamp(m["time"]).tz_convert("UTC"),
+                        "footprint": _utm_footprint(m["footprint"]),  # WGS84 WKT (ingest.s1)
+                        "downloaded": False,
+                    }
+                )
     return pd.DataFrame(rows, columns=["pass_id", "time_utc", "footprint", "downloaded"])
-
-
-def _raw_is_real() -> bool:
-    """True when raw/manifest.json lists files and none is a simulator copy ("simulated") or an ingest stub ("stub").
-    Without a manifest there is nothing real to build from."""
-    path = io.raw_root() / "manifest.json"
-    if not path.exists():
-        return False
-    files = json.loads(path.read_text()).get("files", {})
-    fake = any(
-        f.get("request", {}).get("simulated") or f.get("request", {}).get("stub")
-        for f in files.values()
-    )
-    return bool(files) and not fake
 
 
 def run() -> None:
     """make all. Simulator (or ingest stubs): `make sim` already wrote coverage/exposure and coverage/weather_daily;
     check them and stop. Real raw/: one row per 2 km cell and pass from raw/s1 metadata and raw/era5.nc (unknown
     weather if missing), and the daily weather per 2 km cell (#208)."""
-    if not _raw_is_real():
+    if not io.raw_is_real():
         io.read_stage("coverage/exposure")
         io.read_stage("coverage/weather_daily")
         return
     raw = io.raw_root()
     era5 = _read_era5(raw / "era5.nc") if (raw / "era5.nc").exists() else None
     cells = gpd.GeoDataFrame(io.read_stage("reference/cells")).to_crs(32629)
+    # the real land polygon, read loudly: read_stage raises if reference/land is missing (no sea_frac fallback, #434)
+    land = gpd.GeoDataFrame(io.read_stage("reference/land")).to_crs(32629).geometry.union_all()
     io.write_stage(
-        "coverage/exposure", build_exposure(_read_passes(raw / "s1"), cells, era5), "real"
+        "coverage/exposure", build_exposure(_read_passes(raw / "s1"), cells, era5, land), "real"
     )
     io.write_stage("coverage/weather_daily", _weather_daily(era5, cells), "real")

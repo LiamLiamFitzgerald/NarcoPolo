@@ -6,9 +6,9 @@ from shapely.geometry import box
 import coverage
 from core import io
 from core.config import load
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from core.schemas import check
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 
 @pytest.fixture(scope="module")
@@ -32,7 +32,7 @@ def test_calm_needs_both_low_wind_and_low_waves():
 
 def test_unknown_weather_gives_zero_small_boat_exposure(sim):
     cells = gpd.GeoDataFrame(io.read_stage("reference/cells"))
-    x0, y0 = _origin()
+    x0, y0 = origin()
     half = box(x0, y0, x0 + FINE / 2, y0 + FINE)  # half of cell 2000_0_0
     passes = pd.DataFrame(
         {
@@ -42,7 +42,8 @@ def test_unknown_weather_gives_zero_small_boat_exposure(sim):
             "downloaded": [True, False],
         }
     )
-    out = coverage.build_exposure(passes, cells, era5=None)
+    land = gpd.GeoDataFrame(io.read_stage("reference/land"), crs=32629).geometry.union_all()
+    out = coverage.build_exposure(passes, cells, era5=None, land=land)
     assert len(out) == 2 * (cells["level"] == 2000).sum()
     first = out[out["cell_id"] == "2000_0_0"]
     assert first["covered_frac"].tolist() == pytest.approx([0.5, 0.5])

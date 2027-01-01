@@ -23,7 +23,7 @@ def probe() -> tuple[bool, bool, str]:
         notes.append(f"s1 failed: {_safe(e)}")
     day = today - timedelta(days=_GFW_LAG_DAYS)
     try:
-        rows = gfw._query(gfw._request(gfw.PRESENCE_DATASET, bbox, day, day, "DAILY", None))
+        rows = gfw._query(gfw._request("presence", bbox, day, day, "DAILY", None))
         gfw_ok = len(rows) > 0
         notes.append(f"gfw: {len(rows)} presence cells on {day}")
     except Exception as e:  # noqa: BLE001

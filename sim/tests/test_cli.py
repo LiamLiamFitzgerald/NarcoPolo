@@ -53,3 +53,27 @@ def test_make_demo_reuses_the_report_and_never_validates(tmp_path, monkeypatch, 
     assert calls == ["all"]  # make all, which ends with export
     assert (demo.MISSING not in out) if present else (demo.MISSING in out)
     assert (tmp_path / "validation.json").exists() == present  # left as it was
+
+
+def test_run_all_steps_runs_only_the_named_steps_in_order(monkeypatch):  # #430
+    import types
+
+    from scripts import run_all
+
+    calls = []
+    for name in ("detect", "match"):
+        mod = types.ModuleType(name)
+        mod.run = lambda name=name: calls.append(name)  # pyright: ignore[reportAttributeAccessIssue]
+        monkeypatch.setitem(sys.modules, name, mod)
+    assert run_all.parse(["--steps", "detect,match"]) == ["detect", "match"]
+    assert run_all.parse([]) == run_all.STEPS
+    run_all.main(run_all.parse(["--steps", "detect,match"]))
+    assert calls == ["detect", "match"]
+    with pytest.raises(SystemExit):
+        run_all.parse(["--steps", "detect,nope"])
+
+
+def test_make_all_writes_pboat_training_before_detect():  # #430
+    from scripts.run_all import STEPS
+
+    assert STEPS.index("coverage") < STEPS.index("validate.injection") < STEPS.index("detect")

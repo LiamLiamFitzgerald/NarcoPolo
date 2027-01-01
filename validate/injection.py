@@ -11,7 +11,6 @@ that recovers a spot is a positive; one more than validate.pboat_negative_m from
 (GFW SAR matched detections in the same scene) is a negative; candidates in between are left out.
 """
 
-import importlib
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +21,10 @@ from scipy import ndimage
 from core import io
 from core.config import load
 from core.crs import to_utm
+from core.grid import any_within
+from detect.cfar import background
+from detect.pipeline import run_pass
+from detect.scene import apply_masks, load_scene
 
 COLUMNS = ["brightness_db", "recall", "false_alarms_per_km2"]
 PX_M = 10.0  # docs/shared.md, Data dictionary: raw/s1 and the reference masks are 10 m pixels
@@ -53,16 +56,6 @@ def _ais_px(sar: pd.DataFrame, pass_id: str, meta: dict[str, Any]) -> np.ndarray
     return np.column_stack([(meta["y_top"] - y) / PX_M, (x - meta["x_left"]) / PX_M])
 
 
-def _near(cands: pd.DataFrame, pts: np.ndarray, px: float) -> np.ndarray:
-    if not len(pts) or not len(cands):
-        return np.zeros(len(cands), dtype=bool)
-    d = np.hypot(
-        cands["row"].to_numpy()[:, None] - pts[:, 0][None, :],
-        cands["col"].to_numpy()[:, None] - pts[:, 1][None, :],
-    )
-    return (d <= px).any(axis=1)
-
-
 def _masks(cfg: Any, vv: np.ndarray, meta: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     """(land, static) on the chip's grid: P3's reference rasters if they exist, else land derived from the chip."""
     land_tif = io.raster_path("reference/land_mask_10m")
@@ -88,13 +81,6 @@ def _masks(cfg: Any, vv: np.ndarray, meta: dict[str, Any]) -> tuple[np.ndarray, 
 def injection_test(
     pass_ids: list[str], brightness_db: list[float], n_per_pass: int, seed: int
 ) -> pd.DataFrame:
-    try:
-        run_pass = importlib.import_module("detect.pipeline").run_pass
-        scene = importlib.import_module("detect.scene")
-        background = importlib.import_module("detect.cfar").background
-        load_scene, apply_masks = scene.load_scene, scene.apply_masks
-    except (ImportError, AttributeError):  # P4's detector not on integration yet
-        return pd.DataFrame(columns=COLUMNS)
     cfg, _ = load(io.CONFIG_PATH)
     match_px = float(cfg["validate"]["injection_match_m"]) / PX_M
     neg_px = float(cfg["validate"]["pboat_negative_m"]) / PX_M
@@ -130,10 +116,11 @@ def injection_test(
                 )
                 hit = (d <= match_px).any(axis=1)
                 found += int((d <= match_px).any(axis=0).sum())
-            neg = ~_near(cands, spots, neg_px) & ~_near(cands, _ais_px(sar, p, meta), neg_px)
+            rc = cands[["row", "col"]].to_numpy(float)
+            neg = ~any_within(rc, spots, neg_px) & ~any_within(rc, _ais_px(sar, p, meta), neg_px)
             keep = hit | neg
             train.append(
-                cands.loc[keep, TRAIN_COLUMNS].assign(
+                cands.loc[keep, [*TRAIN_COLUMNS, "row", "col"]].assign(
                     date=cands.loc[keep, "time_utc"].dt.date, label=hit[keep]
                 )
             )
@@ -149,13 +136,42 @@ def injection_test(
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
+def from_config() -> pd.DataFrame:
+    """injection_test on the first chips in raw/s1, with the levels and counts from config `validate:`."""
+    cfg, _ = load(io.CONFIG_PATH)
+    v = cfg["validate"]
+    ids = sorted(p.stem for p in (io.raw_root() / "s1").glob("*.json"))[: v["injection_passes"]]
+    return injection_test(
+        ids, list(v["injection_brightness_db"]), v["injection_n_per_pass"], cfg["seed"]
+    )
+
+
+def run() -> None:
+    """make all step before detect (#430): write validate/pboat_training, which detect.run() fits p_boat on.
+
+    Simulator: `make sim` already wrote it from its own labelled detections; it is re-validated and kept, as
+    detect.run() keeps detect/detections. Real data: the injection test runs on the config's chips.
+    """
+    name = "validate/pboat_training"
+    if io.read_provenance("reference/cells") == "simulated":
+        io.write_stage(name, io.read_stage(name), "simulated")
+        return
+    from_config()
+
+
 def _write_training(train: list[pd.DataFrame]) -> None:
-    """validate/pboat_training, keeping candidates in a reference cell (others have no exposure to join)."""
+    """validate/pboat_training, keeping candidates in a reference cell (others have no exposure to join), each
+    negative once."""
     train = [f for f in train if len(f)]  # an empty chip's frame has no dtypes to keep
     if not train:
         return
     frame = pd.concat(train, ignore_index=True)
-    frame = frame[frame["cell_id"].isin(io.read_cells()["cell_id"])].reset_index(drop=True)
+    # #429: every brightness level reruns the same chips, so a clutter candidate (a negative) comes back once per
+    # level; keep it once. Positives sit at that level's own random spots, so they are distinct candidates.
+    neg = ~frame["label"]
+    once = ~(neg & frame.duplicated(["pass_id", "row", "col", "label"]))
+    frame = frame[once & frame["cell_id"].isin(io.read_cells()["cell_id"])]
+    frame = frame.drop(columns=["row", "col"]).reset_index(drop=True)
     io.write_stage("validate/pboat_training", frame, io.read_provenance("reference/cells"))
 
 

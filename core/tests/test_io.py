@@ -1,3 +1,4 @@
+import json
 import shutil
 
 import pandas as pd
@@ -54,6 +55,26 @@ def test_only_the_keys_a_stage_reads_make_it_stale(sandbox):
     io.read_stage("aggregate/observed")  # does not read split: still fresh
     with pytest.raises(ValueError, match="stale"):
         io.read_stage("forecast/expected")
+
+
+def test_producer_blocks_make_downstream_files_stale(sandbox):  # #426
+    io.write_stage("detect/detections", frame("detect/detections"), "real")
+    io.write_json_stage("patrol/plan", {"ship": []}, "real")
+    text = sandbox.read_text()
+    sandbox.write_text(text.replace("  p_fa: 1.0e-7", "  p_fa: 1.0e-6"))
+    with pytest.raises(ValueError, match="stale"):
+        io.read_stage("detect/detections")
+    io.read_json_stage("patrol/plan")  # patrol does not read p4: still fresh
+    sandbox.write_text(text.replace("prior_strength: 5", "prior_strength: 6"))
+    with pytest.raises(ValueError, match="stale"):
+        io.read_json_stage("patrol/plan")
+
+
+def test_every_stamped_stage_lists_its_reads(sandbox):  # #426: no silent fallback to geometry keys
+    from core.config import load
+    from core.schemas import JSON_CHECKS
+
+    assert set(io.SCHEMAS) | set(JSON_CHECKS) <= set(load(sandbox)[0]["reads"])
 
 
 def test_sim_change_stales_simulated_files_only(sandbox):
@@ -214,3 +235,34 @@ def test_closed_areas_layer_round_trips_with_and_without_dates():  # #322
     assert io.read_stage("reference/cells")["cell_id"].tolist() == [
         "2000_0_0"
     ]  # the other layers are untouched
+
+
+def test_raw_is_real_only_without_simulated_or_stub_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("NARCO_RAW", str(tmp_path))
+    assert not io.raw_is_real()  # no manifest
+    f = {"request": {"bbox": [0, 0, 1, 1]}, "sha256": "x"}
+    for marker, real in ((None, True), ("simulated", False), ("stub", False)):
+        req = dict(f["request"], **({marker: True} if marker else {}))
+        (tmp_path / "manifest.json").write_text(
+            json.dumps({"files": {"a.tif": {**f, "request": req}}})
+        )
+        assert io.raw_is_real() is real
+
+
+def test_data_root_follows_narco_data(tmp_path):
+    assert io.data_root() == tmp_path / "data"  # the sandbox fixture sets NARCO_DATA
+    assert io.stage_path("aggregate/observed") == tmp_path / "data/aggregate/observed.parquet"
+
+
+def test_has_stage_means_written_and_still_lets_read_stage_refuse_a_stale_file(sandbox):
+    # #442: export asks this instead of catching read_stage's ValueError, which also meant "stale"
+    assert io.has_stage("reference/cells") and not io.has_stage("aggregate/observed")
+    assert not io.has_stage("reference/land")  # layers.gpkg exists, but this layer has no stamp
+    io.write_stage("aggregate/observed", frame("aggregate/observed"), "simulated")
+    assert io.has_stage("aggregate/observed")
+    sandbox.write_text(
+        sandbox.read_text().replace("ship_history_days: 730", "ship_history_days: 731")
+    )
+    assert io.has_stage("aggregate/observed")
+    with pytest.raises(ValueError, match="stale"):
+        io.read_stage("aggregate/observed")

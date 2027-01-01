@@ -6,10 +6,12 @@ import pytest
 
 from core import io
 from core.config import load
-from sim.simulate import simulate
+from sim.tests.season import scored
 from validate import (
     calibration,
+    evaluate,
     interval_coverage,
+    not_run,
     recall_curve,
     run,
     simulator_recovery,
@@ -24,7 +26,9 @@ def sim_world(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setenv("NARCO_DATA", str(tmp / "data"))
     mp.setenv("NARCO_REPORTS", str(tmp / "reports"))
-    simulate(load(io.CONFIG_PATH)[0], 20261127)
+    scored(
+        load(io.CONFIG_PATH)[0], 20261127
+    )  # detectors and fuse too: the simulator writes no fuse/* (#428)
     yield tmp
     mp.undo()
 
@@ -132,9 +136,15 @@ def test_detect_prob_report_on_the_simulator(sim_world):
     assert rep["mean_p_detect"] and all(v is None for v in rep["mean_p_detect"].values())
 
 
-def test_simulator_recovery_finds_the_planted_site_and_the_rates(sim_world):
+def test_simulator_recovery_ranks_the_real_fuse_sites_and_finds_the_rates(sim_world):
+    """#428: the rank comes from fuse.run's own fuse/sites. On the default world the pick-ups are 6-15 m and almost
+    never detected (#266), so the planted site need not rank first; the rank must be the one in the stage file."""
     rec = simulator_recovery()
-    assert rec["planted_site_rank"] == 1
+    sites = io.read_stage("fuse/sites").sort_values("S", ascending=False).reset_index(drop=True)
+    drop = pd.read_parquet(io.truth_path()).query("kind == 'drop'").iloc[0]
+    near = np.hypot(sites["x_m"] - drop["x_m"], sites["y_m"] - drop["y_m"]) <= 3000
+    assert rec["n_sites"] == len(sites) > 0 and near.any()
+    assert rec["planted_site_rank"] == int(np.flatnonzero(near)[0]) + 1
     for event_type, ratio in rec["observed_over_expected"].items():
         assert 0.8 <= ratio <= 1.2, event_type
 
@@ -151,7 +161,10 @@ def test_run_writes_a_report_with_every_key(sim_world, monkeypatch):
     monkeypatch.setattr(validate.checks, "null_test", functools.partial(null_test, runs=2))
     # L6 runs whole simulated seasons through the real pipeline (tens of minutes); validate/tests/test_policy.py
     # covers it, and this test checks the report's keys and blocks, so the policy block is left out here
-    monkeypatch.setattr(validate.checks, "policy_block", lambda: None)
+    monkeypatch.setattr(validate.checks, "policy_block", dict)
+    monkeypatch.setattr(
+        validate.checks, "_learning", lambda q: {}
+    )  # test_learning_writes_signals_then_the_site_model_with_the_same_seeds covers it
     monkeypatch.setattr(
         validate.checks, "visible_recovery", lambda: {"planted_site_rank": None}
     )  # test_recovery covers it
@@ -161,7 +174,16 @@ def test_run_writes_a_report_with_every_key(sim_world, monkeypatch):
     null = rep["null"]
     assert null["runs"] == 2 and 0 <= null["share_with_any_flag"] <= 1
     assert null["lo"] <= null["share_with_any_flag"] <= null["hi"]
-    assert rep["recovery"]["planted_site_rank"] == 1 and 0 <= rep["brier"] <= 1
+    # the verdict must match the rank it reports; the old scoring does not recover the site (#479, engine v2 #481)
+    rank = rep["recovery"]["planted_site_rank"]
+    assert rank >= 1 and 0 <= rep["brier"] <= 1
+    if rank > load(io.CONFIG_PATH)[0]["validate"]["recovery_max_rank"]:
+        assert rep["checks"]["recovery"]["result"] == "fail" and rep["passed"] is False
+    assert rep["checks"]["recall"]["result"] == "reported"
+    assert rep["checks"]["skill"]["rule"].endswith(
+        "not applicable: simulator (DECISIONS 27 Nov 19:20, #437)"
+    )
+    assert rep["passed"] is (all(c["result"] != "fail" for c in rep["checks"].values()))
 
 
 @pytest.mark.slow
@@ -174,7 +196,7 @@ def test_quick_mode_has_the_full_keys_and_says_quick(sim_world, monkeypatch):
 
     def null_test(runs=200):
         seen["runs"] = runs
-        return {"runs": runs, "share_with_any_flag": 0.0}
+        return {"runs": runs, "share_with_any_flag": 0.0, "lo": 0.0, "hi": 0.1}
 
     def policy_block(n_seeds=None):
         seen["seeds"] = n_seeds
@@ -182,13 +204,37 @@ def test_quick_mode_has_the_full_keys_and_says_quick(sim_world, monkeypatch):
 
     def backtest(event_type, n_folds=None):
         seen[event_type] = n_folds
-        return pd.DataFrame()
+        return pd.DataFrame(
+            [
+                {
+                    "event_type": event_type,
+                    "model": "ewma",
+                    "chosen": True,
+                    "mean": -0.1,
+                    "min": -0.2,
+                    "max": 0.0,
+                }
+            ]
+        )
 
     monkeypatch.setattr(validate.checks, "null_test", null_test)
     monkeypatch.setattr(validate.checks, "policy_block", policy_block)
     monkeypatch.setattr(validate.checks, "backtest", backtest)
     monkeypatch.setattr(validate.checks, "visible_recovery", lambda: {"planted_site_rank": 1})
-    monkeypatch.setattr(validate.checks, "_injection", lambda: pd.DataFrame())
+    monkeypatch.setattr(validate.checks, "injection_from_config", lambda: pd.DataFrame())
+
+    def write_signals_report(seeds):
+        seen["learn_seeds"] = len(seeds)
+        path = sim_world / "signals.json"
+        path.write_text(json.dumps({"merged": [["oe"]]}))
+        return path
+
+    monkeypatch.setattr(validate.checks, "write_signals_report", write_signals_report)
+    monkeypatch.setattr(
+        validate.checks,
+        "fit_site_model",
+        lambda regimes, seeds: {"rung": 0, "features": [], "metrics": {}},
+    )
     full = json.loads(run().read_text())
     seen.clear()
     quick = json.loads(run(quick=True).read_text())
@@ -198,17 +244,155 @@ def test_quick_mode_has_the_full_keys_and_says_quick(sim_world, monkeypatch):
     assert seen == {
         "runs": q["null_runs"],
         "seeds": q["policy_seeds"],
+        "learn_seeds": q["learn_seeds"],
         "slowdown": q["n_folds_slowdown"],
         "dark_small": q["n_folds_small"],
     }
-    assert quick["recovery_visible_pickups"] is None  # visible_worlds 0 skips that world
+    assert (
+        "not run" in quick["recovery_visible_pickups"]
+    )  # visible_worlds 0 skips that world, and says so
+    assert quick["checks"]["recovery_visible_pickups"]["result"].startswith("not run: quick mode")
+
+
+def _results(**over):
+    """A report's blocks as run() gives them, with values that pass every rule on the simulator."""
+    base = {
+        "recall": pd.DataFrame({"recall": [0.5]}),
+        "injection": pd.DataFrame(),
+        "calibration": pd.DataFrame(),
+        "brier": 0.1,
+        "interval_coverage": 0.9,
+        "recovery": {
+            "planted_site_rank": 1,
+            "observed_over_expected": {"slowdown": 1.1, "dark_small": 0.85},
+        },
+        "recovery_visible_pickups": not_run("quick mode"),
+        "null": {"runs": 20, "share_with_any_flag": 0.05, "lo": 0.01, "hi": 0.2},
+        "skill": pd.DataFrame(
+            [
+                {
+                    "event_type": "slowdown",
+                    "model": "ewma",
+                    "chosen": True,
+                    "mean": -0.1,
+                    "min": -0.2,
+                    "max": 0.0,
+                },
+                {
+                    "event_type": "slowdown",
+                    "model": "glm",
+                    "chosen": False,
+                    "mean": -0.3,
+                    "min": -0.4,
+                    "max": -0.2,
+                },
+            ]
+        ),
+        "power": {},
+        "policy": {},
+        "fixed_targets": [],
+        "learning": {},
+    }
+    return base | over
+
+
+def test_every_rule_passes_on_good_numbers_and_report_only_blocks_say_reported():
+    c = evaluate(_results(), simulated=True)
+    assert {k: v["result"] for k, v in c.items() if v["result"] not in ("pass", "reported")} == {
+        "recovery_visible_pickups": "not run: quick mode"
+    }
+    assert c["recall"]["result"] == "reported" and c["recovery"]["result"] == "pass"
+
+
+def test_negative_skill_is_expected_on_the_simulator_but_fails_on_real_data():
+    """docs/specs/P1.md Backtest; DECISIONS 27 Nov 19:20 and #437: skill > 0 is a real-data rule only."""
+    assert evaluate(_results(), simulated=True)["skill"]["result"] == "pass"
+    real = evaluate(_results(), simulated=False)["skill"]
+    assert real["result"] == "fail" and real["value"] == {"slowdown": -0.1}
+    nan = _results()["skill"].assign(mean=float("nan"))
+    assert (
+        evaluate(_results(skill=nan), simulated=True)["skill"]["result"] == "fail"
+    )  # finite is still required
+
+
+@pytest.mark.parametrize(
+    ("block", "value"),
+    [
+        (
+            "recovery",
+            {"planted_site_rank": 2, "observed_over_expected": {"slowdown": 1.0}},
+        ),  # spec: ranks 1st
+        (
+            "recovery",
+            {"planted_site_rank": 1, "observed_over_expected": {"slowdown": 1.25}},
+        ),  # spec: within 20%
+        ("recovery", {"planted_site_rank": None, "observed_over_expected": {"slowdown": 1.0}}),
+        (
+            "null",
+            {"runs": 20, "share_with_any_flag": 0.4, "lo": 0.2, "hi": 0.6},
+        ),  # clearly above q = 0.1
+        ("null", {"runs": 0, "share_with_any_flag": None, "lo": 0.0, "hi": 1.0}),
+    ],
+)
+def test_a_broken_rule_fails(block, value):
+    assert evaluate(_results(**{block: value}), simulated=True)[block]["result"] == "fail"
+
+
+def test_interval_coverage_is_reported_until_a_tolerance_is_set():
+    c = evaluate(_results(interval_coverage=0.5), simulated=True)["interval_coverage"]
+    assert load(io.CONFIG_PATH)[0]["validate"]["interval_coverage_tol"] is None  # TODO(P1) #427
+    assert c["result"] == "reported" and c["value"] == 0.5
+
+
+def test_report_refuses_a_missing_block_instead_of_filling_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("NARCO_REPORTS", str(tmp_path))
+    with pytest.raises(KeyError, match="null"):
+        write_report({k: v for k, v in _results().items() if k != "null"})
+    rep = json.loads(write_report(_results(null=not_run("no fuse"))).read_text())
+    assert rep["null"] == {"not run": "no fuse"}
+    assert (
+        evaluate(_results(null=not_run("no fuse")), simulated=True)["null"]["result"]
+        == "not run: no fuse"
+    )
 
 
 def test_report_turns_nan_into_null(tmp_path, monkeypatch):
     monkeypatch.setenv("NARCO_REPORTS", str(tmp_path))
     rep = json.loads(
         write_report(
-            {"brier": float("nan"), "recall": pd.DataFrame({"recall": [np.nan, 0.5]})}
+            _results(brier=float("nan"), recall=pd.DataFrame({"recall": [np.nan, 0.5]}))
         ).read_text()
     )
     assert rep["brier"] is None and rep["recall"] == [{"recall": None}, {"recall": 0.5}]
+
+
+def test_learning_writes_signals_then_the_site_model_with_the_same_seeds(monkeypatch, tmp_path):
+    """#429: make validate runs L2 then L4 (train reads signals.json's merged groups), on learn.n_seeds_quick seeds,
+    or validate.quick.learn_seeds in quick mode."""
+    import validate.checks
+
+    calls = []
+
+    def write_signals_report(seeds):
+        calls.append(("signals", seeds))
+        (tmp_path / "signals.json").write_text(json.dumps({"merged": [["midp", "oe"], ["link"]]}))
+        return tmp_path / "signals.json"
+
+    def fit_site_model(regimes, seeds):
+        calls.append(("train", seeds))
+        return {"rung": 1, "features": ["midp"], "metrics": {"n": 1}, "weights": [0.5]}
+
+    monkeypatch.setattr(validate.checks, "write_signals_report", write_signals_report)
+    monkeypatch.setattr(validate.checks, "fit_site_model", fit_site_model)
+    cfg = load(io.CONFIG_PATH)[0]
+    full = validate.checks._learning(None)
+    n = cfg["learn"]["n_seeds_quick"]
+    assert calls == [("signals", list(range(n))), ("train", list(range(n)))]
+    assert full == {
+        "seeds": list(range(n)),
+        "merged": [["midp", "oe"], ["link"]],
+        "site_model": {"rung": 1, "features": ["midp"], "metrics": {"n": 1}},
+    }
+    calls.clear()
+    validate.checks._learning(cfg["validate"]["quick"])
+    assert calls[0][1] == list(range(cfg["validate"]["quick"]["learn_seeds"]))

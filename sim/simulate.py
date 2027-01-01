@@ -3,12 +3,11 @@
 """A synthetic region with known truth, so every module can be built and tested before real data exists.
 
 Own code only: nothing from detect/, match/, aggregate/, forecast/ or fuse/ is imported (a bug would then appear in
-both the simulator and the module it tests). Writes every stage file through core.io, plus truth.parquet that only
-validate reads. Not done here (follow-up): raw/-shaped files and radar scene chips.
+both the simulator and the module it tests). Writes raw/ and the stage files up to forecast/expected through core.io,
+plus truth.parquet that only validate reads. No fuse/* stage (#428): tests and validate run the real detectors and fuse on it.
 """
 
 import hashlib
-from collections.abc import Mapping
 from datetime import date, timedelta
 
 import geopandas as gpd
@@ -19,20 +18,15 @@ from shapely.geometry import Point, box
 
 from core import io
 from core.config import Config
-from core.grid import COARSE, FINE, _origin, cell_id, parent
-from sim._scores import cusum, gi_star
+from core.grid import COARSE, FINE, cell_id, gfw_spots, origin, parent
 from sim.raw import _refuse_real_raw, write_raw
 from sim.regimes import REGIMES, plant
 from sim.scenes import write_scenes
 from sim.static import write_static
 from sim.world import SimWorld
 
-SITE_COLS = [
-    "site_id", "x_m", "y_m", "n_slowdowns", "S", "p_perm", "bh_flag", "recurrence",
-    "followup_unobserved", "agreement", "reasons", "top_piers",
-]  # fmt: skip
 # #322 / #346: simulated closed areas as inclusive (ix_lo, ix_hi, iy_lo, iy_hi) blocks of 2 km cells, outside the
-# planted site's ix range (10-65), so neither the drop site nor a stand-in site can fall inside one. The closure spans
+# planted site's ix range (10-65), so the drop site cannot fall inside one. The closure spans
 # offshore and inshore cells and gets the planted illegal fishing; the protected area is a control with none.
 CLOSED_AREAS = {
     "closure": ("area_0", "Closure A (simulated)", (66, 71, 8, 12)),
@@ -63,7 +57,7 @@ def _ids(ix: np.ndarray, iy: np.ndarray, s: int = FINE) -> np.ndarray:
 
 def _make_map(cfg: Config) -> dict:
     """Cells in fine-grid order (ix major), piers, and the planted site's cell."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     ix, iy = np.meshgrid(np.arange(NX), np.arange(NY), indexing="ij")
     ix, iy = ix.ravel(), iy.ravel()
     edge = (
@@ -197,7 +191,7 @@ def _fishing(
     boats in the closure during illegal_fishing_weeks), observed with the small boats' rules (calm passes, p_det).
     Two seed streams of their own, so every other stream draws exactly what it drew before."""
     s, days = cfg["sim"], int(cfg["sim"]["days"])
-    x0, y0 = _origin()
+    x0, y0 = origin()
     n = len(fine)
     rng = _rng(cfg, "fishing", seed)
     normal = rng.poisson(np.broadcast_to(_fishing_rate(cfg, fine), (days, n)))
@@ -278,95 +272,52 @@ def _make_weather(cfg: Config, days: int, seed: int) -> pd.DataFrame:
     return pd.DataFrame({"wind_ms": wind, "hs_m": hs, "rough": wind >= cfg["sim"]["rough_wind_ms"]})
 
 
-def _bh(p: np.ndarray, q: float) -> np.ndarray:
-    """Benjamini-Hochberg flags at level q."""
-    out = np.zeros(len(p), bool)
-    order = np.argsort(p)
-    passed = p[order] <= q * (np.arange(1, len(p) + 1) / max(len(p), 1))
-    if passed.any():
-        out[order[: np.flatnonzero(passed).max() + 1]] = True
-    return out
-
-
-def _fisheries(
-    cfg: Config,
-    f: pd.DataFrame,
-    mu: np.ndarray,
-    dates: Mapping[int, date],
-    fine: pd.DataFrame,
-    travel: pd.DataFrame,
-    piers: pd.DataFrame,
-) -> pd.DataFrame:
-    """fuse/fisheries stand-in (#346), the simulator's own code: observed dark_medium cell-days summed per ISO week
-    (Monday), Poisson mid-p of the weekly count, BH at fdr_q over all cell-weeks; candidates are flagged with
-    y_fish > 1. The range uses the daily Poisson 90% bounds summed over the week. in_closed_area: the cell lies in a
-    simulated closed area (the sim's areas are whole cells). Harbours: the 3 road-access piers nearest by sea."""
-    keep = f["event_type"].to_numpy() == "dark_medium"
-    days_ = f["day"].to_numpy()[
-        keep
-    ]  # day numbers; dates maps them (negative before the radar start)
-    mondays = np.array([dates[d] - timedelta(days=dates[d].weekday()) for d in days_], dtype=object)
-    m = pd.DataFrame(
-        {
-            "cell_id": f["cell_id"].to_numpy()[keep],
-            "week": mondays,
-            "count": f["count"].to_numpy()[keep],
-            "mu": mu[keep],
-            "lo": poisson.ppf(0.05, mu[keep]),
-            "hi": poisson.ppf(0.95, mu[keep]),
-        }
-    )
-    w = m.groupby(["cell_id", "week"], as_index=False, sort=True)[["count", "mu", "lo", "hi"]].sum()
-    c = np.round(w["count"].to_numpy())
-    w["p_mid"] = poisson.sf(c, w["mu"]) + 0.5 * poisson.pmf(c, w["mu"])
-    w["flag"] = _bh(w["p_mid"].to_numpy(), cfg["p6"]["fdr_q"])
-    top = w["count"] + 0.5
-    w["y_fish"], w["y_fish_lo"], w["y_fish_hi"] = (
-        top / (w["mu"] + 0.5),
-        top / (w["hi"] + 0.5),
-        top / (w["lo"] + 0.5),
-    )
-    w = w[w["flag"] & (w["y_fish"] > 1)].sort_values(["p_mid", "y_fish"], ascending=[True, False])
-    inside = dict(
-        zip(
-            fine["cell_id"],
-            _in_area(fine, "closure") | _in_area(fine, "protected_area"),
-            strict=True,
-        )
-    )
-    road = travel[travel["pier_id"].isin(piers.loc[piers["road_access"], "pier_id"])]
-    near = {
-        k: g.nsmallest(3, "hours")
-        for k, g in road[road["cell_id"].isin(set(w["cell_id"]))].groupby("cell_id")
-    }
-    rows = []
-    for cell, cnt, mu_ in zip(w["cell_id"], w["count"], w["mu"], strict=True):
-        h = near[cell]
-        said = f"{cnt:.1f} unmatched medium-size boats this week where {mu_:.1f} were expected"
-        rows.append(
-            {
-                "in_closed_area": inside[cell],
-                "reasons": [
-                    f"{said}: unusual, worth checking (simulated stand-in)",
-                    "inside a closed area" if inside[cell] else "outside closed areas",
-                ],
-                "top_harbours": h["pier_id"].astype(str).tolist(),
-                "top_harbours_hours": h["hours"].astype(float).tolist(),
-            }
-        )
-    extra = pd.DataFrame(
-        rows, columns=["in_closed_area", "reasons", "top_harbours", "top_harbours_hours"]
-    )
-    out = w.reset_index(drop=True).drop(columns=["lo", "hi"]).join(extra)
-    return out.assign(in_closed_area=out["in_closed_area"].astype("boolean"), lens="fisheries")
-
-
 def _day_time(start: date, day: float) -> pd.Timestamp:
     return pd.Timestamp(start, tz="UTC") + pd.Timedelta(days=float(day))
 
 
 def _ship_key(seed: int, i: int) -> str:
     return hashlib.sha256(f"salt-{seed}-{i}".encode()).hexdigest()[:16]
+
+
+def _ship_detections(
+    config: Config,
+    seed: int,
+    ships: pd.DataFrame,
+    passes: pd.DataFrame,
+    weather: pd.DataFrame,
+    first: int,
+) -> pd.DataFrame:
+    """Radar sees every ordinary ship under a calm pass (#558): bright, large, almost surely a boat. Planted
+    slowdowns are left out, as their ghosts are. Numbered from `first`, so no other detection changes id."""
+    x0, _ = origin()
+    rng = _rng(config, "ship_radar", seed)
+    sh = ships[~ships["planted"]]
+    pass_of = {int(d): i for i, d in enumerate(passes["day"])}
+    k = np.array([pass_of.get(int(np.floor(d)), -1) for d in sh["day"]], int)
+    x = (sh["x_m"].to_numpy() - x0) / FINE
+    rough = weather["rough"].to_numpy()[passes["day"].to_numpy(int)]
+    seen = (
+        (k >= 0) & (passes["a"].to_numpy()[k] <= x) & (x <= passes["b"].to_numpy()[k]) & ~rough[k]
+    )
+    k, n = k[seen], int(seen.sum())
+    vv = 20 + rng.normal(0, 1, n)  # sim/scenes.py SHIP_DB
+    return pd.DataFrame(
+        {
+            "det_id": [f"det_{i:05d}" for i in range(first, first + n)],
+            "pass_id": passes["pass_id"].to_numpy()[k],
+            "time_utc": passes["time_utc"].iloc[k].reset_index(drop=True),
+            "x_m": sh["x_m"].to_numpy()[seen],
+            "y_m": sh["y_m"].to_numpy()[seen],
+            "peak_ratio_vv_db": vv,
+            "peak_ratio_vh_db": vv - 3 + rng.normal(0, 1, n),
+            "pol_agree": True,
+            "n_px": rng.integers(20, 60, n),
+            "size_class": "large",
+            "ghost": False,
+            "p_boat": np.clip(rng.normal(0.98, 0.01, n), 0, 0.999),
+        }
+    )
 
 
 def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
@@ -379,7 +330,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
     # #273: ships (and so slowdowns) cover the whole ship history, as the real GFW fetch does; radar stays at `days`.
     # Day numbers before the radar start are negative: h0 = days - ship_history_days.
     h0 = min(0, days - int(config["ship_history_days"]))
-    x0, y0 = _origin()
+    x0, y0 = origin()
     m = _make_map(config)
     fine, cells, piers, areas = m["fine"], m["cells"], m["piers"], m["closed_areas"]
     n = len(fine)
@@ -475,7 +426,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
     )  # fmt: skip
     ccx = x0 + (fine["ix"].to_numpy() + 0.5) * FINE  # cell centres
     ccy = y0 + (fine["iy"].to_numpy() + 0.5) * FINE
-    pick_days, pick_cells, picked = [], [], []  # picked: the drop day each pick-up follows
+    pick_days, pick_cells = [], []
     for dd, dc in zip(drop_days, drop_cells, strict=True):
         if rng.random() >= s["pickup_prob"]:
             continue
@@ -486,7 +437,6 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         if pd_ < days:
             pick_days.append(pd_)
             pick_cells.append(dc)
-            picked.append(dd)
     pick_days, pick_cells = np.asarray(pick_days, float), np.asarray(pick_cells, int)
     nd, npk = len(drop_days), len(pick_days)
     ships = pd.concat(
@@ -689,6 +639,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "duration_min": np.nan,
             "ship_key": None,
             "matched": False,
+            "ais_checked": True,  # the simulator's GFW SAR has per-scene rows, so matching runs
         }
     )
     slow = pd.DataFrame(
@@ -703,6 +654,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "duration_min": ships["duration_min"],
             "ship_key": [_ship_key(seed, i) for i in range(len(ships))],
             "matched": True,
+            "ais_checked": True,
         }
     )
     # #344 stand-in: a fishing detection without AIS is a dark_medium event (p = p_boat); with AIS it is matched, so
@@ -721,6 +673,7 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
             "duration_min": np.nan,
             "ship_key": None,
             "matched": False,
+            "ais_checked": True,
         }
     )
     # #321: P4's real match writes every unmatched medium detection as dark_small too ("dark_small covers small and
@@ -841,132 +794,6 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         }
     )
 
-    # fuse/cells: observed rows only; mid-p tail, Benjamini-Hochberg at q = 0.1
-    # dark_medium is left out of this stand-in (P6 decides whether it enters fuse/cells); it feeds fuse/fisheries
-    fisheries_in = f["exposure"].to_numpy() > 0
-    seen = fisheries_in & (f["event_type"].to_numpy() != "dark_medium")
-    ci = np.round(f["count"].to_numpy()[seen])
-    pmid = poisson.sf(ci, mu[seen]) + 0.5 * poisson.pmf(ci, mu[seen])
-    bh = _bh(pmid, 0.1)
-    u = pd.Series(-pmid).rank(pct=True).to_numpy()
-    fc = f[seen]
-    fuse_cells = pd.DataFrame(
-        {
-            "cell_id": fc["cell_id"].to_numpy(),
-            "date": [dates[d] for d in fc["day"]],
-            "event_type": fc["event_type"].to_numpy(),
-            "p_mid": pmid,
-            "bh_flag": bh,
-            "context": 0.5,
-            "U": u,
-            "agreement": (u >= 0.9).astype(int),
-        }
-    )
-    c_seen, mu_seen = fc["count"].to_numpy(), mu[seen]
-    fuse_cells["y"] = (c_seen + 0.5) / (mu_seen + 0.5)
-    week = pd.to_datetime(fuse_cells["date"]).dt.strftime("%G-W%V")
-    p6, kind, cid = (
-        config["p6"],
-        fuse_cells["event_type"].to_numpy(),
-        fuse_cells["cell_id"].to_numpy(),
-    )
-    fuse_cells["gi_z"] = gi_star(cid, kind, week.to_numpy(), c_seen, mu_seen, p6["gi_band_m"])
-    fuse_cells["cusum_s"] = cusum(
-        cid, kind, fc["day"].to_numpy(), c_seen, mu_seen, p6["cusum_rho"], p6["cusum_h"]
-    )
-    g = pd.DataFrame(
-        {"k": fuse_cells["cell_id"] + fuse_cells["event_type"] + week, "c": c_seen, "m": mu_seen}
-    )
-    sums = g.groupby("k")[["c", "m"]].transform("sum")
-    fuse_cells["y_week"] = ((sums["c"] + 0.5) / (sums["m"] + 0.5)).to_numpy()
-
-    # fuse/sites: one row per planted site (none under `null`), with its pick-ups that no pass could have seen
-    pk = boats[boats["kind"] == "pickup"]
-    site_cells = list(
-        dict.fromkeys(drop_cells.tolist())
-    )  # first-drop order; `fixed` has exactly one
-    # one link per planted slowdown: L = 1 if a pick-up followed it, aged from its day to T, S = sum L 0.5^(age / h)
-    half_life, rows, links = config["p6"]["half_life_days"], [], []
-    for j, c in enumerate(site_cells):
-        npk_j = int((pick_cells == c).sum())
-        dd_c = drop_days[drop_cells == c]
-        L_c = np.isin(dd_c, picked).astype(float)
-        age_c = np.clip(days - 1 - dd_c, 0, None)
-        S_c = float((L_c * 0.5 ** (age_c / half_life)).sum())
-        links.append(pd.DataFrame({"site_id": str(cell_ids[c]), "L": L_c, "age_days": age_c}))
-        seen_j = int((pk["cell"] == c).mul(pk["pass"].ge(0)).sum())
-        dist = np.hypot(piers["geometry"].x - ccx[c], piers["geometry"].y - ccy[c])
-        top = piers.assign(d=dist)[piers["road_access"]].nsmallest(2, "d")["pier_id"].tolist()
-        rows.append(
-            {
-                "site_id": str(cell_ids[c]),  # R1: site_id = cell_id (A2), as in truth and fuse
-                "x_m": ccx[c],
-                "y_m": ccy[c],
-                "n_slowdowns": int((drop_cells == c).sum()),
-                "S": S_c,
-                "p_perm": 0.01,
-                "bh_flag": True,
-                "recurrence": npk_j,
-                "followup_unobserved": npk_j - seen_j,
-                "agreement": 4,
-                "reasons": ["planted drop site (simulated)"],
-                "top_piers": top,
-            }
-        )
-    # stand-in sites (#104): rows with no drops in truth, so patrol and the dashboard have 16+ sites to rank and route.
-    # Planted sites stay first and above every stand-in on S; no stand-ins under `null`. Values are stand-ins, not
-    # statistics: S falls by rank below the lowest planted S, a quarter are flagged, agreement and follow-ups vary.
-    n_in = s["stand_in_sites"] if rows else 0
-    pool = np.flatnonzero(
-        ok
-    )  # the planted site's candidates: 5-20 km out, off the lane, exclusion and wind farm
-    chosen = list(site_cells)
-    for c in _rng(config, "sites", seed).permutation(pool):
-        if len(chosen) == len(site_cells) + n_in:
-            break
-        if np.hypot(ccx[c] - ccx[chosen], ccy[c] - ccy[chosen]).min() > s["site_gap_m"]:
-            chosen.append(int(c))
-    low = min(r["S"] for r in rows) if rows else 0.0
-    for k, c in enumerate(chosen[len(site_cells) :], start=1):
-        S_k = low * (n_in + 1 - k) / (n_in + 1)
-        m = int(np.ceil(S_k))
-        links.append(
-            pd.DataFrame(
-                {"site_id": [str(cell_ids[c])] * m, "L": [S_k / max(m, 1)] * m, "age_days": 0.0}
-            )
-        )
-        dist = np.hypot(piers["geometry"].x - ccx[c], piers["geometry"].y - ccy[c])
-        top = piers.assign(d=dist)[piers["road_access"]].nsmallest(2, "d")["pier_id"].tolist()
-        rec = n_in + 1 - k
-        rows.append(
-            {
-                "site_id": str(cell_ids[c]),
-                "x_m": ccx[c],
-                "y_m": ccy[c],
-                "n_slowdowns": rec,
-                "S": S_k,
-                "p_perm": k / (n_in + 1),
-                "bh_flag": k <= n_in // 4,
-                "recurrence": rec,
-                "followup_unobserved": rec * (k % 2),
-                "agreement": (n_in - k) % 5,
-                "reasons": ["stand-in site (simulated, no planted drops)"],
-                "top_piers": top,
-            }
-        )
-    site_cells = chosen
-    sites = pd.DataFrame(rows, columns=SITE_COLS).astype(
-        {
-            "x_m": float,
-            "y_m": float,
-            "n_slowdowns": int,
-            "S": float,
-            "p_perm": float,
-            "bh_flag": bool,
-        }
-        | {"recurrence": int, "followup_unobserved": int, "agreement": int}
-    )  # typed even when `null` leaves it empty
-
     # reference/travel_hours: straight-line distance at the simulated boat speed
     cx, cy = x0 + (fine["ix"].to_numpy() + 0.5) * FINE, y0 + (fine["iy"].to_numpy() + 0.5) * FINE
     px, py = piers["geometry"].x.to_numpy(), piers["geometry"].y.to_numpy()
@@ -979,18 +806,6 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         }
     )
 
-    # fuse/piers: P_j = sum of S x exp(-T / 1 h) over the planted sites
-    P_j = np.zeros(len(piers))
-    for c, S in zip(site_cells, sites["S"], strict=True):
-        t_site = travel[travel["cell_id"] == cell_ids[c]].set_index("pier_id")["hours"]
-        P_j = P_j + S * np.exp(-t_site.reindex(piers["pier_id"]).to_numpy())
-    fuse_piers = pd.DataFrame({"pier_id": piers["pier_id"], "P_j": P_j})
-    fuse_links = (
-        pd.concat(links, ignore_index=True)
-        if links
-        else pd.DataFrame({"site_id": pd.Series([], dtype=object), "L": [], "age_days": []})
-    )
-
     # validate/pboat_training (#209): the simulator's own detections, labelled by truth (a detected boat is a
     # positive, a false alarm or ghost a negative), standing in for injection runs on simulated chips
     pboat_training = detections[
@@ -1000,8 +815,6 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         date=pd.to_datetime(detections["time_utc"]).dt.date,
         label=det_label,
     )
-
-    fisheries = _fisheries(config, f[fisheries_in], mu[fisheries_in], dates, fine, travel, piers)
 
     # coverage/weather_daily (#208): the weather is uniform and constant through each day, so the daily max is the
     # day's value in every cell; float32 as sim/raw.py stores it in era5.nc
@@ -1014,28 +827,26 @@ def simulate(config: Config, seed: int, regime: str = "fixed") -> None:
         }
     )
 
+    # north of the shore line, as raw/coastline.gpkg draws it
+    land = box(x0, y0 + (NY - 1 + SHORE_FRAC) * FINE, x0 + NX * FINE, y0 + NY * FINE)
+    grid = config["engine"]["gfw_grid_deg"]
     for name, frame in {
         "reference/cells": gpd.GeoDataFrame(cells, crs=32629),
+        "reference/gfw_spots": gfw_spots(cells, land, config["region_bbox"], grid),
         "reference/piers": piers,
         "reference/closed_areas": areas,
-        "reference/land": gpd.GeoDataFrame(  # north of the shore line, as raw/coastline.gpkg draws it
-            {"id": [0]},
-            geometry=[box(x0, y0 + (NY - 1 + SHORE_FRAC) * FINE, x0 + NX * FINE, y0 + NY * FINE)],
-            crs=32629,
-        ),
+        "reference/land": gpd.GeoDataFrame({"id": [0]}, geometry=[land], crs=32629),
         "reference/travel_hours": travel,
         "coverage/exposure": exp_df,
         "coverage/weather_daily": weather_daily,
         "validate/pboat_training": pboat_training,
-        "detect/detections": detections,
+        "detect/detections": pd.concat(
+            [detections, _ship_detections(config, seed, ships, passes, weather, len(detections))],
+            ignore_index=True,
+        ),
         "match/events": events.drop(columns="day"),
         "aggregate/observed": observed,
         "forecast/expected": expected,
-        "fuse/cells": fuse_cells,
-        "fuse/sites": sites,
-        "fuse/piers": fuse_piers,
-        "fuse/links": fuse_links,
-        "fuse/fisheries": fisheries,
     }.items():
         io.write_stage(name, frame, "simulated")
 

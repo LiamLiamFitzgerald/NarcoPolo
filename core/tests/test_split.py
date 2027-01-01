@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import pandas as pd
 import pytest
 
-from core.split import Split, folds
+from core.split import Split, folds, small_boat_split
 
 CUT = date(2026, 11, 1)
 
@@ -41,3 +41,11 @@ def test_folds_match_spec():
         t = s.test(f)["date"]
         assert (t.min(), t.max()) == (T - timedelta(days=7 * k - 1), T - timedelta(days=7 * k - 7))
     assert fs[0].cutoff == T - timedelta(days=13)
+
+
+def test_small_boat_split_is_the_oldest_small_fold():
+    T = date(2026, 11, 28)
+    s = {"n_folds_small": 3, "embargo_days": 7, "test_days": 7}
+    got = small_boat_split(T, s)
+    assert got == Split(folds(T, 3)[-1].cutoff, 7, 7)
+    assert got.cutoff == T - timedelta(days=7 * 3 - 1 + 7)

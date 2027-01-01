@@ -25,13 +25,53 @@ def test_every_spec_function_is_defined():
         assert re.search(rf"(async )?function {name}\(", HTML), name
 
 
+# The page and every script it loads (#441), but not the vendored three.js.
+PAGE = {"index.html": HTML} | {
+    p.name: p.read_text() for p in sorted((Path(__file__).parents[1]).glob("*.js"))
+}
+# statistics, distances and bearings (log10 too); the browser only sorts, adds up export's hours and formats
+COMPUTE = re.compile(r"Math\.(log\w*|exp\w*|sqrt|cbrt|pow|asin|acos|atan2?)\b|\.reduce\(")
+# map zoom only (wheel steps and the fly-to easing), not a statistic
+ALLOWED = {("ops.js", "Math.pow")}
+
+
 def test_page_loads_nothing_from_the_internet():
-    assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", HTML)
+    for name, src in PAGE.items():
+        assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", src), name
+        assert name == "index.html" or not re.search(r"fetch\(|XMLHttpRequest", src), name
 
 
 def test_page_computes_no_scores():
-    # the browser may sort and format; it must not derive any statistic (docs/specs/P7.md)
-    assert not re.search(r"Math\.(log|exp|sqrt|pow)\b|\.reduce\(", HTML)
+    # the browser may sort and format; it must not derive any statistic (docs/specs/P7.md, #441)
+    assert {"index.html", "ops.js", "planner.js", "reports.js", "map3d.js", "util.js"} <= set(PAGE)
+    found = {(n, m.group(0).rstrip("(")) for n, src in PAGE.items() for m in COMPUTE.finditer(src)}
+    assert found <= ALLOWED, found - ALLOWED
+    assert COMPUTE.search("Math.log10(x)") and COMPUTE.search(
+        "Math.atan2(y, x)"
+    )  # the regex catches them
+
+
+def test_planner_uses_patrols_hours_not_its_own_distances():
+    # #441: no straight-line ship legs or hard-coded speeds; the legs are meta.planner's hours
+    src = PAGE["planner.js"]
+    assert "meta.planner" in src and "S.P.hours[S.asset]" in src
+    assert not re.search(r"km/h|\b250\b|speed:", src)
+
+
+def test_reports_say_where_they_are_kept_and_claim_no_sharing():
+    for name, src in PAGE.items():
+        assert not re.search(r"shared with coastal security", src, re.IGNORECASE), name
+    assert "Saved on this device" in PAGE["reports.js"]
+
+
+def test_shared_helpers_load_before_the_scripts_that_use_them():
+    files = re.search(r"const EXTRA_FILES = \[(.*?)\];", HTML).group(1)  # pyright: ignore[reportOptionalMemberAccess]
+    names = re.findall(r'"([^"]+)"', files)
+    assert names.index("util.js") < min(
+        names.index(f) for f in ("reports.js", "planner.js", "ops.js")
+    )
+    for f in ("ops.js", "planner.js", "reports.js", "map3d.js"):
+        assert "window.NPU" in PAGE[f] and "const esc = " not in PAGE[f], f
 
 
 def test_site_list_ranks_by_p_site_then_s():
@@ -70,6 +110,24 @@ def test_api_serves_the_snapshot_file(tmp_path):
     assert Api(p).get_snapshot()["meta"]["data_label"] == "simulated"
 
 
+def test_only_the_shipped_snapshot_is_marked_as_demo_data(tmp_path):
+    p = tmp_path / "snapshot.json"
+    p.write_text(json.dumps({"meta": {"data_label": "real"}}))
+    assert "demo" not in Api(p).get_snapshot()["meta"]
+    shipped = Api(app.HERE / "snapshot.json").get_snapshot()["meta"]
+    assert shipped["demo"] is True and shipped["data_label"] == "simulated"  # #440
+
+
+def test_page_shows_a_demo_badge_for_the_shipped_snapshot():
+    assert "if (snap.meta.demo)" in HTML and '"Demo data"' in HTML and "#banner .demo" in HTML
+
+
+def test_shipped_snapshot_has_no_layer_that_export_does_not_write():
+    assert "radar" not in json.loads((app.HERE / "snapshot.json").read_text())["cells"]  # #440
+    for f in ("index.html", "ops.js", "map3d.js"):  # no page reads a layer export never writes
+        assert "cells.radar" not in (app.HERE / f).read_text(), f
+
+
 def test_snapshot_path_follows_the_data_root(monkeypatch, tmp_path):
     monkeypatch.setenv("NARCO_DATA", str(tmp_path))
     assert (
@@ -91,6 +149,16 @@ def test_fallback_server_serves_the_page_and_the_snapshot(tmp_path):
             == "real"
         )
         assert b"drawBanner" in urllib.request.urlopen(f"{base}/index.html").read()
+        srv.shutdown()
+
+
+def test_fallback_server_marks_the_shipped_snapshot_as_demo_data():
+    with http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), app._handler(app.HERE / "snapshot.json")
+    ) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_port}/snapshot.json"
+        assert json.load(urllib.request.urlopen(url))["meta"]["demo"] is True
         srv.shutdown()
 
 
@@ -276,8 +344,12 @@ def test_fallback_server_records_an_outcome_in_the_stage_file(tmp_path, monkeypa
 # keeps the page's rules: colours from tokens, no statistics, no requests of its own, the fixed vocabulary.
 DASH = Path(__file__).parents[1]
 SCENE = (DASH / "map3d.js").read_text()
-VENDOR = ["three.min.js", "OrbitControls.js", "CopyShader.js", "LuminosityHighPassShader.js",
-          "EffectComposer.js", "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js"]  # fmt: skip
+VENDOR = ["three.min.js", "OrbitControls.js", "LICENSE-three.txt"]
+
+
+def test_only_the_vendored_files_the_page_loads_are_kept():
+    # #441: the bloom passes were never loaded
+    assert sorted(p.name for p in (DASH / "vendor").iterdir()) == sorted(VENDOR)
 
 
 def test_scene_files_are_vendored_and_loaded_by_relative_path():
@@ -298,7 +370,7 @@ def test_scene_files_are_vendored_and_loaded_by_relative_path():
 
 def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
     assert not HEX.findall(SCENE) and not re.search(r"\brgba?\(|\bhsla?\(", SCENE)
-    assert not re.search(r"Math\.(log|exp|sqrt|pow)\b|\.reduce\(", SCENE)
+    assert not COMPUTE.search(SCENE)
     assert not re.search(r"https?://|fetch\(|XMLHttpRequest", SCENE)
     assert not BANNED.search(SCENE)
     tokens, _ = _token_block()
@@ -310,3 +382,29 @@ def test_scene_file_uses_tokens_no_statistics_and_the_fixed_vocabulary():
     assert (
         "hasWebGL()" in HTML and "s3_no_webgl" in HTML
     )  # without WebGL the rest of the page still works
+
+
+@pytest.mark.slow
+def test_charts_stay_inside_their_boxes_and_the_3d_map_starts(tmp_path, monkeypatch):
+    """#509, #510: on the shipped simulated snapshot, no chart mark is drawn outside its chart and the 3D map
+    draws a canvas. Runs check_contained.mjs in Chromium; skipped where Node or Playwright is missing."""
+    check = Path(__file__).with_name("check_contained.mjs")
+    probe = subprocess.run(
+        ["node", "-e", "require('playwright')"], check=False, capture_output=True, cwd=check.parent
+    )
+    if probe.returncode:
+        pytest.skip("needs Node and Playwright")
+    monkeypatch.setenv("NARCO_DATA", str(tmp_path))  # "we checked" answers go to a temporary folder
+    with http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), app._handler(app.HERE / "snapshot.json")
+    ) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        run = subprocess.run(
+            ["node", str(check), f"http://127.0.0.1:{srv.server_port}"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        srv.shutdown()
+    assert run.returncode == 0, run.stdout + run.stderr

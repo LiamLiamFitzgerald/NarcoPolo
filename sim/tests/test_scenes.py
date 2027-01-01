@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from core.config import load
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from sim import scenes
 from sim.world import SimWorld
 
@@ -40,7 +40,7 @@ def _read_tif(path: Path) -> tuple[np.ndarray, tuple[float, float]]:
 def _world(ghost: bool = True) -> SimWorld:
     """Two cells by two cells of calm sea, one pass over it, one boat, one ship with its ghost."""
     cfg, _ = load("config.yaml")
-    x0, y0 = _origin()
+    x0, y0 = origin()
     fine = pd.DataFrame(
         {
             "cell_id": ["2000_10_5", "2000_11_5", "2000_10_6", "2000_11_6"],
@@ -146,10 +146,10 @@ def _pixel(origin: tuple[float, float], x: float, y: float) -> tuple[int, int]:
 
 def test_boat_brighter_than_clutter_in_linear_power(raw):
     scenes.write_scenes(_world(ghost=False))
-    img, origin = _read_tif(next((raw / "s1").glob("*.tif")))
+    img, tif_origin = _read_tif(next((raw / "s1").glob("*.tif")))
     lin = 10 ** (img[0].astype(float) / 100 / 10)  # VV, dB x 100 -> linear
-    x0, y0 = _origin()
-    r, c = _pixel(origin, x0 + 10.3 * FINE, y0 + 5.5 * FINE)
+    x0, y0 = origin()
+    r, c = _pixel(tif_origin, x0 + 10.3 * FINE, y0 + 5.5 * FINE)
     # 9 dB over the clutter mean in linear power, so the boat pixel is several times the mean
     assert lin[r, c] > 4 * np.median(lin)
     # speckle is gamma with L = 4.4: mean / variance of linear power is about L / mean^2
@@ -160,11 +160,11 @@ def test_boat_brighter_than_clutter_in_linear_power(raw):
 def test_ghost_drawn_at_the_offset(raw):
     w = _world()
     scenes.write_scenes(w)
-    img, origin = _read_tif(next((raw / "s1").glob("*.tif")))
+    img, tif_origin = _read_tif(next((raw / "s1").glob("*.tif")))
     lin = 10 ** (img[0].astype(float) / 1000)
     ship = w.ships.iloc[0]
     off = w.config["sim"]["ghost_offset_m"]
-    rs, cs = _pixel(origin, ship.x_m, ship.y_m)
-    rg, cg = _pixel(origin, ship.x_m + off, ship.y_m)
+    rs, cs = _pixel(tif_origin, ship.x_m, ship.y_m)
+    rg, cg = _pixel(tif_origin, ship.x_m + off, ship.y_m)
     assert rg == rs and cg - cs == off // 10
     assert lin[rs, cs] > lin[rg, cg] > 2 * np.median(lin)  # the ship outshines its ghost

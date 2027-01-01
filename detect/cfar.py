@@ -9,13 +9,6 @@ from scipy import ndimage, optimize, stats
 from detect._common import CFG
 
 
-def estimate_enl(img: np.ndarray, patch: tuple[slice, slice]) -> float:
-    """Equivalent number of looks, mean^2 / variance, on a patch of open calm sea."""
-    v = img[patch]
-    v = v[np.isfinite(v)]
-    return float(v.mean() ** 2 / v.var())
-
-
 def _box_sum(a: np.ndarray, size: int) -> np.ndarray:
     return ndimage.uniform_filter(a, size=size, mode="constant", cval=0.0) * size**2
 

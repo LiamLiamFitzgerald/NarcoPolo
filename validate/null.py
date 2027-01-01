@@ -59,12 +59,11 @@ def _shift(frames: dict[str, pd.DataFrame], rng: np.random.Generator) -> dict[st
 def _fuse(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """fuse.run on (shifted) frames, with the cell scores recomputed from the same frames (#177): fuse may not import
     detectors, so without them no slowdown gets a link score and the null test would test nothing."""
-    from fuse import run  # validate may import fuse and detectors (tach.toml)
+    from detectors import score_cells
+    from fuse import (
+        run,
+    )  # validate may import fuse and detectors (tach.toml); late, so tests can stand fuse in
 
-    try:
-        from detectors import score_cells
-    except ImportError:  # detectors without a pure scorer: fuse runs without cell scores
-        return _pair(run(*(frames[k] for k in _NAMES)))
     T = io.read_snapshot()["T"]
     cells = score_cells(
         frames["aggregate/observed"],
@@ -87,18 +86,10 @@ def _flagged(frames: dict[str, pd.DataFrame]) -> bool:
 
 def null_test(runs: int = 200, seed: int = 0) -> dict[str, Any]:
     """Share of shifted runs with at least one flagged site; near or below q if fuse controls false discoveries.
-    Returns runs 0 and share None while fuse.run is missing or a stub (it scores no cells). Whether fuse flags
-    anything on the unshifted data does not matter: the null runs are counted either way."""
+    Whether fuse flags anything on the unshifted data does not matter: the null runs are counted either way."""
     from validate.checks import wilson  # checks imports this module
 
     frames = {k: io.read_stage(k) for k in _NAMES}
-    try:
-        if _fuse(frames)[
-            0
-        ].empty:  # P6's stub returns no cells; real fuse scores every observed row
-            return {"runs": 0, "share_with_any_flag": None}
-    except ImportError:
-        return {"runs": 0, "share_with_any_flag": None}
     rng = np.random.default_rng(seed)
     tic = time.perf_counter()
     hits = [_flagged(_shift(frames, rng))]

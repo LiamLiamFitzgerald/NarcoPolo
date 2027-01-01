@@ -10,7 +10,7 @@ from core import io
 from core.config import load
 from fuse import link
 from fuse._common import PARAMS
-from sim.simulate import simulate
+from sim.tests.season import simulate
 
 MON = pd.Timestamp("2026-11-02")  # a Monday
 

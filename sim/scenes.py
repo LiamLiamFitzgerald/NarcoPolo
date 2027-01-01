@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from core import io
-from core.grid import FINE, _origin
+from core.grid import FINE, origin
 from sim.world import SimWorld
 
 PX = 10  # m per pixel (Data dictionary: raw/s1 is 10 m)
@@ -40,7 +40,7 @@ ORBIT = ("DESCENDING", 1, 190.0)  # direction, relative orbit, heading_deg
 
 def _chip(world: SimWorld) -> tuple[float, float, float, float]:
     """(xmin, ymin, xmax, ymax) on the 10 m grid: CHIP_HALF_M around the planted site, inside the fine cells."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     ix, iy = world.fine["ix"], world.fine["iy"]
     bx = (
         x0 + ix.min() * FINE,
@@ -64,7 +64,7 @@ def _chip(world: SimWorld) -> tuple[float, float, float, float]:
 
 def _land(world: SimWorld, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     """True on land: outside every fine cell, or past a shore cell's sea share (the shore runs along +y)."""
-    x0, y0 = _origin()
+    x0, y0 = origin()
     sea = {(int(r.ix), int(r.iy)): float(r.sea_frac) for r in world.fine.itertuples()}
     ci, cj = ((xs - x0) // FINE).astype(int), ((ys - y0) // FINE).astype(int)
     frac = np.vectorize(lambda i, j: sea.get((i, j), 0.0))(ci[None, :], cj[:, None])
@@ -97,7 +97,7 @@ def _render(world: SimWorld, k: int, chip: tuple[float, float, float, float]) ->
     rng = np.random.default_rng([world.seed + world.config["sim"]["seed_offsets"]["scenes"], k])
     p = world.passes.iloc[k]
     dets = world.detections[world.detections["pass_id"] == p["pass_id"]]
-    x0, _ = _origin()
+    x0, _ = origin()
     on_day = (
         world.ships[np.floor(world.ships["day"]) == int(p["day"])]
         if len(world.ships)
@@ -121,7 +121,7 @@ def _render(world: SimWorld, k: int, chip: tuple[float, float, float, float]) ->
                 xmin,
                 ymax,
                 x0 + (t.ix + 0.5) * FINE,
-                _origin()[1] + (t.iy + 0.5) * FINE,
+                origin()[1] + (t.iy + 0.5) * FINE,
                 TURBINE_DB,
                 1,
             )
@@ -207,7 +207,7 @@ def _geotiff(path: Path, bands: np.ndarray, xmin: float, ymax: float) -> None:
 
 
 def _meta(world: SimWorld, k: int, scene_id: str) -> dict:
-    x0, y0 = _origin()
+    x0, y0 = origin()
     p = world.passes.iloc[k]
     top = y0 + (int(world.fine["iy"].max()) + 1) * FINE
     xa, xb = x0 + p["a"] * FINE, x0 + p["b"] * FINE
@@ -234,7 +234,7 @@ def write_scenes(world: SimWorld) -> None:
     """raw/s1/<hash>.tif and .json for every pass whose footprint reaches the chip; same seed, same bytes."""
     out = io.raw_root() / "s1"
     out.mkdir(parents=True, exist_ok=True)
-    x0, _ = _origin()
+    x0, _ = origin()
     chip = _chip(world)
     for k, p in enumerate(world.passes.itertuples()):
         xmin = max(chip[0], x0 + p.a * FINE)
