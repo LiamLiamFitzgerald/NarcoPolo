@@ -314,6 +314,46 @@ reads:
   engine/sightings: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #604
   engine/suspects: [x0, y0, region_bbox, split, seed, coverage, p4, detect_prob, interval, engine]   # #581
 
+# What each stage file is made from (#599): raw/ files or folder patterns, and other stage files, whose raw files it
+# inherits. core.io stamps real stage files with the checksums and refuses them once a raw file changes. Inputs that do
+# not exist are skipped, so a list may name alternatives. [] = no download can outdate it; null = nobody knows yet.
+made_from:
+  reference/cells: [land-10m.json, coastline.gpkg, gfw_presence.parquet, osm_piers.geojson, "inshore/*", "s1/*"]
+  reference/piers: [osm_piers.geojson]
+  reference/land: [coastline.gpkg]
+  reference/closed_areas: null            # #322: only the simulator writes it so far
+  reference/travel_hours: [coastline.gpkg, osm_piers.geojson]
+  reference/presence_2km: [gfw_presence.parquet, land-10m.json, coastline.gpkg]
+  reference/gfw_spots: [land-10m.json, coastline.gpkg]
+  coverage/weather_daily: [era5.nc, reference/cells]
+  coverage/exposure: ["s1/*", s1_passes.json, era5.nc, reference/cells, reference/land]
+  validate/pboat_training: ["s1/*", gfw_sar.parquet, reference/cells]
+  detect/detections: ["s1/*", coverage/exposure, validate/pboat_training, reference/cells]
+  match/events: [gfw_sar.parquet, detect/detections, reference/presence_2km, coverage/weather_daily, reference/cells]
+  aggregate/observed: [match/events, coverage/exposure, reference/cells]
+  forecast/expected: [aggregate/observed, reference/cells]
+  fuse/cells: [aggregate/observed, forecast/expected, match/events, coverage/exposure, reference/cells]
+  fuse/sites: [fuse/cells, reference/travel_hours, reference/piers]
+  fuse/piers: [fuse/cells, reference/travel_hours, reference/piers]
+  fuse/links: [fuse/cells, reference/travel_hours, reference/piers]
+  fuse/fisheries: [fuse/cells, reference/travel_hours, reference/piers, reference/closed_areas]
+  patrol/plan: [fuse/sites, fuse/fisheries, reference/cells, reference/piers]
+  patrol/bandit_state: []                   # what the crews taught it; must outlive every fetch
+  export/snapshot: [fuse/sites, fuse/piers, fuse/links, fuse/fisheries, reference/closed_areas]
+  engine/looks:                             # by engine.radar_source
+    gfw: [gfw_sar.parquet, reference/gfw_spots, reference/presence_2km, reference/cells]
+    s1: [coverage/exposure, detect/detections, reference/presence_2km, reference/cells]
+  engine/regions: [engine/looks]
+  engine/maps: [engine/looks]
+  engine/forecast: [engine/looks]
+  engine/findings: [engine/looks]
+  engine/places: [engine/looks]
+  engine/evidence: [engine/looks]
+  engine/behaviours: [reference/presence_2km]
+  engine/shapes: [reference/presence_2km]
+  engine/sightings: [engine/looks]
+  engine/suspects: [engine/looks]
+
 # Learning layer (docs/learning.md). Values not given by a source are TODO(P1): tune on train regimes only.
 learn:
   regimes: {train: [fixed, two_sites], held_out: [pass_aware, displacing]}

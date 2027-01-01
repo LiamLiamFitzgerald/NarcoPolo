@@ -163,7 +163,7 @@ Every stage file, its columns and the rules that must always hold. Positions are
 - Every `cell_id` exists in `reference/layers.gpkg`; every `time_utc` is timezone-aware UTC
 - All probabilities are in \[0, 1\]; `U` in \[0, 1\]; `agreement` in 0–4
 - No column after `match/` holds a raw ship identifier. `ship_key` is a salted hash and never leaves `match/` and `fuse/`
-- File-level: each stage file carries the config hash and simulator seed (or `real`) it was built from, so stale files are detected
+- File-level: each stage file carries the config hash and simulator seed (or `real`) it was built from, so stale files are detected; files from real data also carry the checksums of the `raw/` files behind them, and are refused once one of those changes (#599, config `made_from`)
 
 ## Measures
 

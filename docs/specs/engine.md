@@ -30,6 +30,20 @@ This replaces the U / L / S scoring chain (detectors/ → fuse/). Once the simul
 
 Schemas for every engine stage file are in `core/schemas.py`. Config is the `engine:` block in `config.yaml`.
 
+### Which data made a result (#599)
+
+Every stage file made from real data carries the SHA-256 of each `raw/` file behind it, next to its config hash. Config `made_from` lists what each stage is made from; a stage made from other stages inherits their checksums, so `engine/maps` names the radar and ship downloads although it reads neither. **A new stage file needs a line there**, or writing it from real data raises.
+
+| When you read a stage file | What happens |
+| --- | --- |
+| A raw file behind it changed, or a folder such as `raw/s1` gained a file | `read_stage` raises: "engine/maps is out of date: raw/gfw_sar.parquet changed since it was made" |
+| It was written before #599, one of its inputs was, or the raw file is not on this computer | It is read, with a warning that nobody can tell whether it is out of date. Rebuild it to get rid of the warning |
+| It is simulated | No check and no checksums: its seed and config name the data |
+
+Checksums come from `raw/manifest.json`. A file touched after its manifest entry was made, or not in the manifest, is hashed itself, once per process (0.3 s for the 175 MB presence file), so an edit by hand is noticed too. To see what made a file: `pq.read_schema(io.stage_path("engine/maps")).metadata[b"narco"]`.
+
+The patrols' learnt state (`patrol/bandit_state`) is left out on purpose: a new download must not erase what crews taught it. Rasters, `data/snapshot.json` and files under `reports/` carry no stamp, so a change there is not noticed.
+
 ## The model
 
 ```
