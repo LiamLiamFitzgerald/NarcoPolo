@@ -22,7 +22,6 @@ from core.grid import centroid
 from core.split import Split
 from engine import evidence, layers
 from engine.looks import views
-from validate.checks import wilson
 from validate.noise import flat_expectation, scramble, without_objects
 
 
@@ -95,22 +94,15 @@ def replay(
 
 
 def per_region(found: pd.DataFrame, regions: pd.Series, rate: float) -> pd.DataFrame:
-    """One row per region: its centre, expected and actual flags with the 95% range of the actual rate (as counts),
-    in how many periods it flagged, flags by kind, and boats seen and expected in the full view.
+    """One row per region: its centre, expected and actual flags, in how many periods it flagged (one is an event, more
+    may be a wrong normal), flags by kind, and boats seen and expected in the full view.
 
-    too_often: the whole range is above the target, in more than one period; one period is an event, not a wrong
-    normal. The range takes the tests as independent, and they are not quite: see how many regions of a scrambled sea
-    end up on the list."""
-    by = found.groupby("region_id")
-    out = by["flag"].agg(tests="size", flags="sum")
-    lo, hi = np.array(
-        [wilson(int(k), int(n)) for n, k in out[["tests", "flags"]].itertuples(index=False)]
-    ).T
+    The tests of a region are not independent: one busy day can be a burst, a spell and a cluster, in both views. So no
+    interval is given here; `beside` compares with seas where the same holds."""
+    out = found.groupby("region_id")["flag"].agg(tests="size", flags="sum")
     out.insert(1, "expected", out["tests"] * rate)
-    out["lo"], out["hi"] = lo * out["tests"], hi * out["tests"]
     out["periods"] = found[found["flag"]].groupby("region_id")["cutoff"].nunique()
     out["periods"] = out["periods"].fillna(0).astype(int)
-    out["too_often"] = (lo > rate) & (out["periods"] > 1)
     kinds = found.pivot_table(index="region_id", columns="kind", values="flag", aggfunc="sum")
     out = out.join(kinds[list(evidence.KINDS)].astype(int))
     once = found[(found["view"] == "all") & (found["kind"] == "excess")]
@@ -124,11 +116,12 @@ def per_region(found: pd.DataFrame, regions: pd.Series, rate: float) -> pd.DataF
 
 
 def beside(table: pd.DataFrame, calm: list[pd.DataFrame]) -> pd.DataFrame:
-    """per_region's table with its flags on scrambled seas: their mean per region, and how often chance gives any region
-    that many. All regions of all seas together, or a few seas could not tell one in forty from one in a thousand."""
-    drawn = pd.concat([c["flags"] for c in calm])
-    got = np.array([(1 + int((drawn >= k).sum())) / (len(drawn) + 1) for k in table["flags"]])
-    return table.assign(calm=drawn.groupby(level=0).mean(), chance=got)
+    """per_region's table next to the same table of scrambled seas. calm: mean flags there. chance: how often any region
+    at all of such a sea gets as many flags, so having many regions to look at is already counted."""
+    most = np.array([c["flags"].max() for c in calm])
+    reached = np.array([(1 + (most >= k).sum()) / (len(most) + 1) for k in table["flags"]])
+    mean = pd.concat([c["flags"] for c in calm]).groupby(level=0).mean()
+    return table.assign(calm=mean, chance=reached)
 
 
 if __name__ == "__main__":
@@ -163,7 +156,7 @@ if __name__ == "__main__":
         calm.append(per_region(replay(world, regions, splits, sea, a.rate), regions, a.rate))
         print(
             f"{a.null} sea {run}: {calm[-1]['flags'].sum()} flags of {calm[-1]['tests'].sum()} tests, "
-            f"{calm[-1]['too_often'].sum()} regions too often",
+            f"{calm[-1]['flags'].max()} in the worst region",
             flush=True,
         )
     print((beside(table, calm) if calm else table).round(3).to_string())

@@ -1,4 +1,4 @@
-"""Known answers for the per-region false-alarm table (#615): a planted wrong normal is listed, a quiet sea is not."""
+"""Known answers for the per-region false-alarm table (#615): a planted wrong normal stands out, a quiet sea keeps to its budget."""
 
 from datetime import date, timedelta
 
@@ -36,7 +36,7 @@ def test_periods_follow_each_other_and_a_year_comes_first(world):
     assert max(tests[-1]["date"]) >= max(world.looks["date"]) - timedelta(days=7)
 
 
-def test_only_the_region_with_the_wrong_normal_is_listed(world, cfg):
+def test_only_the_region_with_the_wrong_normal_stands_out(world, cfg):
     """The sea's average is no normal for the hotspot, so it flags in every period; the same sea scrambled flat keeps
     to the 5%."""
     regions, splits = world.truth["regions"], successive(world.looks, 4)
@@ -44,9 +44,7 @@ def test_only_the_region_with_the_wrong_normal_is_listed(world, cfg):
     real = per_region(found, regions, RATE)
     assert real["tests"].tolist() == [20] * 4
     assert real["expected"].tolist() == [1] * 4
-    assert list(real.index[real["too_often"]]) == ["hotspot"]
     assert real.loc["hotspot", "excess"] == 4 and real.loc["hotspot", "periods"] == 4
-    assert ((real["lo"] <= real["flags"]) & (real["flags"] <= real["hi"])).all()
 
     mu = flat_expectation(world.looks, Split(date(2027, 1, 1)), cfg)
     calm = []
@@ -54,14 +52,16 @@ def test_only_the_region_with_the_wrong_normal_is_listed(world, cfg):
         sea = scramble("poisson", world.looks, mu, np.random.default_rng(run), date(2026, 7, 1))
         calm.append(replay(sea, regions, splits, {**cfg, "seed": run}, RATE))
     flags = pd.concat(calm)["flag"]
+    worst = [per_region(c, regions, RATE)["flags"].max() for c in calm]
     table = beside(real, [per_region(c, regions, RATE) for c in calm])
-    assert table["chance"].loc[["hotspot", "ground"]].to_numpy().argmin() == 0
+    assert table["chance"].drop("hotspot").min() > table.loc["hotspot", "chance"]
+    assert table.loc["hotspot", "chance"] == (1 + sum(w >= 4 for w in worst)) / 11
     assert table["calm"].mean() == pytest.approx(flags.sum() / 40)
     assert len(flags) == 800
     assert flags.mean() <= RATE + 3 * np.sqrt(RATE * (1 - RATE) / 800)
 
 
-def test_one_strange_period_is_an_event_not_a_wrong_normal(world, cfg):
+def test_flags_are_counted_per_region_and_period(world, cfg):
     regions, splits = world.truth["regions"], successive(world.looks, 4)
     found = judge_ahead(world.looks, regions, splits[0], cfg, RATE)
     four = pd.concat([found.assign(cutoff=s.cutoff, flag=False) for s in splits])
@@ -69,7 +69,9 @@ def test_one_strange_period_is_an_event_not_a_wrong_normal(world, cfg):
     once = four.assign(flag=quiet & (four["cutoff"] == splits[0].cutoff))
     out = per_region(once, regions, RATE)
     assert out.loc["quiet_a", "flags"] == 5 and out.loc["quiet_a", "periods"] == 1
-    assert not out["too_often"].any()
+    assert (
+        out["flags"].sum() == 5 and out["boats"].sum() == 4 * splits[0].test(world.looks)["y"].sum()
+    )
 
 
 def test_the_normal_never_sees_the_days_it_is_judged_on(world, cfg):
