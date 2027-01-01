@@ -135,15 +135,19 @@ def _clumps(lk: pd.DataFrame, mu: np.ndarray, rng: np.random.Generator) -> dict[
     return {c: np.bincount(row[row >= 0], lk[c].to_numpy()[came], len(lk)) for c in counts}
 
 
+def without_objects(lk: pd.DataFrame) -> pd.DataFrame:
+    """The looks without the detections at listed fixed objects (#581): boats only, no buoys."""
+    if "y_fixed" not in lk:
+        return lk
+    gone = {c: lk[c] - lk["y_fixed"] for c in ("y", "y_no_ais") if c in lk}
+    return lk.assign(**gone, y_fixed=0.0)
+
+
 def noise_test(
     lk: pd.DataFrame, split: Split, cfg: Config, null: str, runs: int, seed: int
 ) -> pd.DataFrame:
     """engine/evidence rows of `runs` scrambled seas, with the scramble's name and the run's number."""
-    if (
-        "y_fixed" in lk
-    ):  # scramble boats, not buoys: take listed objects out of the sea first (#581)
-        gone = {c: lk[c] - lk["y_fixed"] for c in ("y", "y_no_ais") if c in lk}
-        lk = lk.assign(**gone, y_fixed=0.0)
+    lk = without_objects(lk)
     mu = flat_expectation(lk, split, cfg)
     moved = date.fromisoformat(cfg["engine"]["gfw_tracks_moved"])
     out = []
